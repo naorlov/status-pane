@@ -67,7 +67,8 @@ for the end-of-turn check and for waking an idle session with a request.
 ## Files
 
 - `bin/status-pane <session id>` is the viewer, written with Python's curses. It shows
-  `~/.claude/status/<session id>.md` and folds finished steps into one line. It scrolls with
+  `~/.claude/status/<session id>.md` and folds finished steps into one line. It gives its pane
+  the session's title, the one Claude Code generates or `/rename` sets. It scrolls with
   the mouse wheel and PgUp/PgDn. A line you type is appended to `<session id>.inbox`, ↑/↓
   bring back earlier lines, and a half-typed line survives closing the pane. The viewer takes the
   mouse to read the wheel, so hold Shift while dragging to select and copy text, as in most

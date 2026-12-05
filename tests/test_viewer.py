@@ -183,3 +183,15 @@ def test_a_half_typed_request_comes_back_after_a_restart(home: Path) -> None:
 def test_the_pane_redraws_when_the_status_changes(pane: Pane, home: Path) -> None:
     status_file(home).write_text("# Goal\nChanged goal\n\n# Steps\n- [>] Only step\n")
     pane.wait_for(lambda text: "Changed goal" in text and "Only step" in text)
+
+
+def test_the_pane_takes_the_sessions_title_and_a_rename_overrides_it(pane: Pane, home: Path) -> None:
+    transcript = home / ".claude" / "projects" / "-some-project" / f"{SESSION}.jsonl"
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text('{"type":"ai-title","aiTitle":"Generated title","sessionId":"test"}\n')
+    pane_title = lambda: pane.tmux("display-message", "-p", "#{pane_title}").strip()
+    pane.wait_for(lambda _: pane_title() == "Generated title")
+    with transcript.open("a") as file:
+        file.write('{"type":"custom-title","customTitle":"Renamed","sessionId":"test"}\n')
+        file.write('{"type":"ai-title","aiTitle":"Newer generated title","sessionId":"test"}\n')
+    pane.wait_for(lambda _: pane_title() == "Renamed")

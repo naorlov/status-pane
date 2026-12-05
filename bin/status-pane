@@ -2,6 +2,7 @@
 """
 Show a Claude session's live status (~/.claude/status/<session id>.md), redrawn whenever
 Claude rewrites it. Without a session id, follows the most recently updated status.
+The pane's title follows the session's, read from its transcript.
 
 The file has a `# Goal`, a `# Waiting on you` list and a `# Steps` checklist whose items
 are `- [x]` done, `- [>]` in progress or `- [ ]` to do, with substeps indented under them.
@@ -14,6 +15,7 @@ Claude to pick up (Ctrl+W deletes a word; up and down recall earlier requests, k
 from __future__ import annotations
 
 import curses
+import json
 import locale
 import re
 import sys
@@ -23,6 +25,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 STATUS_DIR = Path.home() / ".claude" / "status"
+PROJECTS_DIR = Path.home() / ".claude" / "projects"
+CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
 STEP_PATTERN = re.compile(r"^(\s*)- \[([x> ])\] (.*)$")
 MARKS = {"x": "✓", ">": "▶", " ": "○"}
 CURRENT, WAITING, QUEUED, CONTRADICTED = 1, 2, 3, 4
@@ -41,6 +45,40 @@ class Status:
     goal: list[str] = field(default_factory=list)
     waiting_on_you: list[str] = field(default_factory=list)
     steps: list[Step] = field(default_factory=list)
+
+
+@dataclass
+class SessionTitle:
+    """Follows the session title from its transcript: a /rename overrides the one Claude Code generates."""
+
+    session_id: str
+    transcript: Path | None = None
+    transcript_offset: int = 0
+    generated_title: str = ""
+    custom_title: str = ""
+
+    def read(self) -> str:
+        if self.transcript is None:
+            self.transcript = next(PROJECTS_DIR.glob(f"*/{self.session_id}.jsonl"), None)
+            if self.transcript is None:
+                return ""
+        with self.transcript.open("rb") as file:
+            file.seek(self.transcript_offset)
+            chunk = file.read()
+        complete = chunk[: chunk.rfind(b"\n") + 1]
+        self.transcript_offset += len(complete)
+        for line in complete.splitlines():
+            if b'-title"' not in line:
+                continue
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            if record.get("type") == "ai-title":
+                self.generated_title = record.get("aiTitle") or self.generated_title
+            elif record.get("type") == "custom-title":
+                self.custom_title = record.get("customTitle") or self.custom_title
+        return CONTROL_CHARACTERS.sub("", self.custom_title or self.generated_title)
 
 
 def status_path() -> Path:
@@ -232,8 +270,15 @@ def main(screen: curses.window) -> None:
     draft_file = path.with_suffix(".draft")
     draft = draft_file.read_text() if draft_file.exists() else ""
     line = InputLine(path.with_suffix(".inbox"), history, draft, history_index=len(history))
+    session_title = SessionTitle(path.stem)
+    shown_title = ""
     scroll = 0
     while True:
+        title = session_title.read()
+        if title != shown_title:
+            sys.stdout.write(f"\x1b]0;{title}\x07")
+            sys.stdout.flush()
+            shown_title = title
         height, width = screen.getmaxyx()
         mtime = path.stat().st_mtime if path.exists() else None
         body = wrapped(render(parse(path.read_text()), width - 2), width - 2) if mtime else []
