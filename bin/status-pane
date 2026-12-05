@@ -197,9 +197,8 @@ def draw(screen: curses.window, body: list[tuple[str, int]], bottom: list[tuple[
         screen.addnstr(y, 0, text, width - 1, attr)
 
 
-def wheel_rows(screen: curses.window) -> int:
+def wheel_rows(screen: curses.window, report: str = "") -> int:
     """After an escape: the rest of a mouse report, as rows to scroll; 0 for anything else."""
-    report = ""
     screen.timeout(50)
     try:
         while not report.endswith(("M", "m")):
@@ -267,6 +266,9 @@ def main(screen: curses.window) -> None:
             continue
         if key == "\x1b":
             scroll += wheel_rows(screen)
+        elif key == curses.KEY_MOUSE:
+            # Newer terminfo names the report's opening "\x1b[<" as the mouse key.
+            scroll += wheel_rows(screen, "[<")
         elif key == curses.KEY_PPAGE:
             scroll -= body_height // 2
         elif key == curses.KEY_NPAGE:
