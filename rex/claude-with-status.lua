@@ -42,9 +42,9 @@ rex.action{
   name  = "claude_with_status",
   title = "Start Claude with a Status Pane",
   run   = function(ctx, args)
-    local running = running_claude_session_id(ctx.block_id)
-    if running then
-      local path = HOME .. "/.claude/status/" .. running .. ".md"
+    local running_session_id = running_claude_session_id(ctx.block_id)
+    if running_session_id then
+      local path = HOME .. "/.claude/status/" .. running_session_id .. ".md"
       local existing = io.open(path)
       if existing then
         existing:close()
@@ -53,7 +53,7 @@ rex.action{
         file:write(STARTER_STATUS)
         file:close()
       end
-      open_status_pane(ctx.block_id, running)
+      open_status_pane(ctx.block_id, running_session_id)
       return
     end
 
