@@ -51,7 +51,9 @@ for the end-of-turn check and for waking an idle session with a request.
 - `bin/status-pane <session id>` is the viewer, written with Python's curses. It shows
   `~/.claude/status/<session id>.md` and folds finished steps into one line. It scrolls with
   the mouse wheel and PgUp/PgDn. A line you type is appended to `<session id>.inbox`, ↑/↓
-  bring back earlier lines, and a half-typed line survives closing the pane.
+  bring back earlier lines, and a half-typed line survives closing the pane. The viewer takes the
+  mouse to read the wheel, so hold Shift while dragging to select and copy text, as in most
+  terminals.
 - `hooks/status-gate.py` is a Stop hook. Once a session has a status file, the hook blocks the
   end of a turn when:
   - the turn did more than read files and the status file wasn't rewritten after the turn's last non-reading tool call;
