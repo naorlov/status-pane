@@ -103,7 +103,7 @@ recently updated status file.
 
 Requires Python 3.10 or newer.
 
-## Starting Claude with its pane from Rex
+## Starting Claude with its status pane from Rex
 
 In [Rex](https://www.superlogical.com/rex), `rex/claude-with-status.lua` defines an action
 that starts Claude in the focused pane and opens its status pane to the right. Claude is

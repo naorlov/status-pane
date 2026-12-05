@@ -1,5 +1,5 @@
 local STATUS_PROMPT = "The user watches this session in a live status pane from its first turn. "
-  .. "Keep the status file and claude-inbox-wait running as the Live session status section of "
+  .. "Keep the status file updated and claude-inbox-wait running as the Live session status section of "
   .. "~/.claude/CLAUDE.md describes, starting with your first reply."
 
 rex.action{
