@@ -36,10 +36,15 @@ follows the most recently updated status file.
 
 ## Planned: other agents
 
-The viewer and the file format don't depend on the agent. Next come
-[pi](https://github.com/earendil-works/pi) and [opencode](https://github.com/anomalyco/opencode),
-then Codex: each needs a small adapter for the end-of-turn check and for waking an idle
-session with a request.
+The viewer and the file format don't depend on the agent. Each agent needs a small adapter
+for the end-of-turn check and for waking an idle session with a request.
+
+| Agent | Status | End-of-turn check | Wakes an idle session |
+| --- | --- | --- | --- |
+| Claude Code | works | Stop hook | `status-pane-inbox` plugin |
+| [pi](https://github.com/earendil-works/pi) | next | extension on `agent_before_settle` | the extension sends the request as a message |
+| [opencode](https://github.com/anomalyco/opencode) | planned | none that can block; re-prompt when the session goes idle | plugin on `session.idle` |
+| Codex | later | Stop hook | no way yet |
 
 ## Files
 
