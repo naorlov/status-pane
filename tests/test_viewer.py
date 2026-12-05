@@ -1,0 +1,185 @@
+"""
+Runs the viewer inside tmux, sends it keys and the mouse reports a terminal sends, and reads
+the screen back. Needs tmux. Run: uv run --no-project --with pytest pytest tests
+"""
+
+from __future__ import annotations
+
+import shlex
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+import pytest
+
+VIEWER = Path(__file__).resolve().parent.parent / "bin" / "status-pane"
+SESSION = "test"
+WIDTH, HEIGHT = 60, 16
+
+WHEEL_UP, WHEEL_DOWN = "\x1b[<64;10;5M", "\x1b[<65;10;5M"
+CLICK = "\x1b[<0;10;5M\x1b[<0;10;5m"
+DRAG = "\x1b[<32;11;5M\x1b[<32;12;6M"
+
+
+class Pane:
+    def __init__(self, home: Path) -> None:
+        self.socket = f"status-pane-test-{uuid.uuid4().hex[:8]}"
+        command = f"env HOME={shlex.quote(str(home))} TERM=xterm-256color {shlex.quote(sys.executable)} {shlex.quote(str(VIEWER))} {SESSION}"
+        self.tmux("new-session", "-d", "-x", str(WIDTH), "-y", str(HEIGHT), command)
+        self.wait_for(lambda text: "updated" in text)
+
+    def tmux(self, *args: str) -> str:
+        return subprocess.run(
+            ["tmux", "-L", self.socket, "-f", "/dev/null", *args], capture_output=True, text=True, check=True
+        ).stdout
+
+    def rows(self) -> list[str]:
+        # curses sometimes moves the cursor with a tab, which the capture keeps as one.
+        return self.tmux("capture-pane", "-p").expandtabs().rstrip("\n").split("\n")
+
+    def text(self) -> str:
+        return "\n".join(self.rows())
+
+    def wait_for(self, condition, seconds: float = 5) -> str:
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            if condition(self.text()):
+                return self.text()
+            time.sleep(0.1)
+        raise AssertionError(f"screen never matched:\n{self.text()}")
+
+    def type(self, text: str) -> None:
+        self.tmux("send-keys", "-l", text)
+        time.sleep(0.4)
+
+    def press(self, *keys: str) -> None:
+        self.tmux("send-keys", *keys)
+        time.sleep(0.4)
+
+    def input_line(self) -> str:
+        return next(row for row in self.rows() if row.startswith("❯")).rstrip()
+
+    def close(self) -> None:
+        subprocess.run(["tmux", "-L", self.socket, "kill-server"], capture_output=True)
+
+
+@pytest.fixture
+def home(tmp_path: Path) -> Path:
+    (tmp_path / ".claude" / "status").mkdir(parents=True)
+    return tmp_path
+
+
+def status_file(home: Path) -> Path:
+    return home / ".claude" / "status" / f"{SESSION}.md"
+
+
+def write_steps(home: Path, count: int, waiting: str = "") -> None:
+    asks = f"# Waiting on you\n- {waiting}\n\n" if waiting else ""
+    steps = "\n".join(f"- [ ] Step {n}" for n in range(1, count + 1))
+    status_file(home).write_text(f"# Goal\nTest\n\n{asks}# Steps\n- [>] Step 0\n{steps}\n")
+
+
+@pytest.fixture
+def pane(home: Path):
+    write_steps(home, 30)
+    opened = Pane(home)
+    yield opened
+    opened.close()
+
+
+def last_step(pane: Pane) -> int:
+    """The highest step on screen: rows pinned at the top don't move it."""
+    return max(int(row.split("Step ")[1]) for row in pane.rows() if "Step " in row)
+
+
+def test_wheel_down_and_up_scroll_three_rows(pane: Pane) -> None:
+    bottom = last_step(pane)
+    pane.type(WHEEL_DOWN)
+    assert pane.rows()[0].startswith("↑")
+    assert last_step(pane) == bottom + 3
+    pane.type(WHEEL_UP)
+    assert last_step(pane) == bottom
+    assert not pane.rows()[0].startswith("↑")
+
+
+def test_page_keys_scroll_half_a_screen(pane: Pane) -> None:
+    bottom = last_step(pane)
+    pane.press("PageDown")
+    assert last_step(pane) - bottom >= 4
+    pane.press("PageUp")
+    assert last_step(pane) == bottom
+
+
+def test_scrolling_stops_at_the_last_step(pane: Pane) -> None:
+    pane.type(WHEEL_DOWN * 30)
+    assert last_step(pane) == 30
+    assert "↓" not in pane.text()
+    pane.type(WHEEL_UP * 30)
+    assert "Test" in pane.rows()[0]
+
+
+def test_scrolling_above_the_top_stays_at_the_top(pane: Pane) -> None:
+    before = pane.text()
+    pane.type(WHEEL_UP * 3)
+    pane.press("PageUp")
+    assert pane.text() == before
+
+
+def test_wheel_does_not_walk_the_input_history(home: Path) -> None:
+    write_steps(home, 30)
+    status_file(home).with_suffix(".history").write_text("an earlier request\n")
+    pane = Pane(home)
+    try:
+        pane.type(WHEEL_UP * 3 + WHEEL_DOWN)
+        assert pane.input_line() == "❯"
+        pane.press("Up")
+        assert pane.input_line() == "❯ an earlier request"
+    finally:
+        pane.close()
+
+
+def test_clicks_and_drags_neither_scroll_nor_type(pane: Pane) -> None:
+    before = pane.text()
+    pane.type(CLICK + DRAG)
+    assert pane.text() == before
+    assert pane.input_line() == "❯"
+
+
+def test_what_waits_on_you_stays_pinned_while_scrolled(home: Path) -> None:
+    write_steps(home, 30, waiting="Pick a colour")
+    pane = Pane(home)
+    try:
+        pane.type(WHEEL_DOWN * 4)
+        assert "Pick a colour" in pane.rows()[1]
+        assert last_step(pane) > 15
+    finally:
+        pane.close()
+
+
+def test_typing_survives_a_click_and_enter_queues_it(pane: Pane, home: Path) -> None:
+    pane.type("hello")
+    pane.type(CLICK + WHEEL_DOWN)
+    pane.type(" there")
+    assert pane.input_line() == "❯ hello there"
+    pane.press("Enter")
+    assert status_file(home).with_suffix(".inbox").read_text() == "hello there\n"
+    pane.wait_for(lambda text: "▸ hello there" in text)
+
+
+def test_a_half_typed_request_comes_back_after_a_restart(home: Path) -> None:
+    write_steps(home, 3)
+    pane = Pane(home)
+    pane.type("half typed")
+    pane.close()
+    reopened = Pane(home)
+    try:
+        assert reopened.input_line() == "❯ half typed"
+    finally:
+        reopened.close()
+
+
+def test_the_pane_redraws_when_the_status_changes(pane: Pane, home: Path) -> None:
+    status_file(home).write_text("# Goal\nChanged goal\n\n# Steps\n- [>] Only step\n")
+    pane.wait_for(lambda text: "Changed goal" in text and "Only step" in text)

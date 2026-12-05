@@ -197,8 +197,12 @@ def draw(screen: curses.window, body: list[tuple[str, int]], bottom: list[tuple[
         screen.addnstr(y, 0, text, width - 1, attr)
 
 
-def wheel_rows(screen: curses.window, report: str = "") -> int:
-    """After an escape: the rest of a mouse report, as rows to scroll; 0 for anything else."""
+def wheel_rows(screen: curses.window, prefix: str = "") -> int:
+    """
+    Reads the rest of a mouse report, after the escape and whatever ``prefix`` of it the caller
+    already has, and returns it as rows to scroll; 0 for anything but the wheel.
+    """
+    report = prefix
     screen.timeout(50)
     try:
         while not report.endswith(("M", "m")):
@@ -267,7 +271,7 @@ def main(screen: curses.window) -> None:
         if key == "\x1b":
             scroll += wheel_rows(screen)
         elif key == curses.KEY_MOUSE:
-            # Newer terminfo names the report's opening "\x1b[<" as the mouse key.
+            # Newer terminfo maps the SGR mouse prefix "\x1b[<" to KEY_MOUSE.
             scroll += wheel_rows(screen, "[<")
         elif key == curses.KEY_PPAGE:
             scroll -= body_height // 2

@@ -66,6 +66,15 @@ for the end-of-turn check and for waking an idle session with a request.
   inbox has something in it, printing the requests. Run as a background command, its exit
   wakes the session.
 
+## Tests
+
+`tests/test_viewer.py` runs the viewer inside tmux as an `xterm-256color` terminal, sends it
+keys, wheel turns, clicks and drags, and checks the screen. It needs tmux:
+
+```sh
+uv run --no-project --with pytest pytest tests
+```
+
 ## Status file
 
 ```markdown
