@@ -7,6 +7,8 @@ empties the inbox), or without status-pane-inbox-wait running in the background 
 at the next one. Sessions without the file are not gated.
 """
 
+from __future__ import annotations
+
 import importlib.machinery
 import importlib.util
 import json
@@ -22,8 +24,10 @@ READING_TOOLS = {"Read", "Grep", "Glob"}
 def load_viewer():
     """The viewer script, whose parser and consistency rules this hook shares."""
     path = Path(__file__).resolve().parent.parent / "bin" / "status-pane"
-    loader = importlib.machinery.SourceFileLoader("claude_status", str(path))
+    loader = importlib.machinery.SourceFileLoader("status_pane", str(path))
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    # Dataclasses look their module up here to resolve postponed annotations.
+    sys.modules[loader.name] = module
     loader.exec_module(module)
     return module
 

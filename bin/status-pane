@@ -11,6 +11,8 @@ Claude to pick up (Ctrl+W deletes a word; up and down recall earlier requests, k
 <session id>.history).
 """
 
+from __future__ import annotations
+
 import curses
 import locale
 import re
