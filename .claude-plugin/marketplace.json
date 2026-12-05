@@ -1,0 +1,5 @@
+{
+  "name": "status-pane",
+  "owner": { "name": "naorlov" },
+  "plugins": [{ "name": "status-pane-inbox", "source": "./mod" }]
+}

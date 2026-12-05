@@ -111,7 +111,7 @@ def block_reasons(hook_input: dict, path: Path) -> list[str]:
         reasons.append(
             f"Nothing will wake this session when the user queues a request. Run "
             f"`~/.claude/bin/{WAITER} {hook_input.get('session_id')}` with Bash and "
-            "run_in_background, then finish."
+            "run_in_background, then finish. (The status-pane-inbox mod makes this unneeded.)"
         )
     return reasons
 
