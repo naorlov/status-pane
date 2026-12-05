@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""
+Stop hook: in a session with a live status file (~/.claude/status/<session id>.md), a turn
+that used tools may not end until that file has been rewritten after the last of them, while
+the user's requests queued in <session id>.inbox are unread, or without claude-inbox-wait
+running in the background to wake the session at the next one. Sessions without the file are
+not gated.
+"""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+STATUS_DIR = Path.home() / ".claude" / "status"
+WAITER = "claude-inbox-wait"
+
+
+def typed_by_user(entry: dict) -> bool:
+    if entry.get("type") != "user" or entry.get("isMeta"):
+        return False
+    content = entry.get("message", {}).get("content")
+    if isinstance(content, str):
+        return True
+    return isinstance(content, list) and not any(
+        isinstance(block, dict) and block.get("type") == "tool_result" for block in content
+    )
+
+
+def is_status_upkeep(tool_input: dict) -> bool:
+    return tool_input.get("file_path", "").startswith(str(STATUS_DIR)) or WAITER in tool_input.get(
+        "command", ""
+    )
+
+
+def waiter_running(path: Path) -> bool:
+    try:
+        os.kill(int(path.with_suffix(".waiter.pid").read_text()), 0)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def block_reasons(hook_input: dict, path: Path) -> list[str]:
+    try:
+        with open(hook_input["transcript_path"]) as f:
+            entries = [json.loads(line) for line in f if line.strip()]
+    except (KeyError, OSError, json.JSONDecodeError):
+        return []
+
+    last_prompt_index = max((i for i, e in enumerate(entries) if typed_by_user(e)), default=0)
+    last_work_index = last_status_index = -1
+    for i, entry in enumerate(entries[last_prompt_index:], last_prompt_index):
+        if entry.get("type") != "assistant":
+            continue
+        for block in entry.get("message", {}).get("content", []):
+            if not isinstance(block, dict) or block.get("type") != "tool_use":
+                continue
+            if is_status_upkeep(block.get("input", {})):
+                last_status_index = i
+            else:
+                last_work_index = i
+
+    reasons = []
+    if last_work_index > last_status_index:
+        reasons.append(
+            f"The live status file {path} is behind this turn's work. Rewrite it with Write or "
+            "Edit so its steps and Waiting on you match where things stand."
+        )
+    inbox = path.with_suffix(".inbox")
+    if queued := inbox.read_text().strip() if inbox.exists() else "":
+        reasons.append(
+            "The user queued these requests in the status pane:\n"
+            f"{queued}\n"
+            f"Put each into the status file as a step or under Waiting on you, empty {inbox} "
+            "with Write, and in your reply ask the user about each one."
+        )
+    if not waiter_running(path):
+        reasons.append(
+            f"Nothing will wake this session when the user queues a request. Run "
+            f"`~/.claude/bin/{WAITER} {hook_input.get('session_id')}` with Bash and "
+            "run_in_background, then finish."
+        )
+    return reasons
+
+
+def main() -> None:
+    hook_input = json.load(sys.stdin)
+    if hook_input.get("stop_hook_active"):
+        return
+    path = STATUS_DIR / f"{hook_input.get('session_id')}.md"
+    if not path.exists():
+        return
+    if reasons := block_reasons(hook_input, path):
+        print(json.dumps({"decision": "block", "reason": "\n\n".join(reasons)}, ensure_ascii=False))
+
+
+main()

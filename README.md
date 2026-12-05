@@ -1,0 +1,104 @@
+# claude-status
+
+A live status pane for a Claude Code session. Claude keeps a short Markdown file with the
+session's goal, what waits on you, and its steps. A terminal pane beside the session redraws
+the file whenever it changes. You can type requests into the pane. They are queued, and the
+session picks them up even when it is idle.
+
+```
+  Move claude-status to its own repo and publish it
+
+  ? WAITING ON YOU
+    • Repo name and visibility
+
+  ✓ 1 done: Pick up the handoff
+  ✓ Open the status pane for this session
+  ▶ Move claude-status to ~/Personal and publish it
+      ○ Settle the name and visibility
+  ○ Bind a key that opens Claude with its pane
+ ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄
+ ▸ then make it work with other harnesses
+ ────────────────────────────────────────
+ ❯
+ ────────────────────────────────────────
+   updated 12s ago
+```
+
+## Pieces
+
+- `bin/claude-status <session id>` is the viewer, written with Python's curses. It shows
+  `~/.claude/status/<session id>.md` and folds finished steps into one line. It scrolls with
+  the mouse wheel and PgUp/PgDn. A line you type is appended to `<session id>.inbox`, and ↑/↓
+  bring back earlier lines.
+- `bin/claude-inbox-wait <session id>` exits as soon as the inbox has something in it. Claude
+  runs it as a background command, so Claude Code wakes the session when the command ends.
+- `hooks/status-gate.py` is a Stop hook. Once a session has a status file, the hook blocks the
+  end of a turn in three cases:
+  - the file wasn't rewritten after the turn's last tool call;
+  - the inbox still holds requests;
+  - the waiter isn't running.
+
+## Status file
+
+```markdown
+# Goal
+One line.
+
+# Waiting on you
+- A question or decision for you
+
+# Steps
+- [x] Done
+- [>] Current
+  - [ ] A substep
+- [ ] Planned
+```
+
+## Install
+
+Clone the repo and link the files into `~/.claude`:
+
+```sh
+git clone https://github.com/naorlov/claude-status ~/Personal/claude-status
+mkdir -p ~/.claude/bin ~/.claude/hooks ~/.claude/status
+ln -s ~/Personal/claude-status/bin/claude-status ~/.claude/bin/
+ln -s ~/Personal/claude-status/bin/claude-inbox-wait ~/.claude/bin/
+ln -s ~/Personal/claude-status/hooks/status-gate.py ~/.claude/hooks/
+```
+
+Register the hook in `~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "Stop": [{ "hooks": [{ "type": "command", "command": "~/.claude/hooks/status-gate.py" }] }]
+  }
+}
+```
+
+Tell Claude how to use it in `~/.claude/CLAUDE.md`:
+
+```markdown
+## Live session status
+
+When the user asks to watch the session's status, write
+`~/.claude/status/$CLAUDE_CODE_SESSION_ID.md`: a `# Goal` line, a `# Waiting on you` list,
+and a `# Steps` checklist of `- [x]` done, `- [>]` current and `- [ ]` planned items, one
+short line each, with substeps indented under the current step. Keep finished steps in the
+file; the viewer folds them. Show it in a pane beside yours with
+`~/.claude/bin/claude-status <session id>`.
+Once the file exists, the `status-gate` Stop hook won't let a turn that used tools end until
+the file is rewritten after the turn's last tool call. What the user types in the pane is
+queued in `<session id>.inbox`; the hook shows it to you at the end of a turn, so move each
+item into the status, empty the inbox, and ask the user about it in your reply. To be woken
+by a request queued after your turn ends, keep `~/.claude/bin/claude-inbox-wait <session id>`
+running with Bash `run_in_background`: it exits when the inbox fills, and the hook won't let
+a turn end without it. Write the status at each step, not only at the end, since the user
+watches it live.
+```
+
+Open the pane in any terminal multiplexer, for example `tmux split-window -h
+~/.claude/bin/claude-status <session id>`. With no session ID, the viewer follows the most
+recently updated status file.
+
+Requires Python 3.10 or newer.
