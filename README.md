@@ -30,12 +30,13 @@ session picks them up even when it is idle.
   `~/.claude/status/<session id>.md` and folds finished steps into one line. It scrolls with
   the mouse wheel and PgUp/PgDn. A line you type is appended to `<session id>.inbox`, and ↑/↓
   bring back earlier lines.
-- `bin/claude-inbox-wait <session id>` exits as soon as the inbox has something in it. Claude
-  runs it as a background command, so Claude Code wakes the session when the command ends.
+- `bin/claude-inbox-wait <session id>` exits as soon as the inbox has something in it, taking
+  the requests out and printing them. Claude runs it as a background command, so Claude Code
+  wakes the session with the requests when the command ends.
 - `hooks/status-gate.py` is a Stop hook. Once a session has a status file, the hook blocks the
   end of a turn in three cases:
-  - the file wasn't rewritten after the turn's last tool call;
-  - the inbox still holds requests;
+  - the turn did more than read files and the status file wasn't rewritten after that;
+  - the inbox holds requests, which the hook then hands to Claude and removes from the inbox;
   - `claude-inbox-wait` isn't running.
 
 ## Status file
@@ -88,10 +89,11 @@ short line each, with substeps indented under the current step. Keep finished st
 file; the viewer folds them. Show it in a pane beside yours with
 `~/.claude/bin/claude-status <session id>`.
 Once the file exists, the `status-gate` Stop hook won't let a turn that used tools end until
-the file is rewritten after the turn's last tool call. What the user types in the pane is
-queued in `<session id>.inbox`; the hook shows it to you at the end of a turn, so move each
-item into the status, empty the inbox, and ask the user about it in your reply. To be woken
-by a request queued after your turn ends, keep `~/.claude/bin/claude-inbox-wait <session id>`
+the file is rewritten after the turn's last tool call (reading files doesn't count). What the
+user types in the pane is queued in `<session id>.inbox`; the waiter or the hook hands it to
+you and empties the inbox, so move each item into the status and ask the user about it in
+your reply. To be woken by a request queued after your turn ends, keep
+`~/.claude/bin/claude-inbox-wait <session id>`
 running with Bash `run_in_background`: it exits when the inbox fills, and the hook won't let
 a turn end without it. Write the status at each step, not only at the end, since the user
 watches it live.

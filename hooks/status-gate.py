@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
 Stop hook: in a session with a live status file (~/.claude/status/<session id>.md), a turn
-that used tools may not end until that file has been rewritten after the last of them, while
-the user's requests queued in <session id>.inbox are unread, or without claude-inbox-wait
-running in the background to wake the session at the next one. Sessions without the file are
-not gated.
+that did work beyond reading may not end until that file has been rewritten after the last of
+it, while the user has requests queued in <session id>.inbox (the hook hands them over and
+empties the inbox), or without claude-inbox-wait running in the background to wake the session
+at the next one. Sessions without the file are not gated.
 """
 
 import json
@@ -14,6 +14,7 @@ from pathlib import Path
 
 STATUS_DIR = Path.home() / ".claude" / "status"
 WAITER = "claude-inbox-wait"
+READING_TOOLS = {"Read", "Grep", "Glob"}
 
 
 def typed_by_user(entry: dict) -> bool:
@@ -31,6 +32,17 @@ def is_status_upkeep(tool_input: dict) -> bool:
     return tool_input.get("file_path", "").startswith(str(STATUS_DIR)) or WAITER in tool_input.get(
         "command", ""
     )
+
+
+def take_queued(inbox: Path) -> str:
+    taken = inbox.with_suffix(".inbox.taken")
+    try:
+        inbox.rename(taken)
+    except FileNotFoundError:
+        return ""
+    queued = taken.read_text().strip()
+    taken.unlink()
+    return queued
 
 
 def waiter_running(path: Path) -> bool:
@@ -58,7 +70,7 @@ def block_reasons(hook_input: dict, path: Path) -> list[str]:
                 continue
             if is_status_upkeep(block.get("input", {})):
                 last_status_index = i
-            else:
+            elif block.get("name") not in READING_TOOLS:
                 last_work_index = i
 
     reasons = []
@@ -67,13 +79,12 @@ def block_reasons(hook_input: dict, path: Path) -> list[str]:
             f"The live status file {path} is behind this turn's work. Rewrite it with Write or "
             "Edit so its steps and Waiting on you match where things stand."
         )
-    inbox = path.with_suffix(".inbox")
-    if queued := inbox.read_text().strip() if inbox.exists() else "":
+    if queued := take_queued(path.with_suffix(".inbox")):
         reasons.append(
             "The user queued these requests in the status pane:\n"
             f"{queued}\n"
-            f"Put each into the status file as a step or under Waiting on you, empty {inbox} "
-            "with Write, and in your reply ask the user about each one."
+            "Put each into the status file as a step or under Waiting on you, and in your reply "
+            "ask the user about each one."
         )
     if not waiter_running(path):
         reasons.append(
