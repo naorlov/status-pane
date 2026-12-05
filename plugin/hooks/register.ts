@@ -4,7 +4,7 @@ const exists = ($: EngineInterface, path: string) => $.fs.stat(path).then(() => 
 
 // Claude Code records each running process's session in ~/.claude/sessions/<pid>.json
 // (undocumented). The status-gate hook takes a live pid in <session>.waiter.pid to mean
-// something will deliver the inbox, so the pid of the Claude running this session stands in for claude-inbox-wait.
+// something will deliver the inbox, so the pid of the Claude running this session stands in for status-pane-wait.
 async function claudePidForSession($: EngineInterface, home: string, sessionId: string): Promise<string | undefined> {
   const dir = `${home}/.claude/sessions`
   for (const entry of await $.fs.list(dir)) {

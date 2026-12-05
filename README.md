@@ -1,59 +1,65 @@
-# claude-status
+# status-pane
 
-Claude Code works for minutes at a time, and the plan lives only in its head and a scrolling
+A coding agent works for minutes at a time, and its plan lives only in a scrolling
 transcript. You can't see at a glance where it is, what it's waiting on you for, or what
 comes next, and steering it means interrupting.
 
-claude-status gives a session a live plan you can see and talk to. Claude keeps a short
-Markdown file with the goal, what waits on you, and a checklist of steps. A terminal pane
-beside the session redraws it whenever it changes. Type a request into the pane and it is
-queued for Claude: picked up at the end of the current turn, or at once if the session is
-idle. A Stop hook keeps Claude honest: a turn can't end while the plan is stale or
+status-pane gives an agent session a live plan you can see and talk to. The agent keeps a
+short Markdown file with the goal, what waits on you, and a checklist of steps. A terminal
+pane beside the session redraws it whenever it changes. Type a request into the pane and it
+is queued for the agent: picked up at the end of the current turn, or at once if the session
+is idle. A hook keeps the agent honest: a turn can't end while the plan is stale or
 contradicts itself.
 
-![The status pane: a request typed into it is delivered to Claude and becomes a step in the plan](demo/demo.gif)
+![The status pane: a request typed into it is delivered to the agent and becomes a step in the plan](demo/demo.gif)
 
 <sub>The recording replays a scripted session; `demo/demo.tape` records it again with [vhs](https://github.com/charmbracelet/vhs).</sub>
 
-Works with any terminal multiplexer (tmux, Rex, a second terminal window); needs Python 3.10+
-and Claude Code. MIT licensed.
+Works today with Claude Code, in any terminal multiplexer (tmux, Rex, a second terminal
+window). Needs Python 3.10+. MIT licensed.
 
+## Install
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/naorlov/status-pane/main/install.sh | sh
 ```
-  Fix the login redirect
 
-  ? WAITING ON YOU
-    • Redirect to the home page or the last visited page?
+The script clones the repo to `~/.local/share/status-pane` (set `STATUS_PANE_DIR` to change
+that), links the viewer and hook into `~/.claude`, registers the hook in
+`~/.claude/settings.json`, appends [`instructions.md`](instructions.md) to
+`~/.claude/CLAUDE.md`, and installs the `status-pane-inbox` plugin. Running it again updates
+the clone and skips what's already in place.
 
-  ✓ 1 done: Reproduce the bug
-  ✓ Write a failing test
-  ▶ Patch the redirect
-      ○ Keep the query string
-  ○ Run the full test suite
- ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄
- ▸ also check the logout redirect
- ────────────────────────────────────────
- ❯
- ────────────────────────────────────────
-   updated 12s ago
-```
+Then ask the agent to "watch the status" and open the pane beside it, for example
+`tmux split-window -h ~/.claude/bin/status-pane <session id>`. With no session ID, the viewer
+follows the most recently updated status file.
+
+## Planned: other agents
+
+The viewer and the file format don't depend on the agent. Next come
+[pi](https://github.com/earendil-works/pi) and [opencode](https://github.com/anomalyco/opencode),
+then Codex: each needs a small adapter for the end-of-turn check and for waking an idle
+session with a request.
 
 ## Files
 
-- `bin/claude-status <session id>` is the viewer, written with Python's curses. It shows
+- `bin/status-pane <session id>` is the viewer, written with Python's curses. It shows
   `~/.claude/status/<session id>.md` and folds finished steps into one line. It scrolls with
-  the mouse wheel and PgUp/PgDn. A line you type is appended to `<session id>.inbox`, and ↑/↓
-  bring back earlier lines.
-- `bin/claude-inbox-wait <session id>` exits as soon as the inbox has something in it, taking
-  the requests out and printing them. Claude runs it as a background command, so Claude Code
-  wakes the session with the requests when the command ends.
+  the mouse wheel and PgUp/PgDn. A line you type is appended to `<session id>.inbox`, ↑/↓
+  bring back earlier lines, and a half-typed line survives closing the pane.
 - `hooks/status-gate.py` is a Stop hook. Once a session has a status file, the hook blocks the
-  end of a turn in three cases:
+  end of a turn when:
   - the turn did more than read files and the status file wasn't rewritten after the turn's last non-reading tool call;
-  - the inbox holds requests, which the hook then hands to Claude and removes from the inbox;
-  - `claude-inbox-wait` isn't running;
+  - the inbox holds requests, which the hook then hands to the agent and removes from the inbox;
+  - nothing will deliver later requests (neither the plugin nor `status-pane-wait` is running);
   - the steps contradict themselves: more than one top-level step is `[>]`, a step isn't `[x]`
     although all its substeps are, or a step is `[x]` while a substep is still `[>]`. The viewer
     marks such steps with a red `!`.
+- `plugin/` is the `status-pane-inbox` plugin. It hands what you type in the pane to the
+  session as a prompt the moment the session is idle.
+- `bin/status-pane-wait <session id>` does the same without the plugin: it exits as soon as the
+  inbox has something in it, printing the requests. Run as a background command, its exit
+  wakes the session.
 
 ## Status file
 
@@ -72,77 +78,16 @@ One line.
 - [ ] Planned
 ```
 
-## Install
-
-Clone the repo and link the files into `~/.claude`:
-
-```sh
-git clone https://github.com/naorlov/claude-status ~/Personal/claude-status
-mkdir -p ~/.claude/bin ~/.claude/hooks ~/.claude/status
-ln -s ~/Personal/claude-status/bin/claude-status ~/.claude/bin/
-ln -s ~/Personal/claude-status/bin/claude-inbox-wait ~/.claude/bin/
-ln -s ~/Personal/claude-status/hooks/status-gate.py ~/.claude/hooks/
-```
-
-Register the hook in `~/.claude/settings.json`:
-
-```json
-{
-  "hooks": {
-    "Stop": [{ "hooks": [{ "type": "command", "command": "~/.claude/hooks/status-gate.py" }] }]
-  }
-}
-```
-
-Optionally, install the `status-pane-inbox` plugin. It hands what you type in the pane to the
-session as a prompt the moment the session is idle, so Claude no longer has to keep
-`claude-inbox-wait` running in the background, and the hook stops asking for it. In a
-terminal session:
-
-```
-/plugin install status-pane-inbox --marketplace naorlov/claude-status
-```
-
-Tell Claude how to use it in `~/.claude/CLAUDE.md`:
-
-```markdown
-## Live session status
-
-When the user asks to watch the session's status, write
-`~/.claude/status/$CLAUDE_CODE_SESSION_ID.md`: a `# Goal` line, a `# Waiting on you` list,
-and a `# Steps` checklist of `- [x]` done, `- [>]` current and `- [ ]` planned items, one
-short line each, with substeps indented under the current step. Keep finished steps in the
-file; the viewer folds them. Show it in a pane beside yours with
-`~/.claude/bin/claude-status <session id>`.
-Once the file exists, the `status-gate` Stop hook won't let a turn that used tools end until
-the file is rewritten after the turn's last tool call (reading files doesn't count). What the
-user types in the pane is queued in `<session id>.inbox`; claude-inbox-wait or the status-gate hook hands it to
-you and empties the inbox, so move each item into the status and ask the user about it in
-your reply. To be woken by a request queued after your turn ends, keep
-`~/.claude/bin/claude-inbox-wait <session id>`
-running with Bash `run_in_background`: it exits when the inbox fills, and the hook won't let
-a turn end without it. If the status-pane-inbox plugin is installed, it does this itself, so start
-`claude-inbox-wait` only when the hook asks for it. The inbox is for what the user types in the pane; to ask another Claude
-session for something, use SendMessage, never its inbox file. Write the status at each step,
-not only at the end, since the user watches it live. A handoff or summary written for a later
-session ends with the status file copied word for word, so the agreed steps survive a restart.
-```
-
-Open the pane in any terminal multiplexer, for example `tmux split-window -h
-~/.claude/bin/claude-status <session id>`. With no session ID, the viewer follows the most
-recently updated status file.
-
-## Starting Claude with its status pane from Rex
+## Starting a session with its pane from Rex
 
 In [Rex](https://www.superlogical.com/rex), `rex/claude-with-status.lua` defines an action
-that starts Claude in the focused pane and opens its status pane to the right. If the pane
-already runs Claude, for example after you closed its status pane, it only reopens the status
-pane. Claude is
-told to keep the status from its first reply. Load it in `~/.config/rex/init.lua`, bind a
-key, and run `rex config reload`:
+that starts Claude Code in the focused pane and opens its status pane to the right. If the
+pane already runs a session, for example after you closed its status pane, it only reopens
+the status pane. Load it in `~/.config/rex/init.lua`, bind a key, and run
+`rex config reload`:
 
 ```lua
-dofile(os.getenv("HOME") .. "/Personal/claude-status/rex/claude-with-status.lua")
+dofile(os.getenv("HOME") .. "/.local/share/status-pane/rex/claude-with-status.lua")
 
 rex.bind("cmd+u", "claude_with_status")
 ```

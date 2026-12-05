@@ -1,6 +1,6 @@
 local STATUS_PROMPT = "The user watches this session in a live status pane from its first turn. "
   .. "The pane is already open beside yours; do not open another. "
-  .. "Keep the status file updated and claude-inbox-wait running as the Live session status section of "
+  .. "Keep the status file updated and status-pane-wait running as the Live session status section of "
   .. "~/.claude/CLAUDE.md describes, starting with your first reply."
 
 local STARTER_STATUS = "# Goal\n"
@@ -18,7 +18,7 @@ local function open_status_pane(block_id, session_id)
     ratio     = 0.65,
     layout    = rex.layout.block{
       flavor  = TERMINAL .. ".shell",
-      options = { command = { HOME .. "/.claude/bin/claude-status", session_id } },
+      options = { command = { HOME .. "/.claude/bin/status-pane", session_id } },
     },
   }
   if err ~= nil then error(err, 0) end

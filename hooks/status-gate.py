@@ -3,7 +3,7 @@
 Stop hook: in a session with a live status file (~/.claude/status/<session id>.md), a turn
 that did work beyond reading may not end until that file has been rewritten after the turn's
 last non-reading tool call, while the user has requests queued in <session id>.inbox (the hook hands them over and
-empties the inbox), or without claude-inbox-wait running in the background to wake the session
+empties the inbox), or without status-pane-wait running in the background to wake the session
 at the next one. Sessions without the file are not gated.
 """
 
@@ -15,13 +15,13 @@ import sys
 from pathlib import Path
 
 STATUS_DIR = Path.home() / ".claude" / "status"
-WAITER = "claude-inbox-wait"
+WAITER = "status-pane-wait"
 READING_TOOLS = {"Read", "Grep", "Glob"}
 
 
 def load_viewer():
     """The viewer script, whose parser and consistency rules this hook shares."""
-    path = Path(__file__).resolve().parent.parent / "bin" / "claude-status"
+    path = Path(__file__).resolve().parent.parent / "bin" / "status-pane"
     loader = importlib.machinery.SourceFileLoader("claude_status", str(path))
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
     loader.exec_module(module)

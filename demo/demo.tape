@@ -7,7 +7,7 @@ Set Height 560
 Set Padding 16
 Set Theme "Catppuccin Mocha"
 Hide
-Type "rm -f ~/.claude/status/demo.*; (demo/driver.sh &) ; clear; bin/claude-status demo" Enter
+Type "rm -f ~/.claude/status/demo.*; (demo/driver.sh &) ; clear; bin/status-pane demo" Enter
 Sleep 1s
 Show
 Sleep 7s

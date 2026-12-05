@@ -1,0 +1,41 @@
+#!/bin/sh
+# curl -fsSL https://raw.githubusercontent.com/naorlov/status-pane/main/install.sh | sh
+set -e
+dir=${STATUS_PANE_DIR:-$HOME/.local/share/status-pane}
+
+if [ -d "$dir/.git" ]; then
+    git -C "$dir" pull -q --ff-only
+else
+    git clone -q https://github.com/naorlov/status-pane "$dir"
+fi
+
+mkdir -p ~/.claude/bin ~/.claude/hooks ~/.claude/status
+ln -sf "$dir/bin/status-pane" "$dir/bin/status-pane-wait" ~/.claude/bin/
+ln -sf "$dir/hooks/status-gate.py" ~/.claude/hooks/
+
+python3 - <<'EOF'
+import json
+from pathlib import Path
+
+path = Path.home() / ".claude" / "settings.json"
+settings = json.loads(path.read_text()) if path.exists() else {}
+command = "~/.claude/hooks/status-gate.py"
+stop = settings.setdefault("hooks", {}).setdefault("Stop", [])
+if not any(hook.get("command") == command for group in stop for hook in group.get("hooks", [])):
+    stop.append({"hooks": [{"type": "command", "command": command}]})
+    path.write_text(json.dumps(settings, indent=2) + "\n")
+EOF
+
+if ! grep -qs "^## Live session status" ~/.claude/CLAUDE.md; then
+    printf '\n' >> ~/.claude/CLAUDE.md
+    cat "$dir/instructions.md" >> ~/.claude/CLAUDE.md
+fi
+
+if command -v claude >/dev/null; then
+    claude plugin marketplace add "$dir" >/dev/null 2>&1 || true
+    claude plugin install status-pane-inbox@status-pane >/dev/null
+else
+    echo "Claude Code not found; install the plugin later with: claude plugin install status-pane-inbox@status-pane"
+fi
+
+echo "status-pane installed. Ask the agent to watch the status, then run: ~/.claude/bin/status-pane"
