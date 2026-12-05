@@ -10,7 +10,7 @@ else
 fi
 
 mkdir -p ~/.claude/bin ~/.claude/hooks ~/.claude/status
-ln -sf "$dir/bin/status-pane" "$dir/bin/status-pane-wait" ~/.claude/bin/
+ln -sf "$dir/bin/status-pane" "$dir/bin/status-pane-inbox-wait" ~/.claude/bin/
 ln -sf "$dir/hooks/status-gate.py" ~/.claude/hooks/
 
 python3 - <<'EOF'

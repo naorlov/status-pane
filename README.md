@@ -51,13 +51,13 @@ session with a request.
   end of a turn when:
   - the turn did more than read files and the status file wasn't rewritten after the turn's last non-reading tool call;
   - the inbox holds requests, which the hook then hands to the agent and removes from the inbox;
-  - nothing will deliver later requests (neither the plugin nor `status-pane-wait` is running);
+  - nothing will deliver later requests (neither the plugin nor `status-pane-inbox-wait` is running);
   - the steps contradict themselves: more than one top-level step is `[>]`, a step isn't `[x]`
     although all its substeps are, or a step is `[x]` while a substep is still `[>]`. The viewer
     marks such steps with a red `!`.
 - `plugin/` is the `status-pane-inbox` plugin. It hands what you type in the pane to the
   session as a prompt the moment the session is idle.
-- `bin/status-pane-wait <session id>` does the same without the plugin: it exits as soon as the
+- `bin/status-pane-inbox-wait <session id>` does the same without the plugin: it exits as soon as the
   inbox has something in it, printing the requests. Run as a background command, its exit
   wakes the session.
 

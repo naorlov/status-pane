@@ -1,6 +1,6 @@
 local STATUS_PROMPT = "The user watches this session in a live status pane from its first turn. "
   .. "The pane is already open beside yours; do not open another. "
-  .. "Keep the status file updated and status-pane-wait running as the Live session status section of "
+  .. "Keep the status file updated and status-pane-inbox-wait running as the Live session status section of "
   .. "~/.claude/CLAUDE.md describes, starting with your first reply."
 
 local STARTER_STATUS = "# Goal\n"

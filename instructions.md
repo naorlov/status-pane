@@ -9,9 +9,9 @@ file; the viewer folds them. Show it in a pane beside yours with
 Once the file exists, the `status-gate` Stop hook won't let a turn that used tools end until
 the file is rewritten after the turn's last tool call (reading files doesn't count). What the
 user types in the pane is queued in `<session id>.inbox`; the status-pane-inbox plugin,
-status-pane-wait or the status-gate hook hands it to you and empties the inbox, so move each
+status-pane-inbox-wait or the status-gate hook hands it to you and empties the inbox, so move each
 item into the status and ask the user about it in your reply. Without the plugin, keep
-`~/.claude/bin/status-pane-wait <session id>` running with Bash `run_in_background` to be
+`~/.claude/bin/status-pane-inbox-wait <session id>` running with Bash `run_in_background` to be
 woken by a request queued after your turn ends; the hook asks for it when it's needed.
 The inbox is for what the user types in the pane; to ask another session for something, use
 SendMessage, never its inbox file. Write the status at each step, not only at the end, since
