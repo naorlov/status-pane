@@ -35,7 +35,7 @@ session picks them up even when it is idle.
   wakes the session with the requests when the command ends.
 - `hooks/status-gate.py` is a Stop hook. Once a session has a status file, the hook blocks the
   end of a turn in three cases:
-  - the turn did more than read files and the status file wasn't rewritten after that;
+  - the turn did more than read files and the status file wasn't rewritten after its last non-reading tool call;
   - the inbox holds requests, which the hook then hands to Claude and removes from the inbox;
   - `claude-inbox-wait` isn't running.
 
@@ -90,7 +90,7 @@ file; the viewer folds them. Show it in a pane beside yours with
 `~/.claude/bin/claude-status <session id>`.
 Once the file exists, the `status-gate` Stop hook won't let a turn that used tools end until
 the file is rewritten after the turn's last tool call (reading files doesn't count). What the
-user types in the pane is queued in `<session id>.inbox`; the waiter or the hook hands it to
+user types in the pane is queued in `<session id>.inbox`; claude-inbox-wait or the status-gate hook hands it to
 you and empties the inbox, so move each item into the status and ask the user about it in
 your reply. To be woken by a request queued after your turn ends, keep
 `~/.claude/bin/claude-inbox-wait <session id>`
