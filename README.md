@@ -1,9 +1,18 @@
 # claude-status
 
-A live status pane for a Claude Code session. Claude keeps a short Markdown file with the
-session's goal, what waits on you, and its steps. A terminal pane beside the session redraws
-the file whenever it changes. You can type requests into the pane. They are queued, and the
-session picks them up even when it is idle.
+Claude Code works for minutes at a time, and the plan lives only in its head and a scrolling
+transcript. You can't see at a glance where it is, what it's waiting on you for, or what
+comes next, and steering it means interrupting.
+
+claude-status gives a session a live plan you can see and talk to. Claude keeps a short
+Markdown file with the goal, what waits on you, and a checklist of steps. A terminal pane
+beside the session redraws it whenever it changes. Type a request into the pane and it is
+queued for Claude: picked up at the end of the current turn, or at once if the session is
+idle. A Stop hook keeps Claude honest: a turn can't end while the plan is stale or
+contradicts itself.
+
+Works with any terminal multiplexer (tmux, Rex, a second terminal window); needs Python 3.10+
+and Claude Code. MIT licensed.
 
 ```
   Fix the login redirect
@@ -117,8 +126,6 @@ session ends with the status file copied word for word, so the agreed steps surv
 Open the pane in any terminal multiplexer, for example `tmux split-window -h
 ~/.claude/bin/claude-status <session id>`. With no session ID, the viewer follows the most
 recently updated status file.
-
-Requires Python 3.10 or newer.
 
 ## Starting Claude with its status pane from Rex
 
