@@ -221,14 +221,23 @@ def main(screen: curses.window) -> None:
         mtime = path.stat().st_mtime if path.exists() else None
         body = wrapped(render(parse(path.read_text()), width - 2), width - 2) if mtime else []
         queued = line.inbox.read_text().splitlines() if line.inbox.exists() else []
+        # Requests delivered to Claude stay shown until it rewrites the status after them.
+        delivered_file = path.with_suffix(".delivered")
+        if mtime and delivered_file.exists() and delivered_file.stat().st_mtime < mtime:
+            delivered_file.unlink(missing_ok=True)
+        delivered = delivered_file.read_text().splitlines() if delivered_file.exists() else []
         row_width = width - 3
         draft_rows = [line.draft[i : i + row_width] for i in range(0, len(line.draft) + 1, row_width)]
         bottom = [
-            (f"{'▸' if i == 0 else ' '} {item[i : i + row_width]}", curses.color_pair(QUEUED))
-            for item in queued
+            (f"{mark if i == 0 else ' '} {item[i : i + row_width]}", attr)
+            for items, mark, attr in (
+                (delivered, "▹", curses.color_pair(QUEUED) | curses.A_DIM),
+                (queued, "▸", curses.color_pair(QUEUED)),
+            )
+            for item in items
             for i in range(0, len(item), row_width)
         ]
-        if queued:
+        if bottom:
             bottom.insert(0, ("┄" * (width - 1), curses.A_DIM))
         rule = ("─" * (width - 1), curses.A_DIM)
         bottom += [rule, (f"❯ {draft_rows[0]}", 0), *((f"  {row}", 0) for row in draft_rows[1:]), rule]

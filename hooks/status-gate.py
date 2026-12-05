@@ -52,6 +52,8 @@ def take_inbox_requests(inbox: Path) -> str:
     except FileNotFoundError:
         return ""
     queued = taken.read_text().strip()
+    with inbox.with_suffix(".delivered").open("a") as delivered:
+        delivered.write(taken.read_text())
     taken.unlink()
     return queued
 

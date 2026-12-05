@@ -9,3 +9,4 @@ until [ -s "$status/$1.inbox" ]; do sleep 1; done
 mv "$status/$1.inbox" "$status/$1.inbox.taken"
 echo "The user queued these requests in the status pane:"
 cat "$status/$1.inbox.taken"
+cat "$status/$1.inbox.taken" >> "$status/$1.delivered"
