@@ -102,3 +102,16 @@ Open the pane in any terminal multiplexer, for example `tmux split-window -h
 recently updated status file.
 
 Requires Python 3.10 or newer.
+
+## One key in Rex
+
+In [Rex](https://www.superlogical.com/rex), `rex/claude-with-status.lua` defines an action
+that starts Claude in the focused pane and opens its status pane to the right. Claude is
+told to keep the status from its first reply. Load it in `~/.config/rex/init.lua`, bind a
+key, and run `rex config reload`:
+
+```lua
+dofile(os.getenv("HOME") .. "/Personal/claude-status/rex/claude-with-status.lua")
+
+rex.bind("cmd+u", "claude_with_status")
+```
