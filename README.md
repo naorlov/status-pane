@@ -16,7 +16,7 @@ contradicts itself.
 <sub>The recording replays a scripted session; run `vhs demo/demo.tape` ([vhs](https://github.com/charmbracelet/vhs)) to regenerate it.</sub>
 
 Works today with Claude Code, in any terminal multiplexer (tmux, Rex, a second terminal
-window). Needs Python 3.9 or newer, so the `python3` that ships with macOS is enough. MIT licensed.
+window). Needs Python 3.8 or newer, so the `python3` that ships with macOS is enough. MIT licensed.
 
 ## Install
 
@@ -114,7 +114,7 @@ One line.
 
 ## Supported systems
 
-Checked on 5 December 2026 with each system's own `python3`. The viewer draws the status,
+Checked on 5 December 2026 with Python as each system packages it. The viewer draws the status,
 the mouse wheel scrolls it, typing queues a request, and the hook blocks a contradictory
 plan.
 
@@ -125,7 +125,7 @@ plan.
 | Ubuntu | 20.04, 22.04, 24.04, 26.04 | 3.8.10, 3.10.12, 3.12.3, 3.14.4 | 6.2, 6.3, 6.4, 6.6 |
 | Debian | 12, 13 | 3.11.2, 3.13.5 | 6.4, 6.5 |
 | Fedora | 41, 44 | 3.13.9, 3.14.10 | 6.5, 6.6 |
-| Rocky Linux | 8 (`python39` package), 9 | 3.9.25 | 6.1, 6.2 |
+| Rocky Linux | 8 (`python39` package), 9 | 3.9.25, 3.9.25 | 6.1, 6.2 |
 | AlmaLinux | 10 | 3.12.16 | 6.4 |
 | Alpine | 3.20, 3.22 | 3.12.13, 3.12.16 | 6.4, 6.5 |
 | Arch Linux | rolling | 3.14.10 | 6.6 |
