@@ -26,7 +26,7 @@ end
 
 -- Claude Code records each running process's session in ~/.claude/sessions/<pid>.json.
 -- The file is undocumented, so a missing or changed one fails the action instead of guessing.
-local function running_claude_session(block_id)
+local function running_claude_session_id(block_id)
   local process = rex.block.call(TERMINAL, "process", { block_id = block_id })
   local foreground = process and process.foreground
   if not foreground or foreground.argv0 ~= "claude" then return nil end
@@ -42,7 +42,7 @@ rex.action{
   name  = "claude_with_status",
   title = "Start Claude with a Status Pane",
   run   = function(ctx, args)
-    local running = running_claude_session(ctx.block_id)
+    local running = running_claude_session_id(ctx.block_id)
     if running then
       local path = HOME .. "/.claude/status/" .. running .. ".md"
       local existing = io.open(path)
