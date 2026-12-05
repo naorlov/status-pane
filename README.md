@@ -59,6 +59,7 @@ One line.
 
 # Waiting on you
 - A question or decision for you
+  - An option, nested under it
 
 # Steps
 - [x] Done

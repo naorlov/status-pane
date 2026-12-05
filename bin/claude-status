@@ -58,8 +58,9 @@ def parse(text: str) -> Status:
             indent, state, step_text = step.groups()
             parent = status.steps[-1].substeps if indent and status.steps else status.steps
             parent.append(Step(state, step_text))
-        elif section == "waiting on you" and line.startswith("- "):
-            status.waiting_on_you.append(line[2:])
+        elif section == "waiting on you" and line.lstrip().startswith("- "):
+            nested = "  " if line[0].isspace() else ""
+            status.waiting_on_you.append(nested + line.lstrip()[2:])
         elif section == "goal" and line.strip():
             status.goal.append(line.strip())
     return status
@@ -93,7 +94,10 @@ def render(status: Status, width: int) -> list[tuple[str, int]]:
     lines = [(" ".join(status.goal), curses.A_BOLD), ("", 0)]
     if status.waiting_on_you:
         lines.append(("? WAITING ON YOU", curses.color_pair(WAITING) | curses.A_BOLD))
-        lines += [(f"  • {item}", curses.color_pair(WAITING)) for item in status.waiting_on_you]
+        lines += [
+            (f"    ◦ {item.lstrip()}" if item[:1].isspace() else f"  • {item}", curses.color_pair(WAITING))
+            for item in status.waiting_on_you
+        ]
         lines.append(("", 0))
     finished_count = 0
     while finished_count < len(status.steps) and status.steps[finished_count].state == "x":
