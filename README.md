@@ -13,7 +13,7 @@ contradicts itself.
 
 ![The status pane: a request typed into it is delivered to the agent and becomes a step in the plan](demo/demo.gif)
 
-<sub>A real Claude Code session in Rex, played at 3× speed.</sub>
+<sub>The recording replays a scripted session; `demo/demo.tape` records it again with [vhs](https://github.com/charmbracelet/vhs).</sub>
 
 Works today with Claude Code, in any terminal multiplexer (tmux, Rex, a second terminal
 window). Needs Python 3.9 or newer, so the `python3` that ships with macOS is enough. MIT licensed.
@@ -47,6 +47,10 @@ dofile(os.getenv("HOME") .. "/.local/share/status-pane/rex/claude-with-status.lu
 
 rex.bind("cmd+u", "claude_with_status")
 ```
+
+![Cmd+U in Rex starts Claude Code with its status pane; a request typed into the pane becomes a step](demo/rex.gif)
+
+<sub>A real Claude Code session in Rex, played at 3× speed.</sub>
 
 ## Planned: other agents
 
