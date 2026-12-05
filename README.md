@@ -6,25 +6,25 @@ the file whenever it changes. You can type requests into the pane. They are queu
 session picks them up even when it is idle.
 
 ```
-  Move claude-status to its own repo and publish it
+  Fix the login redirect
 
   ? WAITING ON YOU
-    • Repo name and visibility
+    • Redirect to the home page or the last visited page?
 
-  ✓ 1 done: Pick up the handoff
-  ✓ Open the status pane for this session
-  ▶ Move claude-status to ~/Personal and publish it
-      ○ Settle the name and visibility
-  ○ Bind a key that opens Claude with its pane
+  ✓ 1 done: Reproduce the bug
+  ✓ Write a failing test
+  ▶ Patch the redirect
+      ○ Keep the query string
+  ○ Run the full test suite
  ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄
- ▸ then make it work with other harnesses
+ ▸ also check the logout redirect
  ────────────────────────────────────────
  ❯
  ────────────────────────────────────────
    updated 12s ago
 ```
 
-## Pieces
+## Files
 
 - `bin/claude-status <session id>` is the viewer, written with Python's curses. It shows
   `~/.claude/status/<session id>.md` and folds finished steps into one line. It scrolls with
@@ -36,7 +36,7 @@ session picks them up even when it is idle.
   end of a turn in three cases:
   - the file wasn't rewritten after the turn's last tool call;
   - the inbox still holds requests;
-  - the waiter isn't running.
+  - `claude-inbox-wait` isn't running.
 
 ## Status file
 
