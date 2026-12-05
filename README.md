@@ -34,6 +34,20 @@ Then ask the agent to "watch the status" and open the pane beside it, for exampl
 `tmux split-window -h ~/.claude/bin/status-pane <session id>`. With no session ID, the viewer
 follows the most recently updated status file.
 
+## Usage with Rex
+
+In [Rex](https://www.superlogical.com/rex), `rex/claude-with-status.lua` defines an action
+that starts Claude Code in the focused pane and opens its status pane to the right. If the
+pane already runs a session, for example after you closed its status pane, it only reopens
+the status pane. Load it in `~/.config/rex/init.lua`, bind a key, and run
+`rex config reload`:
+
+```lua
+dofile(os.getenv("HOME") .. "/.local/share/status-pane/rex/claude-with-status.lua")
+
+rex.bind("cmd+u", "claude_with_status")
+```
+
 ## Planned: other agents
 
 The viewer and the file format don't depend on the agent. Each agent needs a small adapter
@@ -92,18 +106,4 @@ One line.
 - [>] Current
   - [ ] A substep
 - [ ] Planned
-```
-
-## Starting a session with its pane from Rex
-
-In [Rex](https://www.superlogical.com/rex), `rex/claude-with-status.lua` defines an action
-that starts Claude Code in the focused pane and opens its status pane to the right. If the
-pane already runs a session, for example after you closed its status pane, it only reopens
-the status pane. Load it in `~/.config/rex/init.lua`, bind a key, and run
-`rex config reload`:
-
-```lua
-dofile(os.getenv("HOME") .. "/.local/share/status-pane/rex/claude-with-status.lua")
-
-rex.bind("cmd+u", "claude_with_status")
 ```
