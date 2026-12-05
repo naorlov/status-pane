@@ -80,7 +80,7 @@ Register the hook in `~/.claude/settings.json`:
 }
 ```
 
-Optionally, install the `status-pane-inbox` mod. It hands what you type in the pane to the
+Optionally, install the `status-pane-inbox` plugin. It hands what you type in the pane to the
 session as a prompt the moment the session is idle, so Claude no longer has to keep
 `claude-inbox-wait` running in the background, and the hook stops asking for it. In a
 terminal session:
@@ -107,8 +107,8 @@ you and empties the inbox, so move each item into the status and ask the user ab
 your reply. To be woken by a request queued after your turn ends, keep
 `~/.claude/bin/claude-inbox-wait <session id>`
 running with Bash `run_in_background`: it exits when the inbox fills, and the hook won't let
-a turn end without it. If the status-pane-inbox mod is installed, it does this itself, so start
-the waiter only when the hook asks for it. The inbox is for what the user types in the pane; to ask another Claude
+a turn end without it. If the status-pane-inbox plugin is installed, it does this itself, so start
+`claude-inbox-wait` only when the hook asks for it. The inbox is for what the user types in the pane; to ask another Claude
 session for something, use SendMessage, never its inbox file. Write the status at each step,
 not only at the end, since the user watches it live. A handoff or summary written for a later
 session ends with the status file copied word for word, so the agreed steps survive a restart.
