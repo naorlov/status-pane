@@ -35,7 +35,7 @@ session picks them up even when it is idle.
   wakes the session with the requests when the command ends.
 - `hooks/status-gate.py` is a Stop hook. Once a session has a status file, the hook blocks the
   end of a turn in three cases:
-  - the turn did more than read files and the status file wasn't rewritten after its last non-reading tool call;
+  - the turn did more than read files and the status file wasn't rewritten after the turn's last non-reading tool call;
   - the inbox holds requests, which the hook then hands to Claude and removes from the inbox;
   - `claude-inbox-wait` isn't running.
 

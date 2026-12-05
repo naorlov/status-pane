@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 Stop hook: in a session with a live status file (~/.claude/status/<session id>.md), a turn
-that did work beyond reading may not end until that file has been rewritten after its last
-non-reading tool call, while the user has requests queued in <session id>.inbox (the hook hands them over and
+that did work beyond reading may not end until that file has been rewritten after the turn's
+last non-reading tool call, while the user has requests queued in <session id>.inbox (the hook hands them over and
 empties the inbox), or without claude-inbox-wait running in the background to wake the session
 at the next one. Sessions without the file are not gated.
 """
