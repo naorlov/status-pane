@@ -13,7 +13,7 @@ contradicts itself.
 
 ![The status pane: a request typed into it is delivered to the agent and becomes a step in the plan](demo/demo.gif)
 
-<sub>The recording replays a scripted session; `demo/demo.tape` records it again with [vhs](https://github.com/charmbracelet/vhs).</sub>
+<sub>The recording replays a scripted session; run `vhs demo/demo.tape` ([vhs](https://github.com/charmbracelet/vhs)) to regenerate it.</sub>
 
 Works today with Claude Code, in any terminal multiplexer (tmux, Rex, a second terminal
 window). Needs Python 3.9 or newer, so the `python3` that ships with macOS is enough. MIT licensed.
@@ -120,8 +120,8 @@ plan.
 
 | System | Version | Python | ncurses |
 | --- | --- | --- | --- |
-| macOS | 26 (built-in `python3`) | 3.9.6 | 6.0 |
-| macOS | 26 (Homebrew) | 3.15.2 | 6.0 |
+| macOS | 27 (built-in `python3`) | 3.9.6 | 6.0 |
+| macOS | 27 (Homebrew) | 3.15.2 | 6.0 |
 | Ubuntu | 20.04, 22.04, 24.04, 26.04 | 3.8.10, 3.10.12, 3.12.3, 3.14.4 | 6.2, 6.3, 6.4, 6.6 |
 | Debian | 12, 13 | 3.11.2, 3.13.5 | 6.4, 6.5 |
 | Fedora | 41, 44 | 3.13.9, 3.14.10 | 6.5, 6.6 |
