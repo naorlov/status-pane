@@ -3,32 +3,70 @@ local STATUS_PROMPT = "The user watches this session in a live status pane from 
   .. "Keep the status file updated and claude-inbox-wait running as the Live session status section of "
   .. "~/.claude/CLAUDE.md describes, starting with your first reply."
 
+local STARTER_STATUS = "# Goal\n"
+  .. "The status pane is already open beside this session; do not open another. "
+  .. "Replace this file with the session's status.\n"
+
+local TERMINAL = "com.superlogical.terminal"
+local HOME = os.getenv("HOME")
+
+local function open_status_pane(block_id, session_id)
+  local _, err = rex.session.new_split{
+    anchor_id = block_id,
+    direction = "horizontal",
+    side      = "after",
+    ratio     = 0.65,
+    layout    = rex.layout.block{
+      flavor  = TERMINAL .. ".shell",
+      options = { command = { HOME .. "/.claude/bin/claude-status", session_id } },
+    },
+  }
+  if err ~= nil then error(err, 0) end
+end
+
+-- Claude Code records each running process's session in ~/.claude/sessions/<pid>.json.
+-- The file is undocumented, so a missing or changed one fails the action instead of guessing.
+local function running_claude_session(block_id)
+  local process = rex.block.call(TERMINAL, "process", { block_id = block_id })
+  local foreground = process and process.foreground
+  if not foreground or foreground.argv0 ~= "claude" then return nil end
+  local file = io.open(HOME .. "/.claude/sessions/" .. foreground.pid .. ".json")
+  if not file then error("no session record for Claude process " .. foreground.pid, 0) end
+  local record = rex.json.decode(file:read("*a"))
+  file:close()
+  if not record or not record.sessionId then error("Claude's session record has no sessionId", 0) end
+  return record.sessionId
+end
+
 rex.action{
   name  = "claude_with_status",
   title = "Start Claude with a Status Pane",
   run   = function(ctx, args)
-    local terminal = "com.superlogical.terminal"
+    local running = running_claude_session(ctx.block_id)
+    if running then
+      local path = HOME .. "/.claude/status/" .. running .. ".md"
+      local existing = io.open(path)
+      if existing then
+        existing:close()
+      else
+        local file = assert(io.open(path, "w"))
+        file:write(STARTER_STATUS)
+        file:close()
+      end
+      open_status_pane(ctx.block_id, running)
+      return
+    end
+
     local uuid, err = rex.exec({ "uuidgen" })
     if uuid == nil then error(err, 0) end
     local session_id = uuid.stdout:gsub("%s", ""):lower()
 
-    local _, err = rex.block.call(terminal, "write", {
+    local _, err = rex.block.call(TERMINAL, "write", {
       block_id = ctx.block_id,
       data = "claude --session-id " .. session_id
         .. " --append-system-prompt '" .. STATUS_PROMPT .. "'\r",
     })
     if err ~= nil then error(err, 0) end
-
-    local _, err = rex.session.new_split{
-      anchor_id = ctx.block_id,
-      direction = "horizontal",
-      side      = "after",
-      ratio     = 0.65,
-      layout    = rex.layout.block{
-        flavor  = terminal .. ".shell",
-        options = { command = { os.getenv("HOME") .. "/.claude/bin/claude-status", session_id } },
-      },
-    }
-    if err ~= nil then error(err, 0) end
+    open_status_pane(ctx.block_id, session_id)
   end,
 }

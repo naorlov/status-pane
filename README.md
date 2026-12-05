@@ -108,7 +108,9 @@ Requires Python 3.10 or newer.
 ## Starting Claude with its status pane from Rex
 
 In [Rex](https://www.superlogical.com/rex), `rex/claude-with-status.lua` defines an action
-that starts Claude in the focused pane and opens its status pane to the right. Claude is
+that starts Claude in the focused pane and opens its status pane to the right. If the pane
+already runs Claude, for example after you closed its status pane, it only reopens the status
+pane. Claude is
 told to keep the status from its first reply. Load it in `~/.config/rex/init.lua`, bind a
 key, and run `rex config reload`:
 
