@@ -11,6 +11,10 @@ queued for Claude: picked up at the end of the current turn, or at once if the s
 idle. A Stop hook keeps Claude honest: a turn can't end while the plan is stale or
 contradicts itself.
 
+![The status pane: a request typed into it is delivered to Claude and becomes a step in the plan](demo/demo.gif)
+
+<sub>The recording replays a scripted session; `demo/demo.tape` records it again with [vhs](https://github.com/charmbracelet/vhs).</sub>
+
 Works with any terminal multiplexer (tmux, Rex, a second terminal window); needs Python 3.10+
 and Claude Code. MIT licensed.
 

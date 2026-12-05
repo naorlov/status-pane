@@ -59,8 +59,8 @@ def parse(text: str) -> Status:
             parent = status.steps[-1].substeps if indent and status.steps else status.steps
             parent.append(Step(state, step_text))
         elif section == "waiting on you" and line.lstrip().startswith("- "):
-            nested = "  " if line[0].isspace() else ""
-            status.waiting_on_you.append(nested + line.lstrip()[2:])
+            indent = "  " if line[0].isspace() else ""
+            status.waiting_on_you.append(indent + line.lstrip()[2:])
         elif section == "goal" and line.strip():
             status.goal.append(line.strip())
     return status
