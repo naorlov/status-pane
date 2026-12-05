@@ -76,9 +76,9 @@ def status_file(home: Path) -> Path:
 
 
 def write_steps(home: Path, count: int, waiting: str = "") -> None:
-    asks = f"# Waiting on you\n- {waiting}\n\n" if waiting else ""
+    waiting_section = f"# Waiting on you\n- {waiting}\n\n" if waiting else ""
     steps = "\n".join(f"- [ ] Step {n}" for n in range(1, count + 1))
-    status_file(home).write_text(f"# Goal\nTest\n\n{asks}# Steps\n- [>] Step 0\n{steps}\n")
+    status_file(home).write_text(f"# Goal\nTest\n\n{waiting_section}# Steps\n- [>] Step 0\n{steps}\n")
 
 
 @pytest.fixture
@@ -127,7 +127,7 @@ def test_scrolling_above_the_top_stays_at_the_top(pane: Pane) -> None:
     assert pane.text() == before
 
 
-def test_wheel_does_not_walk_the_input_history(home: Path) -> None:
+def test_wheel_does_not_recall_input_history(home: Path) -> None:
     write_steps(home, 30)
     status_file(home).with_suffix(".history").write_text("an earlier request\n")
     pane = Pane(home)
@@ -147,7 +147,7 @@ def test_clicks_and_drags_neither_scroll_nor_type(pane: Pane) -> None:
     assert pane.input_line() == "❯"
 
 
-def test_what_waits_on_you_stays_pinned_while_scrolled(home: Path) -> None:
+def test_waiting_on_you_section_stays_pinned_while_scrolled(home: Path) -> None:
     write_steps(home, 30, waiting="Pick a colour")
     pane = Pane(home)
     try:
@@ -158,7 +158,7 @@ def test_what_waits_on_you_stays_pinned_while_scrolled(home: Path) -> None:
         pane.close()
 
 
-def test_typing_survives_a_click_and_enter_queues_it(pane: Pane, home: Path) -> None:
+def test_click_and_wheel_keep_typed_text_and_enter_queues_it(pane: Pane, home: Path) -> None:
     pane.type("hello")
     pane.type(CLICK + WHEEL_DOWN)
     pane.type(" there")
