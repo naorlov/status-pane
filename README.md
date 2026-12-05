@@ -13,7 +13,7 @@ contradicts itself.
 
 ![The status pane: a request typed into it is delivered to the agent and becomes a step in the plan](demo/demo.gif)
 
-<sub>The recording replays a scripted session; `demo/demo.tape` records it again with [vhs](https://github.com/charmbracelet/vhs).</sub>
+<sub>A real Claude Code session in Rex, played at 3× speed.</sub>
 
 Works today with Claude Code, in any terminal multiplexer (tmux, Rex, a second terminal
 window). Needs Python 3.9 or newer, so the `python3` that ships with macOS is enough. MIT licensed.
