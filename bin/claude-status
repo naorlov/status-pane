@@ -162,6 +162,12 @@ class InputLine:
             self.draft = self.draft.rstrip()[: self.draft.rstrip().rfind(" ") + 1]
         elif isinstance(key, str) and key.isprintable():
             self.draft += key
+        # Saved on every key, since closing the pane kills the viewer without a chance to save.
+        draft_file = self.inbox.with_suffix(".draft")
+        if self.draft:
+            draft_file.write_text(self.draft)
+        else:
+            draft_file.unlink(missing_ok=True)
 
 
 def draw(screen: curses.window, body: list[tuple[str, int]], bottom: list[tuple[str, int]], scroll: int) -> None:
@@ -218,7 +224,9 @@ def main(screen: curses.window) -> None:
     path = status_path()
     history_file = path.with_suffix(".history")
     history = history_file.read_text().splitlines() if history_file.exists() else []
-    line = InputLine(path.with_suffix(".inbox"), history, history_index=len(history))
+    draft_file = path.with_suffix(".draft")
+    draft = draft_file.read_text() if draft_file.exists() else ""
+    line = InputLine(path.with_suffix(".inbox"), history, draft, history_index=len(history))
     scroll = 0
     while True:
         height, width = screen.getmaxyx()
