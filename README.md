@@ -43,8 +43,8 @@ for the end-of-turn check and for waking an idle session with a request.
 | --- | --- | --- | --- |
 | Claude Code | works | Stop hook | `status-pane-inbox` plugin |
 | [pi](https://github.com/earendil-works/pi) | next | extension on `agent_before_settle` | the extension sends the request as a message |
-| [opencode](https://github.com/anomalyco/opencode) | planned | none that can block; re-prompt when the session goes idle | plugin on `session.idle` |
-| Codex | later | Stop hook | no way yet |
+| [opencode](https://github.com/anomalyco/opencode) | after pi | no hook can stop a turn ending; the plugin re-prompts the agent on `session.idle` | plugin on `session.idle` |
+| Codex | after opencode | Stop hook | no way yet |
 
 ## Files
 
