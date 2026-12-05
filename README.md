@@ -98,8 +98,9 @@ you and empties the inbox, so move each item into the status and ask the user ab
 your reply. To be woken by a request queued after your turn ends, keep
 `~/.claude/bin/claude-inbox-wait <session id>`
 running with Bash `run_in_background`: it exits when the inbox fills, and the hook won't let
-a turn end without it. Write the status at each step, not only at the end, since the user
-watches it live.
+a turn end without it. The inbox is for what the user types in the pane; to ask another Claude
+session for something, use SendMessage, never its inbox file. Write the status at each step,
+not only at the end, since the user watches it live.
 ```
 
 Open the pane in any terminal multiplexer, for example `tmux split-window -h
