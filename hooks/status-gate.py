@@ -91,10 +91,10 @@ def block_reasons(hook_input: dict, path: Path) -> list[str]:
             "Edit so its steps and Waiting on you match where things stand."
         )
     viewer = load_viewer()
-    if wrong := viewer.problems(viewer.parse(path.read_text())):
+    if contradictions := viewer.contradictions(viewer.parse(path.read_text())):
         reasons.append(
             f"The steps in the live status file {path} contradict themselves:\n"
-            + "\n".join(f"- {line}" for line in wrong)
+            + "\n".join(f"- {line}" for line in contradictions)
             + "\nRead the file and rewrite it whole with Write, so each step agrees with its "
             "substeps and exactly one top-level step is [>]."
         )
