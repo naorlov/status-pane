@@ -37,7 +37,10 @@ session picks them up even when it is idle.
   end of a turn in three cases:
   - the turn did more than read files and the status file wasn't rewritten after the turn's last non-reading tool call;
   - the inbox holds requests, which the hook then hands to Claude and removes from the inbox;
-  - `claude-inbox-wait` isn't running.
+  - `claude-inbox-wait` isn't running;
+  - the steps contradict themselves: more than one top-level step is `[>]`, a step isn't `[x]`
+    although all its substeps are, or a step is `[x]` while a substep is still `[>]`. The viewer
+    marks such steps with a red `!`.
 
 ## Status file
 

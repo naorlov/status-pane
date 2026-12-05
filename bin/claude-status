@@ -23,7 +23,7 @@ from pathlib import Path
 STATUS_DIR = Path.home() / ".claude" / "status"
 STEP_PATTERN = re.compile(r"^(\s*)- \[([x> ])\] (.*)$")
 MARKS = {"x": "✓", ">": "▶", " ": "○"}
-CURRENT, WAITING, QUEUED = 1, 2, 3
+CURRENT, WAITING, QUEUED, WRONG = 1, 2, 3, 4
 MOUSE_REPORTS_ON, MOUSE_REPORTS_OFF = "\x1b[?1000h\x1b[?1006h", "\x1b[?1000l\x1b[?1006l"
 
 
@@ -65,8 +65,26 @@ def parse(text: str) -> Status:
     return status
 
 
-def step_line(step: Step, indent: str = "") -> tuple[str, int]:
+def step_problem(step: Step) -> str | None:
+    states = {sub.state for sub in step.substeps}
+    if step.state != "x" and states == {"x"}:
+        return f"`{step.text}` is not [x] although all its substeps are [x]"
+    if step.state == "x" and ">" in states:
+        return f"`{step.text}` is [x] while a substep is still [>]"
+    return None
+
+
+def problems(status: Status) -> list[str]:
+    """What makes the steps contradict themselves, one line each."""
+    current = [step.text for step in status.steps if step.state == ">"]
+    found = [f"{len(current)} top-level steps are [>]: " + "; ".join(f"`{t}`" for t in current)]
+    return found[: len(current) > 1] + [p for step in status.steps if (p := step_problem(step))]
+
+
+def step_line(step: Step, indent: str = "", wrong: bool = False) -> tuple[str, int]:
     style = {"x": curses.A_DIM, ">": curses.color_pair(CURRENT) | curses.A_BOLD, " ": 0}
+    if wrong:
+        return f"{indent}! {step.text}", curses.color_pair(WRONG) | curses.A_BOLD
     return f"{indent}{MARKS[step.state]} {step.text}", style[step.state]
 
 
@@ -84,8 +102,9 @@ def render(status: Status, width: int) -> list[tuple[str, int]]:
         folded = " · ".join(s.text for s in status.steps[: finished_count - 1])
         summary = f"✓ {finished_count - 1} done: {folded}"
         lines.append((summary[: width - 1] + ("…" if len(summary) >= width else ""), curses.A_DIM))
+    several_current = sum(step.state == ">" for step in status.steps) > 1
     for step in status.steps[max(finished_count - 1, 0) :]:
-        lines.append(step_line(step))
+        lines.append(step_line(step, wrong=bool(step_problem(step)) or (several_current and step.state == ">")))
         if step.state == ">":
             lines += [step_line(sub, "    ") for sub in step.substeps]
     return lines
@@ -184,7 +203,8 @@ def wheel_rows(screen: curses.window) -> int:
 
 def main(screen: curses.window) -> None:
     curses.use_default_colors()
-    for pair, color in ((CURRENT, curses.COLOR_YELLOW), (WAITING, curses.COLOR_MAGENTA), (QUEUED, curses.COLOR_CYAN)):
+    colors = ((CURRENT, curses.COLOR_YELLOW), (WAITING, curses.COLOR_MAGENTA), (QUEUED, curses.COLOR_CYAN), (WRONG, curses.COLOR_RED))
+    for pair, color in colors:
         curses.init_pair(pair, color, -1)
     screen.timeout(500)
     # The terminal reports the wheel itself, as the curses some Pythons link cannot; without
@@ -232,10 +252,11 @@ def main(screen: curses.window) -> None:
             line.press(key)
 
 
-locale.setlocale(locale.LC_ALL, "")
-try:
-    curses.wrapper(main)
-except KeyboardInterrupt:
-    pass
-finally:
-    sys.stdout.write(MOUSE_REPORTS_OFF)
+if __name__ == "__main__":
+    locale.setlocale(locale.LC_ALL, "")
+    try:
+        curses.wrapper(main)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        sys.stdout.write(MOUSE_REPORTS_OFF)

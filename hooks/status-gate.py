@@ -7,6 +7,8 @@ empties the inbox), or without claude-inbox-wait running in the background to wa
 at the next one. Sessions without the file are not gated.
 """
 
+import importlib.machinery
+import importlib.util
 import json
 import os
 import sys
@@ -15,6 +17,15 @@ from pathlib import Path
 STATUS_DIR = Path.home() / ".claude" / "status"
 WAITER = "claude-inbox-wait"
 READING_TOOLS = {"Read", "Grep", "Glob"}
+
+
+def load_viewer():
+    """The viewer script, whose parser and consistency rules this hook shares."""
+    path = Path(__file__).resolve().parent.parent / "bin" / "claude-status"
+    loader = importlib.machinery.SourceFileLoader("claude_status", str(path))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
 
 
 def typed_by_user(entry: dict) -> bool:
@@ -78,6 +89,14 @@ def block_reasons(hook_input: dict, path: Path) -> list[str]:
         reasons.append(
             f"The live status file {path} is behind this turn's work. Rewrite it with Write or "
             "Edit so its steps and Waiting on you match where things stand."
+        )
+    viewer = load_viewer()
+    if wrong := viewer.problems(viewer.parse(path.read_text())):
+        reasons.append(
+            f"The steps in the live status file {path} contradict themselves:\n"
+            + "\n".join(f"- {line}" for line in wrong)
+            + "\nRead the file and rewrite it whole with Write, so each step agrees with its "
+            "substeps and exactly one top-level step is [>]."
         )
     if queued := take_inbox_requests(path.with_suffix(".inbox")):
         reasons.append(
