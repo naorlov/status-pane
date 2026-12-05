@@ -15,14 +15,14 @@ async function claudePidForSession($: EngineInterface, home: string, sessionId: 
   return undefined
 }
 
-async function deliverInbox($: EngineInterface, home: string, claudePid: Map<string, string | undefined>): Promise<void> {
+async function deliverInbox($: EngineInterface, home: string, claudePidBySession: Map<string, string | undefined>): Promise<void> {
   const { transcriptPath } = await $.session.info()
   const sessionId = transcriptPath.split('/').pop()?.replace(/\.jsonl$/, '')
   if (!sessionId) return
   const sessionFilePrefix = `${home}/.claude/status/${sessionId}`
   if (!(await exists($, `${sessionFilePrefix}.md`))) return
-  if (!claudePid.has(sessionId)) claudePid.set(sessionId, await claudePidForSession($, home, sessionId))
-  const pid = claudePid.get(sessionId)
+  if (!claudePidBySession.has(sessionId)) claudePidBySession.set(sessionId, await claudePidForSession($, home, sessionId))
+  const pid = claudePidBySession.get(sessionId)
   const pidFile = `${sessionFilePrefix}.waiter.pid`
   // A resumed session finds the pid of the Claude that ran it before, now dead.
   if (pid && (await $.fs.read(pidFile).catch(() => '')).trim() !== pid) await $.fs.write(pidFile, pid)
@@ -52,11 +52,11 @@ export const register: Register = on => {
     const home = await $.env.get('HOME')
     if (!home) return started
     let isDelivering = false
-    const claudePid = new Map<string, string | undefined>()
+    const claudePidBySession = new Map<string, string | undefined>()
     $.clock.every(1000, () => {
       if (isDelivering) return
       isDelivering = true
-      deliverInbox($, home, claudePid).finally(() => {
+      deliverInbox($, home, claudePidBySession).finally(() => {
         isDelivering = false
       })
     })
