@@ -442,6 +442,20 @@ def test_a_request_naming_items_shows_its_words_under_each_of_them(home: Path) -
         pane.close()
 
 
+def test_a_delivered_request_shows_a_check_and_the_footer_counts_queued_ones(home: Path) -> None:
+    status_file(home).write_text(OPTIONS_STATUS)
+    status_file(home).with_suffix(".delivered").write_text('@4 ("Push?") yes\n')
+    status_file(home).with_suffix(".inbox").write_text("and the colours\n")
+    pane = Pane(home)
+    try:
+        rows = pane.wait_for(lambda text: "▷ yes" in text and "▶ and the colours" in text).split("\n")
+        assert next(row for row in rows if "▷ yes" in row).endswith("✓")
+        assert not next(row for row in rows if "▶ and the colours" in row).endswith("✓")
+        assert "1 not yet seen by Claude" in pane.text()
+    finally:
+        pane.close()
+
+
 def test_a_request_naming_an_item_no_longer_shown_keeps_the_quoted_item_text(home: Path) -> None:
     status_file(home).write_text(OPTIONS_STATUS)
     status_file(home).with_suffix(".inbox").write_text('@1 ("Which colour?") red, see [Image #1] (/tmp/1.png)\n')

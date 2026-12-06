@@ -236,7 +236,7 @@ def render(
     status: Status,
     width: int,
     numbered: bool = False,
-    request_lines_by_item: dict[str, list[tuple[str, int]]] | None = None,
+    request_lines_by_item: dict[str, list[tuple[str, int, str]]] | None = None,
     opened_folds: Collection[str] = (),
     durations: dict[str, str] | None = None,
 ) -> tuple[list[Row], list[str], dict[str, str]]:
@@ -257,7 +257,7 @@ def render(
         numbered_items.append(item)
         lines.append(Row(*line, f"@{len(numbered_items)}" if numbered else "", margin_note))
         indent = " " * (len(line[0]) - len(line[0].lstrip()) + 2)
-        lines.extend(Row(f"{indent}{text}", attr) for text, attr in (request_lines_by_item or {}).get(item, []))
+        lines.extend(Row(f"{indent}{text}", attr, "", note) for text, attr, note in (request_lines_by_item or {}).get(item, []))
 
     def add_step(line: tuple[str, int], step: Step) -> None:
         add_item(line, step.text, (durations or {}).get(step.text, ""))
@@ -703,8 +703,14 @@ def usable_size(screen: curses.window) -> tuple[int, int]:
     return height, width - (RIGHT_MARGIN_WIDTH - 1)
 
 
+def draw_margin_note(screen: curses.window, y: int, margin_note: str, attr: int) -> None:
+    if margin_note:
+        # Like a label in the gutter, a margin note keeps a blank column between it and the text.
+        screen.addstr(y, screen.getmaxyx()[1] - (RIGHT_MARGIN_WIDTH - 1), margin_note.rjust(RIGHT_MARGIN_WIDTH - 1), attr)
+
+
 def draw(
-    screen: curses.window, body: list[Row], bottom: list[tuple[str, int]], scroll: int
+    screen: curses.window, body: list[Row], bottom: list[tuple], scroll: int
 ) -> list[Row]:
     """The status from row ``scroll`` above the fixed input area, with the rows visible_rows pins; returns the rows drawn."""
     height, width = usable_size(screen)
@@ -714,16 +720,15 @@ def draw(
         screen.addnstr(y, LABEL_GUTTER_WIDTH, text, width - LABEL_GUTTER_WIDTH - 1, attr)
         if label:
             screen.addstr(y, 0, label.rjust(LABEL_GUTTER_WIDTH - 1), curses.color_pair(ITEM_NUMBER))
-        if margin_note:
-            # Like a label in the gutter, a margin note keeps a blank column between it and the text.
-            screen.addstr(y, screen.getmaxyx()[1] - (RIGHT_MARGIN_WIDTH - 1), margin_note.rjust(RIGHT_MARGIN_WIDTH - 1), curses.A_DIM)
+        draw_margin_note(screen, y, margin_note, curses.A_DIM)
     # The scroll arrows give way to a label that fills the gutter.
     if scroll and len(shown[0][2]) < LABEL_GUTTER_WIDTH - 1:
         screen.addstr(0, 0, "↑", curses.A_DIM)
     if next_hidden_row < len(body) and len(shown[-1][2]) < LABEL_GUTTER_WIDTH - 1:
         screen.addstr(len(shown) - 1, 0, "↓", curses.A_DIM)
-    for y, (text, attr) in enumerate(bottom, height - len(bottom)):
+    for y, (text, attr, *margin_note) in enumerate(bottom, height - len(bottom)):
         screen.addnstr(y, 0, text, width - 1, attr)
+        draw_margin_note(screen, y, "".join(margin_note), curses.A_DIM)
     return shown
 
 
@@ -804,25 +809,26 @@ def main(screen: curses.window) -> None:
         if mtime and delivered_file.exists() and delivered_file.stat().st_mtime < mtime:
             delivered_file.unlink(missing_ok=True)
         delivered = delivered_file.read_text().splitlines() if delivered_file.exists() else []
-        requests = [(request, "▷", curses.color_pair(QUEUED) | curses.A_DIM) for request in delivered]
-        requests += [(request, "▶", curses.color_pair(QUEUED)) for request in queued]
-        request_lines_by_item: dict[str, list[tuple[str, int]]] = {}
-        for request, mark, attr in requests:
+        # A ✓ in the right margin says Claude has the request, like a read receipt.
+        requests = [(request, "▷", curses.color_pair(QUEUED) | curses.A_DIM, "✓") for request in delivered]
+        requests += [(request, "▶", curses.color_pair(QUEUED), "") for request in queued]
+        request_lines_by_item: dict[str, list[tuple[str, int, str]]] = {}
+        for request, mark, attr, margin_note in requests:
             for item, words in words_by_item(request).items():
-                request_lines_by_item.setdefault(item, []).append((f"{mark} {words}", attr))
+                request_lines_by_item.setdefault(item, []).append((f"{mark} {words}", attr, margin_note))
         open_questions = questions(status) if status else []
         lines, numbered_items, fold_key_by_line = render(status, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, opened_folds, step_times.durations(status, time.time())) if status else ([], [], {})
         body = wrapped(lines, width - LABEL_GUTTER_WIDTH)
         requests_naming_no_shown_item = [
-            (as_typed(request, numbered_items), mark, attr)
-            for request, mark, attr in requests
+            (as_typed(request, numbered_items), mark, attr, margin_note)
+            for request, mark, attr, margin_note in requests
             if not set(words_by_item(request)) & set(numbered_items)
         ]
         row_width = width - 3
         draft_rows = [line.draft[i : i + row_width] for i in range(0, len(line.draft) + 1, row_width)]
         bottom = [
-            (f"{mark if i == 0 else ' '} {request[i : i + row_width]}", attr)
-            for request, mark, attr in requests_naming_no_shown_item
+            (f"{mark if i == 0 else ' '} {request[i : i + row_width]}", attr, margin_note if i == 0 else "")
+            for request, mark, attr, margin_note in requests_naming_no_shown_item
             for i in range(0, len(request), row_width)
         ]
         if bottom:
@@ -834,6 +840,8 @@ def main(screen: curses.window) -> None:
         footer = f"updated {format_age(time.time() - mtime)} ago" if mtime else f"waiting for {path}"
         if claude.state in CLAUDE_STATE_WORDS:
             footer += f" · Claude is {CLAUDE_STATE_WORDS[claude.state]}"
+        if queued:
+            footer += f" · {len(queued)} not yet seen by Claude"
         if not answer_box_hidden:
             answer_box = answer_box_at_cursor(line, numbered_items, open_questions, answer_box)
         if answer_box:

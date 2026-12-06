@@ -27,9 +27,9 @@ All are named after the Claude session id.
 1. You type a line in the pane and press Enter. The viewer replaces each `@N` with `@N ("item text")`, so the reference still means the same item after the plan changes, and appends the line to `<id>.inbox`.
 2. The `status-pane-inbox` plugin checks the inbox. Only when the session is idle does it rename the inbox to `<id>.inbox.taken`, submit its lines as a prompt, and append them to `<id>.delivered`. Renaming first means a line typed meanwhile goes into a fresh inbox instead of being lost.
 3. Without the plugin, `status-pane-inbox-wait`, run in the background, does the same: it waits until the inbox has something in it, prints it, and exits, which wakes the session.
-4. If neither is running when a turn ends, `status-gate.py` hands over the inbox itself.
+4. Whenever a turn ends with requests in the inbox, `status-gate.py` hands them over itself, even with the plugin running. The plugin waits for an idle session, and a run of back-to-back turns, such as subagent reports arriving one after another, can put that off for long. The chat then shows them as a Stop hook message rather than as typed.
 
-Because the plugin waits for an idle session, a request queued during a long run of back-to-back turns waits until the session goes idle. Subagent reports arriving one after another make exactly such a run.
+Each way moves the requests to `<id>.delivered`, so the pane can tell what Claude has: a request still in the inbox shows `▶` and counts in the footer as not yet seen by Claude, and a delivered one shows `▷`, dimmed, with `✓` in the right margin.
 
 ## The Stop hook
 
@@ -77,7 +77,7 @@ What it emits, in order:
    - An opened fold (its key is in `opened_folds`) has no line of its own. Its steps show with `▾` beside the first, and a click on any of them folds the run again.
    - Each other step gets its mark (`✓ ▶ ▷ ○`, or a red `!` when it contradicts itself) and its duration from `StepTimes`.
    - Only the current step, `[>]` or `[~]`, shows its substeps, three columns in.
-4. Under any item that a pending request names with `@N`, the words of that request, in cyan: `▶` while queued, `▷` dimmed once delivered.
+4. Under any item that a pending request names with `@N`, the words of that request, in cyan: `▶` while queued, `▷` dimmed with `✓` in the margin once delivered.
 
 ### wrapped: lines to rows
 

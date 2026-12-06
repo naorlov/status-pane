@@ -85,7 +85,8 @@ for the end-of-turn check and for waking an idle session with a request.
   and the steps on screen `@1`, `@2`… in blue, and holds the status still until the `@` is sent
   or deleted, so the labels don't move. `@3` in a line you send reaches Claude followed by item
   3's text, so it still means that item after the status changes, and until Claude answers,
-  the pane shows what you said about it in cyan under item 3. If the item has left the plan by
+  the pane shows what you said about it in cyan under item 3, with a ✓ in the right margin once
+  Claude has it; the footer counts the requests Claude hasn't seen yet. If the item has left the plan by
   then, the line shows below the plan with the item's text quoted. Ctrl+V pastes the clipboard's
   image as `[Image #1]`, saved as `<session id>.images/1.png`, and the sent line carries the
   file's path so Claude can read it. The viewer reads the clipboard the same way Claude Code
@@ -103,10 +104,11 @@ for the end-of-turn check and for waking an idle session with a request.
 - `hooks/status-gate.py` is a Stop hook. Once a session has a status file, the hook blocks the
   end of a turn when:
   - the turn did more than read files and the status file wasn't rewritten after the turn's last non-reading tool call;
+  - requests are waiting in the inbox: the hook hands them to the agent itself and moves them to
+    `<session id>.delivered`, even while the plugin runs, since the plugin delivers only once the
+    session goes idle and back-to-back turns can put that off. The chat shows these as a Stop hook
+    message rather than as typed;
   - nothing will deliver requests (neither the plugin nor `status-pane-inbox-wait` is running);
-    any already in the inbox the hook then hands to the agent itself and removes from the inbox.
-    With either running, the hook leaves them to it; the plugin's show in the chat as typed, not
-    as a Stop hook error;
   - the steps contradict themselves: more than one top-level step is `[>]` or `[~]`, a step
     isn't `[x]` although all its substeps are, or a step is `[x]` while a substep is still
     `[>]` or `[~]`. The viewer
