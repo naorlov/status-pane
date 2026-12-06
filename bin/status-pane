@@ -13,7 +13,9 @@ are `- [x]` done, `- [>]` in progress, `- [~]` paused (the current step while th
 idle) or `- [ ]` to do, with substeps indented under them.
 Finished steps fold into one line, except the last, and so do three or more finished substeps in a
 row; a click on a fold line opens it, a click on one of its steps folds it again, and Ctrl+O
-opens or folds all of them. Only the current step (`[>]`
+opens or folds all of them. The right margin shows ▸ beside a fold line and ▾ beside an opened
+fold, and beside each step how long it took or has run so far, timed from when the viewer first saw
+it current and kept in <session id>.times. Only the current step (`[>]`
 or `[~]`) shows its substeps.
 The mouse wheel, PgUp and PgDn scroll it. What the user types below it is queued in <session
 id>.inbox for Claude to pick up (left and right move the cursor, Ctrl+E to the end, Ctrl+W deletes a
@@ -46,7 +48,7 @@ import textwrap
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Collection
+from typing import Collection, NamedTuple
 
 STATUS_DIR = Path.home() / ".claude" / "status"
 PROJECTS_DIR = Path.home() / ".claude" / "projects"
@@ -79,6 +81,15 @@ class Step:
     state: str
     text: str
     substeps: list["Step"] = field(default_factory=list)
+
+
+class Row(NamedTuple):
+    """A line of the status as drawn: its text, curses attributes, @N label in the left gutter and margin note in the right margin."""
+
+    text: str
+    attr: int
+    label: str = ""
+    margin_note: str = ""
 
 
 @dataclass
@@ -227,36 +238,42 @@ def render(
     numbered: bool = False,
     request_lines_by_item: dict[str, list[tuple[str, int]]] | None = None,
     opened_folds: Collection[str] = (),
-) -> tuple[list[tuple[str, int, str]], list[str], dict[str, str]]:
+    durations: dict[str, str] | None = None,
+) -> tuple[list[Row], list[str], dict[str, str]]:
     """
     The status as lines with their curses attributes and labels, before wrapping, the texts of the
     asks and steps shown, in screen order: what @1, @2… refer to, and the fold keys, by the text of each line whose click toggles that fold.
     ``numbered`` labels their lines @1, @2…. ``request_lines_by_item`` holds, by item text, the
     lines of pending requests to draw under that item. A run of finished steps folds into one line,
-    all but its last step, unless ``opened_folds`` has its fold key: its first step's text.
+    all but its last step, unless ``opened_folds`` has its fold key: its first step's text. Its line
+    has ▸ in the right margin, and an opened fold ▾ beside its first step; other steps have their
+    ``durations`` there.
     """
     fold_key_by_line: dict[str, str] = {}
     numbered_items: list[str] = []
-    lines = [(" ".join(status.goal), curses.A_BOLD, ""), ("", 0, "")]
+    lines = [Row(" ".join(status.goal), curses.A_BOLD), Row("", 0)]
 
-    def add_item(line: tuple[str, int], item: str) -> None:
+    def add_item(line: tuple[str, int], item: str, margin_note: str = "") -> None:
         numbered_items.append(item)
-        lines.append((*line, f"@{len(numbered_items)}" if numbered else ""))
+        lines.append(Row(*line, f"@{len(numbered_items)}" if numbered else "", margin_note))
         indent = " " * (len(line[0]) - len(line[0].lstrip()) + 2)
-        lines.extend((f"{indent}{text}", attr, "") for text, attr in (request_lines_by_item or {}).get(item, []))
+        lines.extend(Row(f"{indent}{text}", attr) for text, attr in (request_lines_by_item or {}).get(item, []))
+
+    def add_step(line: tuple[str, int], step: Step) -> None:
+        add_item(line, step.text, (durations or {}).get(step.text, ""))
 
     if status.waiting_on_you:
-        lines.append(("? WAITING ON YOU", curses.color_pair(WAITING) | curses.A_BOLD, ""))
+        lines.append(Row("? WAITING ON YOU", curses.color_pair(WAITING) | curses.A_BOLD))
         previous_options: list[str] = []
         for question, options in questions(status):
             # A question with options stands apart from the next, so the options read as its own.
             if previous_options:
-                lines.append(("", 0, ""))
+                lines.append(Row("", 0))
             previous_options = options
             add_item((f"• {question}", curses.color_pair(WAITING) | curses.A_BOLD), question)
             for option in options:
                 add_item((f"   ◦ {option}", curses.color_pair(WAITING)), f"{question} › {option}")
-        lines.append(("", 0, ""))
+        lines.append(Row("", 0))
     several_current = sum(step.state in CURRENT_STEP_STATES for step in status.steps) > 1
 
     def add_steps(steps: list[Step], indent: str, shortest_folded_run: int) -> None:
@@ -270,21 +287,24 @@ def render(
                     for step in folded:
                         line = step_line(step, indent)
                         fold_key_by_line[line[0].strip()] = folded[0].text
-                        add_item(line, step.text)
+                        if step is folded[0]:
+                            add_item(line, step.text, "▾")
+                        else:
+                            add_step(line, step)
                 else:
                     summary = f"✓ {len(folded)} done: " + " · ".join(step.text for step in folded)
                     # The fold stays on one row.
                     room = width - 1 - len(indent)
                     summary = summary[: room - 1] + "…" if len(summary) > room else summary
                     fold_key_by_line[summary] = folded[0].text
-                    lines.append((indent + summary, curses.A_DIM, ""))
+                    lines.append(Row(indent + summary, curses.A_DIM, margin_note="▸"))
                 index += run - 1
             step = steps[index]
             if indent:
-                add_item(step_line(step, indent), step.text)
+                add_step(step_line(step, indent), step)
             else:
                 contradicted = bool(step_contradiction(step)) or (several_current and step.state in CURRENT_STEP_STATES)
-                add_item(step_line(step, contradicted=contradicted), step.text)
+                add_step(step_line(step, contradicted=contradicted), step)
                 if step.state in CURRENT_STEP_STATES:
                     add_steps(step.substeps, "   ", 3)
             index += 1
@@ -359,14 +379,69 @@ def clipboard_image() -> tuple[bytes, str] | None:
     return (image, "jpg" if kind == "jpeg" else kind) if image else None
 
 
-def wrapped(lines: list[tuple[str, int, str]], width: int) -> list[tuple[str, int, str]]:
-    """The lines as rows that fit ``width``; a line's label stays with its first row."""
+def wrapped(lines: list[Row], width: int) -> list[Row]:
+    """The lines as rows that fit ``width``; a line's label and margin note stay with its first row."""
     rows = []
-    for text, attr, label in lines:
-        indent = " " * (len(text) - len(text.lstrip()) + 2)
-        parts = textwrap.wrap(text, width - 1, subsequent_indent=indent) or [""]
-        rows += [(part, attr, label if i == 0 else "") for i, part in enumerate(parts)]
+    for line in lines:
+        indent = " " * (len(line.text) - len(line.text.lstrip()) + 2)
+        parts = textwrap.wrap(line.text, width - 1, subsequent_indent=indent) or [""]
+        rows += [Row(part, line.attr) if i else line._replace(text=part) for i, part in enumerate(parts)]
     return rows
+
+
+def format_duration(seconds: float) -> str:
+    """At most three characters: 45s, 12m, 3h, 2d."""
+    for unit, size in (("d", 86400), ("h", 3600), ("m", 60)):
+        if seconds >= size:
+            return f"{int(seconds // size)}{unit}"
+    return f"{int(seconds)}s"
+
+
+def every_step(status: Status) -> list[Step]:
+    return [each for step in status.steps for each in (step, *step.substeps)]
+
+
+@dataclass
+class StepTimes:
+    """
+    When the viewer first saw each step current and finished, by its text, since the status file
+    keeps no times. Kept in <session id>.times, so a reopened pane still knows them.
+    """
+
+    file: Path
+    started: dict[str, float] = field(default_factory=dict)
+    finished: dict[str, float] = field(default_factory=dict)
+
+    @classmethod
+    def for_status_file(cls, status_file: Path) -> StepTimes:
+        file = status_file.with_suffix(".times")
+        try:
+            saved = json.loads(file.read_text())
+        except (OSError, ValueError):
+            saved = {}
+        return cls(file, saved.get("started", {}), saved.get("finished", {}))
+
+    def record(self, status: Status, now: float) -> None:
+        before = (dict(self.started), dict(self.finished))
+        for step in every_step(status):
+            if step.state in CURRENT_STEP_STATES:
+                self.started.setdefault(step.text, now)
+            if step.state == "x":
+                self.finished.setdefault(step.text, now)
+            else:
+                self.finished.pop(step.text, None)
+        if (self.started, self.finished) != before:
+            self.file.write_text(json.dumps({"started": self.started, "finished": self.finished}))
+
+    def durations(self, status: Status, now: float) -> dict[str, str]:
+        """How long each step took, or has run so far, by its text; none for a step never seen current."""
+        found = {}
+        for step in every_step(status):
+            start = self.started.get(step.text)
+            end = self.finished.get(step.text) if step.state == "x" else now if step.state in CURRENT_STEP_STATES else None
+            if start is not None and end is not None:
+                found[step.text] = format_duration(end - start)
+        return found
 
 
 def format_age(seconds: float) -> str:
@@ -576,7 +651,7 @@ def draw_answer_box(screen: curses.window, rows: list[tuple[str, int]], bottom_r
         screen.addstr(y, len(text) - 1, text[-1], curses.A_DIM)
 
 
-def waiting_on_you_span(body: list[tuple[str, int, str]]) -> tuple[int, int] | None:
+def waiting_on_you_span(body: list[Row]) -> tuple[int, int] | None:
     """Where the Waiting on you rows are in ``body``, with the requests drawn under its last item."""
     asks = [i for i, row in enumerate(body) if row[1] & curses.A_COLOR == curses.color_pair(WAITING)]
     if not asks:
@@ -587,12 +662,12 @@ def waiting_on_you_span(body: list[tuple[str, int, str]]) -> tuple[int, int] | N
     return asks[0], end
 
 
-def is_heading(row: tuple[str, int, str]) -> bool:
+def is_heading(row: Row) -> bool:
     """A line that starts unindented, such as a top-level step."""
     return bool(row[0]) and not row[0][0].isspace()
 
 
-def visible_rows(body: list[tuple[str, int, str]], scroll: int, height: int) -> tuple[list[tuple[str, int, str]], int]:
+def visible_rows(body: list[Row], scroll: int, height: int) -> tuple[list[Row], int]:
     """
     The rows that fit ``height`` at ``scroll``, and the index in ``body`` of the row after the last
     one shown. Once Waiting on you reaches the top, it stays there whole, if it fits in half the
@@ -600,21 +675,21 @@ def visible_rows(body: list[tuple[str, int, str]], scroll: int, height: int) -> 
     Pinned rows come before a dotted line and cover none of the rows after them.
     """
     section = waiting_on_you_span(body)
-    pinned: list[tuple[str, int, str]] = []
+    pinned: list[Row] = []
     first = scroll
     if section and scroll > section[0] and section[1] - section[0] < height // 2:
         pinned = body[section[0] : section[1]]
         first = section[1] + scroll - section[0]
     heading_area = body[section[1] if pinned else 0 : first]
     headings = [row for row in heading_area if is_heading(row) and row[1] & curses.A_COLOR != curses.color_pair(WAITING)]
-    pinned += [(text, attr | curses.A_UNDERLINE, label) for text, attr, label in headings[-1:]]
+    pinned += [row._replace(attr=row.attr | curses.A_UNDERLINE) for row in headings[-1:]]
     if pinned:
-        pinned.append(("┄" * 200, curses.A_DIM, ""))
+        pinned.append(Row("┄" * 200, curses.A_DIM))
     shown = (pinned + body[first:])[:height]
     return shown, first + len(shown) - len(pinned)
 
 
-def scroll_limit(body: list[tuple[str, int, str]], height: int) -> int:
+def scroll_limit(body: list[Row], height: int) -> int:
     """The scroll that brings the last row into view."""
     scroll = max(len(body) - height, 0)
     while visible_rows(body, scroll, height)[1] < len(body):
@@ -629,16 +704,18 @@ def usable_size(screen: curses.window) -> tuple[int, int]:
 
 
 def draw(
-    screen: curses.window, body: list[tuple[str, int, str]], bottom: list[tuple[str, int]], scroll: int
-) -> list[tuple[str, int, str]]:
+    screen: curses.window, body: list[Row], bottom: list[tuple[str, int]], scroll: int
+) -> list[Row]:
     """The status from row ``scroll`` above the fixed input area, with the rows visible_rows pins; returns the rows drawn."""
     height, width = usable_size(screen)
     screen.erase()
     shown, next_hidden_row = visible_rows(body, scroll, height - len(bottom))
-    for y, (text, attr, label) in enumerate(shown):
+    for y, (text, attr, label, margin_note) in enumerate(shown):
         screen.addnstr(y, LABEL_GUTTER_WIDTH, text, width - LABEL_GUTTER_WIDTH - 1, attr)
         if label:
             screen.addstr(y, 0, label.rjust(LABEL_GUTTER_WIDTH - 1), curses.color_pair(ITEM_NUMBER))
+        if margin_note:
+            screen.addstr(y, screen.getmaxyx()[1] - RIGHT_MARGIN_WIDTH, margin_note.rjust(RIGHT_MARGIN_WIDTH), curses.A_DIM)
     # The scroll arrows give way to a label that fills the gutter.
     if scroll and len(shown[0][2]) < LABEL_GUTTER_WIDTH - 1:
         screen.addstr(0, 0, "↑", curses.A_DIM)
@@ -693,7 +770,7 @@ def main(screen: curses.window) -> None:
     sys.stdout.flush()
     path = status_path()
     claude = ClaudeProcess(path.stem)
-    line, session_title = InputLine.for_status_file(path), SessionTitle(path.stem)
+    line, session_title, step_times = InputLine.for_status_file(path), SessionTitle(path.stem), StepTimes.for_status_file(path)
     shown_title = ""
     scroll = 0
     status: Status | None = None
@@ -705,7 +782,7 @@ def main(screen: curses.window) -> None:
         claude.read()
         if claude.session_id != path.stem:
             path = STATUS_DIR / f"{claude.session_id}.md"
-            line, session_title = InputLine.for_status_file(path), SessionTitle(path.stem)
+            line, session_title, step_times = InputLine.for_status_file(path), SessionTitle(path.stem), StepTimes.for_status_file(path)
             scroll, status, answer_box = 0, None, None
         title = session_title.read()
         if title != shown_title:
@@ -718,6 +795,8 @@ def main(screen: curses.window) -> None:
         if not numbered or status is None:
             mtime = path.stat().st_mtime if path.exists() else None
             status = parse(path.read_text()) if mtime else None
+            if status:
+                step_times.record(status, time.time())
         queued = line.inbox.read_text().splitlines() if line.inbox.exists() else []
         # Requests delivered to Claude stay shown until it rewrites the status after them.
         delivered_file = path.with_suffix(".delivered")
@@ -731,7 +810,7 @@ def main(screen: curses.window) -> None:
             for item, words in words_by_item(request).items():
                 request_lines_by_item.setdefault(item, []).append((f"{mark} {words}", attr))
         open_questions = questions(status) if status else []
-        lines, numbered_items, fold_key_by_line = render(status, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, opened_folds) if status else ([], [], {})
+        lines, numbered_items, fold_key_by_line = render(status, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, opened_folds, step_times.durations(status, time.time())) if status else ([], [], {})
         body = wrapped(lines, width - LABEL_GUTTER_WIDTH)
         requests_naming_no_shown_item = [
             (as_typed(request, numbered_items), mark, attr)

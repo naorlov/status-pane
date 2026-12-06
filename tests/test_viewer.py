@@ -105,7 +105,7 @@ def pane(home: Path):
 
 def last_step(pane: Pane) -> int:
     """The highest step on screen: rows pinned at the top don't move it."""
-    return max(int(row.split("Step ")[1]) for row in pane.rows() if "Step " in row)
+    return max(int(row.split("Step ")[1].split()[0]) for row in pane.rows() if "Step " in row)
 
 
 def test_wheel_down_and_up_scroll_three_rows(pane: Pane) -> None:
@@ -218,6 +218,32 @@ def test_ctrl_o_opens_every_fold_and_then_closes_them(home: Path) -> None:
         assert "done" not in text
         pane.press("C-o")
         pane.wait_for(lambda text: "1 done: A" in text and "4 done: sub 1" in text)
+    finally:
+        pane.close()
+
+
+def test_fold_line_shows_right_arrow_and_opened_fold_shows_down_arrow(home: Path) -> None:
+    status_file(home).write_text(FINISHED_SUBSTEPS_STATUS)
+    pane = Pane(home)
+    try:
+        row = next(i for i, text in enumerate(pane.rows()) if "4 done" in text)
+        assert pane.rows()[row].endswith("▸")
+        pane.type(click_row(row))
+        pane.wait_for(lambda text: "✓ sub 1" in text)
+        assert pane.rows()[row].endswith("▾")
+    finally:
+        pane.close()
+
+
+def test_a_step_shows_how_long_it_ran_once_it_was_seen_current(home: Path) -> None:
+    status_file(home).write_text("# Goal\nG\n\n# Steps\n- [x] Before\n- [>] Work\n- [ ] Next\n")
+    pane = Pane(home)
+    try:
+        pane.wait_for(lambda text: re.search(r"▶ Work +\d+s$", text, re.M))
+        assert re.search(r"✓ Before$", pane.text(), re.M)
+        status_file(home).write_text("# Goal\nG\n\n# Steps\n- [x] Before\n- [x] Work\n- [>] Next\n")
+        pane.wait_for(lambda text: re.search(r"✓ Work +\d+s$", text, re.M) and re.search(r"▶ Next +\d+s$", text, re.M))
+        assert "Work" in status_file(home).with_suffix(".times").read_text()
     finally:
         pane.close()
 
