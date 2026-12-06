@@ -15,38 +15,54 @@ async function claudePidForSession($: EngineInterface, home: string, sessionId: 
   return undefined
 }
 
-async function deliverInbox($: EngineInterface, home: string, claudePidBySession: Map<string, string | undefined>): Promise<void> {
+async function deliverInbox($: EngineInterface, home: string, claudePidBySession: Map<string, string | undefined>): Promise<'delivered' | 'dropped' | 'skipped'> {
   const { transcriptPath } = await $.session.info()
   const sessionId = transcriptPath.split('/').pop()?.replace(/\.jsonl$/, '')
-  if (!sessionId) return
+  if (!sessionId) return 'skipped'
   const sessionFilePrefix = `${home}/.claude/status/${sessionId}`
-  if (!(await exists($, `${sessionFilePrefix}.md`))) return
+  if (!(await exists($, `${sessionFilePrefix}.md`))) return 'skipped'
   if (!claudePidBySession.has(sessionId)) claudePidBySession.set(sessionId, await claudePidForSession($, home, sessionId))
   const pid = claudePidBySession.get(sessionId)
   const pidFile = `${sessionFilePrefix}.waiter.pid`
   // A resumed session finds the pid of the Claude that ran it before, now dead.
   if (pid && (await $.fs.read(pidFile).catch(() => '')).trim() !== pid) await $.fs.write(pidFile, pid)
   // Take requests only when Claude reads them at once; mid-turn, the Stop hook hands them over.
-  if ((await $.session.info()).state?.status !== 'idle') return
+  if ((await $.session.info()).state?.status !== 'idle') return 'skipped'
   const inbox = `${sessionFilePrefix}.inbox`
   const taken = `${inbox}.taken`
   const size = await $.fs.stat(inbox).then(s => s.size, () => 0)
-  if (size === 0) return
+  if (size === 0) return 'skipped'
   // Renaming first means a line the pane appends meanwhile lands in a fresh inbox, not lost.
   await $.fs.rename(inbox, taken)
-  const requests = (await $.fs.read(taken)).trim()
+  const takenText = await $.fs.read(taken)
+  const requests = takenText.trim()
+  if (requests !== '') {
+    const submitResult = await $.prompt.submit({
+      text: `The user queued these requests in the status pane:\n${requests}`,
+      asUser: true,
+    })
+    // After the user presses Esc, the engine drops every plugin prompt until the user's next turn starts.
+    if (submitResult.drop !== undefined) {
+      const appendedSinceTake = await $.fs.read(inbox).catch(() => '')
+      await $.fs.write(taken, takenText + appendedSinceTake)
+      await $.fs.rename(taken, inbox)
+      return 'dropped'
+    }
+  }
   const deliveredPath = `${sessionFilePrefix}.delivered`
   const previouslyDelivered = await $.fs.read(deliveredPath).catch(() => "")
-  await $.fs.write(deliveredPath, previouslyDelivered + (await $.fs.read(taken)))
+  await $.fs.write(deliveredPath, previouslyDelivered + takenText)
   await $.fs.remove(taken)
-  if (requests === '') return
-  void $.prompt.submit({
-    text: `The user queued these requests in the status pane:\n${requests}`,
-    asUser: true,
-  })
+  return 'delivered'
 }
 
 export const register: Register = on => {
+  // After Esc, the engine drops plugin prompts until the user's next turn starts, so don't retry before then.
+  let promptsBlockedUntilNextTurn = false
+  on('turn.start', ($, e, next) => {
+    promptsBlockedUntilNextTurn = false
+    return next(e)
+  })
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     const home = await $.env.get('HOME')
@@ -54,11 +70,15 @@ export const register: Register = on => {
     let isDelivering = false
     const claudePidBySession = new Map<string, string | undefined>()
     $.clock.every(1000, () => {
-      if (isDelivering) return
+      if (isDelivering || promptsBlockedUntilNextTurn) return
       isDelivering = true
-      deliverInbox($, home, claudePidBySession).finally(() => {
-        isDelivering = false
-      })
+      deliverInbox($, home, claudePidBySession)
+        .then(outcome => {
+          promptsBlockedUntilNextTurn = outcome === 'dropped'
+        })
+        .finally(() => {
+          isDelivering = false
+        })
     })
     return started
   })
