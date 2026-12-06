@@ -251,7 +251,7 @@ def render(
             if previous_options:
                 lines.append(("", 0, ""))
             previous_options = options
-            add_item((f"  • {question}", curses.color_pair(WAITING) | curses.A_BOLD), question)
+            add_item((f"• {question}", curses.color_pair(WAITING) | curses.A_BOLD), question)
             for option in options:
                 add_item((f"    ◦ {option}", curses.color_pair(WAITING)), f"{question} › {option}")
         lines.append(("", 0, ""))
