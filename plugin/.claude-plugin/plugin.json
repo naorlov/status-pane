@@ -1,1 +1,1 @@
-{"name": "status-pane-inbox", "version": "0.5.0", "description": "Hands what the user types in the status pane to the session as a prompt, waking it when idle, and draws status-file writes and edits compactly"}
+{"name": "status-pane-inbox", "version": "0.6.0", "description": "Hands what the user types in the status pane to the session: with the next tool result while Claude works, as a prompt once it is idle; pauses the turn on request; draws status-file writes and edits compactly", "types": "./types/index.d.ts"}

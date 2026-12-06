@@ -1,3 +1,4 @@
+import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 const exists = ($: EngineInterface, path: string) => $.fs.stat(path).then(() => true, () => false)
@@ -84,14 +85,96 @@ function editedFile(output: EditOutput): string | undefined {
     : output.originalFile.replace(output.oldString, () => output.newString)
 }
 
+const REQUEST_INSTRUCTIONS =
+  'Turn each into plan changes in the status file: steps added, changed or ticked, or a question under Waiting on you. Never quote the user or say who asked for a step.'
+// A pause can end the turn only after these: tool.run hears just the tools a hook names.
+const PAUSABLE_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'Grep', 'Glob', 'Agent', 'WebFetch', 'WebSearch', 'NotebookEdit', 'Skill'] as const
+// What the viewer appends to a request for Claude: the text of each @N item and the path of each pasted image.
+const ITEM_TEXT = /(@\d+) \("(.*?)"\)/g
+const IMAGE_PATH = /(\[Image #\d+\]) \([^)]*\)/g
+// The most recent calls whose results carried requests, kept to draw the requests under them.
+const MAX_CALLS_WITH_DRAWN_REQUESTS = 50
+
+// The requests handed to Claude with each tool call's result, by the call's tool_use_id.
+const requestsByCall = atom({ plugin: 'status-pane-inbox', key: 'requestsByCall' } as const, {}, { shape: 'requests-by-call-1' })
+
+// Where this session's status files are, as ~/.claude/status/<session id>; none without a status file.
+async function statusFilePrefix($: EngineInterface): Promise<string | undefined> {
+  const home = await $.env.get('HOME')
+  const sessionId = (await $.session.info()).transcriptPath.split('/').pop()?.replace(/\.jsonl$/, '')
+  if (!home || !sessionId) return undefined
+  const prefix = `${home}/.claude/status/${sessionId}`
+  return (await exists($, `${prefix}.md`)) ? prefix : undefined
+}
+
+// Takes the queued requests and records them as delivered; empty when none are queued.
+async function takeInbox($: EngineInterface, prefix: string): Promise<string> {
+  const inbox = `${prefix}.inbox`
+  const taken = `${inbox}.taken`
+  if ((await $.fs.stat(inbox).then(s => s.size, () => 0)) === 0) return ''
+  if (!(await $.fs.rename(inbox, taken).then(() => true, () => false))) return ''
+  const takenText = await $.fs.read(taken)
+  const delivered = `${prefix}.delivered`
+  await $.fs.write(delivered, (await $.fs.read(delivered).catch(() => '')) + takenText)
+  await $.fs.remove(taken)
+  return takenText.trim()
+}
+
 export const register: Register = on => {
+  // Requests queued while Claude works reach it with the next tool result, not when the turn ends.
+  on('tool.call', async ($, e, next) => {
+    const ran = await next(e)
+    if (ran.deny !== undefined || ran.isError) return ran
+    const prefix = await statusFilePrefix($)
+    const requests = prefix ? await takeInbox($, prefix) : ''
+    if (!requests) return ran
+    const callId = e.tool_use_id
+    if (callId) await update($, requestsByCall, byCall => Object.fromEntries([...Object.entries(byCall), [callId, requests]].slice(-MAX_CALLS_WITH_DRAWN_REQUESTS)))
+    return { ...ran, context: [...(ran.context ?? []), `${INBOX_PROMPT_HEADER}\n${requests}\n${REQUEST_INSTRUCTIONS}`] }
+  })
+  // A pause asked for in the pane ends the turn after the tool call that is running; the pane then shows it paused.
+  for (const tool of PAUSABLE_TOOLS) {
+    // Typed as one tool so a single overload applies; the hook reads nothing of the tool's own.
+    on('tool.run', { tool: tool as 'Bash' }, async ($, e, next) => {
+      const ran = await next(e)
+      if (ran.deny !== undefined || ran.isError) return ran
+      const prefix = await statusFilePrefix($)
+      if (!prefix || !(await $.fs.rename(`${prefix}.pause`, `${prefix}.paused`).then(() => true, () => false))) return ran
+      return { ...ran, isEnd: true }
+    })
+  }
+  // A request handed over with a tool's result shows under that result, as typed, with each @N's item text dimmed.
+  on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
+    const row = await next(e)
+    const requests = (await read($, requestsByCall))[e.props.tool_use_id]
+    if (!requests) return row
+    const { Box, Text } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="column">
+        {row}
+        {requests.split('\n').map((request, i) => (
+          <Box key={String(i)} flexDirection="column">
+            <Text wrap="wrap">▷ {request.replace(ITEM_TEXT, '$1').replace(IMAGE_PATH, '$1')}</Text>
+            {[...request.matchAll(ITEM_TEXT)].map(([, reference, itemText]) => (
+              <Box key={reference} paddingLeft={2} flexDirection="row">
+                <Text dimColor>↳ </Text>
+                <Text dimColor wrap="wrap">
+                  {reference} {itemText}
+                </Text>
+              </Box>
+            ))}
+          </Box>
+        ))}
+      </Box>
+    )
+  })
   // A status update shows as one tool-like line with the progress and the current step, not the whole diff; ctrl+o still shows all.
   for (const tool of ['Write', 'Edit'] as const) {
     on('ui.render', { component: 'ToolUse', props: { tool } }, ($, e, next) => {
       const input = e.props.input as { file_path?: string; content?: string }
       if (e.props.isExpanded || e.props.isErrored || !STATUS_FILE.test(input.file_path ?? '')) return next(e)
       // An edit's progress is known only once it has run.
-      const status = tool === 'Write' ? input.content ?? '' : e.props.output && editedFile(e.props.output as EditOutput)
+      const status = tool === 'Write' ? input.content ?? '' : e.props.output ? editedFile(e.props.output as EditOutput) : undefined
       const { Text } = $.ui.resolve(e)
       return (
         <Text wrap="truncate-end">
