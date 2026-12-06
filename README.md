@@ -26,9 +26,11 @@ curl -fsSL https://raw.githubusercontent.com/naorlov/status-pane/main/install.sh
 
 The script clones the repo to `~/.local/share/status-pane` (set `STATUS_PANE_DIR` to change
 that), links the viewer and hook into `~/.claude`, registers the hook in
-`~/.claude/settings.json`, appends [`instructions.md`](instructions.md) to
-`~/.claude/CLAUDE.md`, and installs the `status-pane-inbox` plugin. Running it again updates
-the clone and skips what's already in place.
+`~/.claude/settings.json`, imports [`instructions.md`](instructions.md) into
+`~/.claude/CLAUDE.md` with an `@` line, so updating the clone updates the instructions
+without reinstalling, and installs the `status-pane-inbox` plugin. Running it again updates
+the clone and skips what's already in place. The `## Live session status` section an earlier
+install copied into `~/.claude/CLAUDE.md` is left alone; delete it and rerun to get the import.
 
 Then ask the agent to "watch the status" and open the pane beside it, for example
 `tmux split-window -h ~/.claude/bin/status-pane <session id>`. With no session ID, the viewer

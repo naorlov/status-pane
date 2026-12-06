@@ -26,9 +26,13 @@ if not any(hook.get("command") == command for group in stop for hook in group.ge
     path.write_text(json.dumps(settings, indent=2) + "\n")
 EOF
 
-if ! grep -qs "^## Live session status" ~/.claude/CLAUDE.md; then
-    printf '\n' >> ~/.claude/CLAUDE.md
-    cat "$dir/instructions.md" >> ~/.claude/CLAUDE.md
+# Claude Code reads an @<path> line in CLAUDE.md as an import, so updating the clone updates
+# the instructions without reinstalling. Add none when CLAUDE.md already imports a
+# status-pane clone's instructions.md (written with ~ or another path), or still has the
+# `## Live session status` section an earlier install copied in, so the rules aren't loaded twice.
+if ! grep -qsE '^@.*status-pane.*/instructions\.md$' ~/.claude/CLAUDE.md \
+    && ! grep -qs "^## Live session status" ~/.claude/CLAUDE.md; then
+    printf '\n@%s\n' "$dir/instructions.md" >> ~/.claude/CLAUDE.md
 fi
 
 if command -v claude >/dev/null; then
