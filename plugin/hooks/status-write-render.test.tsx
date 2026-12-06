@@ -10,9 +10,9 @@ const writeRow = (file_path: string, isExpanded = false) =>
     props: { tool_use_id: 't1', tool: 'Write', input: { file_path, content: STATUS }, isRunning: false, isErrored: false, isInterrupted: false, isExpanded },
   }) as const
 
-test('a status write shows as one line with the progress and the innermost current step', async $ => {
+test('a status write shows as one line with the progress and the current step with its parent steps', async $ => {
   const ui = await $.ui.mount(writeRow('/Users/u/.claude/status/abc.md'))
-  expect((await ui.find({ type: 'Text' }))?.text).toBe('● Status 1/3 · Write the code')
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('● Status 1/3 ◼ Build it › Write the code')
   await ui.unmount()
 })
 

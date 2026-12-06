@@ -63,7 +63,7 @@ const STEP = /^(\s*)- \[([x>~ ])\] (.*)$/
 const ITEM_TEXT = /(@\d+) \(".*?"\)/g
 const IMAGE_PATH = /(\[Image #\d+\]) \([^)]*\)/g
 
-// Steps done of all, and the innermost step in progress: substeps follow their step, so it is the last one marked [>] or [~].
+// Top-level steps done out of the total, and the current step with its parent steps.
 function progressLine(status: string): string {
   const steps = status.split('\n').flatMap(line => {
     const match = STEP.exec(line)
@@ -71,8 +71,8 @@ function progressLine(status: string): string {
   })
   const topLevel = steps.filter(step => step.isTopLevel)
   const done = topLevel.filter(step => step.state === 'x').length
-  const current = steps.findLast(step => step.state === '>' || step.state === '~')
-  return `${done}/${topLevel.length} · ${current?.text ?? 'no step in progress'}`
+  const currentSteps = steps.filter(step => step.state === '>' || step.state === '~').map(step => step.text)
+  return `${done}/${topLevel.length} ◼ ${currentSteps.join(' › ') || 'no step in progress'}`
 }
 
 export const register: Register = on => {
