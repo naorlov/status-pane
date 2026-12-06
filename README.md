@@ -88,7 +88,11 @@ for the end-of-turn check and for waking an idle session with a request.
   does: `osascript` on macOS, `wl-paste` on Wayland or `xclip` on X11. A terminal that pastes an
   image as the path of a file it saved, as Rex does, gets `[Image #1]` for that path too. It
   takes the mouse to read the wheel, so hold Shift while dragging to select and copy text, as
-  in most terminals.
+  in most terminals. The footer also says `Tab to answer` when something waits on you: Tab opens
+  a popup on the first question with its options numbered and a last row, `Type an answer`.
+  ↑/↓ or an option's number choose one, typing fills the last row, and Enter queues the answer
+  as `@N` followed by it, so it shows under the question like any request about it. Tab and
+  Shift+Tab move to the next and previous question; Esc closes the popup.
 - `hooks/status-gate.py` is a Stop hook. Once a session has a status file, the hook blocks the
   end of a turn when:
   - the turn did more than read files and the status file wasn't rewritten after the turn's last non-reading tool call;
@@ -138,7 +142,7 @@ One line.
 
 # Waiting on you
 - A question or decision for you
-  - An option, nested under it
+  - An option, nested under it; the pane numbers options 1, 2…
 
 # Steps
 - [x] Done

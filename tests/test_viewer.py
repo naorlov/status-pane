@@ -333,7 +333,7 @@ def test_a_request_naming_items_shows_its_words_under_each_of_them(home: Path) -
         pane.type("@2 too dark, @4 yes")
         pane.press("Enter")
         rows = pane.wait_for(lambda text: "▸ too dark" in text).split("\n")
-        red = next(i for i, row in enumerate(rows) if "◦ red" in row)
+        red = next(i for i, row in enumerate(rows) if "1. red" in row)
         push = next(i for i, row in enumerate(rows) if "• Push?" in row)
         assert "▸ too dark" in rows[red + 1] and "▸ yes" in rows[push + 1]
         assert not any(row.startswith("▸") for row in rows)
@@ -372,9 +372,67 @@ def test_a_question_with_options_is_set_apart_from_the_next(home: Path) -> None:
     status_file(home).write_text(OPTIONS_STATUS)
     pane = Pane(home)
     try:
-        rows = pane.wait_for(lambda text: "◦ blue" in text and "• Push?" in text).split("\n")
-        blue = next(i for i, row in enumerate(rows) if "◦ blue" in row)
+        rows = pane.wait_for(lambda text: "2. blue" in text and "• Push?" in text).split("\n")
+        blue = next(i for i, row in enumerate(rows) if "2. blue" in row)
         assert rows[blue + 1].strip() == "" and "• Push?" in rows[blue + 2]
+    finally:
+        pane.close()
+
+
+def test_a_questions_options_are_numbered_from_one(home: Path) -> None:
+    status_file(home).write_text("# Goal\nG\n\n# Waiting on you\n- Pick one:\n  - red\n  - blue\n- Size?\n  - big\n\n# Steps\n- [>] S\n")
+    pane = Pane(home)
+    try:
+        pane.wait_for(lambda text: "1. red" in text and "2. blue" in text and "1. big" in text)
+    finally:
+        pane.close()
+
+
+def test_tab_answers_a_question_with_the_option_chosen(home: Path) -> None:
+    status_file(home).write_text(OPTIONS_STATUS)
+    pane = Pane(home)
+    try:
+        pane.wait_for(lambda text: "Tab to answer" in text)
+        pane.press("Tab")
+        pane.wait_for(lambda text: "Answer 1/2" in text and "❯ 1. red" in text and "3. Type an answer" in text)
+        pane.press("Down")
+        pane.wait_for(lambda text: "❯ 2. blue" in text)
+        pane.press("Enter")
+        pane.wait_for(lambda text: "Answer 1/2" not in text)
+        inbox = status_file(home).with_suffix(".inbox")
+        assert inbox.read_text() == '@1 ("Pick one:") blue\n'
+        assert inbox.with_suffix(".history").read_text() == "@1 blue\n"
+    finally:
+        pane.close()
+
+
+def test_a_number_chooses_an_option_and_typing_goes_to_the_last_row(home: Path) -> None:
+    status_file(home).write_text(OPTIONS_STATUS)
+    pane = Pane(home)
+    try:
+        pane.press("Tab")
+        pane.press("2")
+        pane.wait_for(lambda text: "❯ 2. blue" in text)
+        pane.type("green 2")
+        pane.wait_for(lambda text: "❯ 3. green 2" in text)
+        pane.press("Enter")
+        assert status_file(home).with_suffix(".inbox").read_text() == '@1 ("Pick one:") green 2\n'
+    finally:
+        pane.close()
+
+
+def test_tab_moves_to_the_next_question_and_escape_closes_the_popup(home: Path) -> None:
+    status_file(home).write_text(OPTIONS_STATUS)
+    pane = Pane(home)
+    try:
+        pane.press("Tab")
+        pane.press("Tab")
+        pane.wait_for(lambda text: "Answer 2/2" in text and "❯ 1. Type an answer" in text)
+        pane.type("x")
+        pane.press("Escape")
+        pane.wait_for(lambda text: "Answer" not in text)
+        assert pane.input_line() == "❯"
+        assert not status_file(home).with_suffix(".inbox").exists()
     finally:
         pane.close()
 

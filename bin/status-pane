@@ -7,8 +7,8 @@ that session's status. The pane's title follows the session's, read from its tra
 footer says whether Claude is working, waiting on a dialog such as a permission prompt, or
 idle.
 
-The file has a `# Goal`, a `# Waiting on you` list (a question's options indented under it;
-an @N naming an option also sends its question) and a `# Steps` checklist whose items
+The file has a `# Goal`, a `# Waiting on you` list (a question's options indented under it,
+numbered 1, 2… on screen; an @N naming an option also sends its question) and a `# Steps` checklist whose items
 are `- [x]` done, `- [>]` in progress, `- [~]` paused (the current step while the session is
 idle) or `- [ ]` to do, with substeps indented under them.
 Finished steps fold into one line, except the last; only the current step (`[>]` or `[~]`) shows its substeps.
@@ -21,6 +21,9 @@ request is followed by item N's text, and the words after it show under item N u
 Ctrl+V pastes the clipboard's image as [Image #N], saved as <session id>.images/N.png (macOS, or
 Linux with wl-paste or xclip), and a queued request carries that path after it. The path of an image
 file pasted as text, as Rex pastes an image, becomes an [Image #N] too.
+Tab opens a popup over the status that answers a question: up, down or an option's number choose
+an option, typing fills a last row with an answer of one's own, Enter queues it as @N and the
+answer, Tab moves to the next question and Escape closes it.
 """
 
 from __future__ import annotations
@@ -174,6 +177,17 @@ def parse(text: str) -> Status:
     return status
 
 
+def questions(status: Status) -> list[tuple[str, list[str]]]:
+    """The Waiting on you questions, each with the options indented under it."""
+    found: list[tuple[str, list[str]]] = []
+    for item in status.waiting_on_you:
+        if item[:1].isspace() and found:
+            found[-1][1].append(item.strip())
+        else:
+            found.append((item.strip(), []))
+    return found
+
+
 def step_contradiction(step: Step) -> str | None:
     states = {sub.state for sub in step.substeps}
     if step.state != "x" and states == {"x"}:
@@ -204,7 +218,7 @@ def render(
     request_lines_by_item: dict[str, list[tuple[str, int]]] | None = None,
 ) -> tuple[list[tuple[str, int, str]], list[str]]:
     """
-    The status as lines with their curses attributes and labels, before wrapping, and the texts of the
+    The status as lines with their curses attributes and labels, before wrapping, and the question_texts of the
     asks and steps shown, in screen order: what @1, @2… refer to. ``numbered`` labels their lines @1, @2….
     ``request_lines_by_item`` holds, by item text, the lines of pending requests to draw under that item.
     """
@@ -219,17 +233,15 @@ def render(
 
     if status.waiting_on_you:
         lines.append(("? WAITING ON YOU", curses.color_pair(WAITING) | curses.A_BOLD, ""))
-        question, has_options = "", False
-        for item in status.waiting_on_you:
-            if item[:1].isspace():
-                add_item((f"    ◦ {item.lstrip()}", curses.color_pair(WAITING)), f"{question} › {item.strip()}")
-                has_options = True
-                continue
+        previous_options: list[str] = []
+        for question, options in questions(status):
             # A question with options stands apart from the next, so the options read as its own.
-            if has_options:
+            if previous_options:
                 lines.append(("", 0, ""))
-            question, has_options = item, False
-            add_item((f"  • {item}", curses.color_pair(WAITING) | curses.A_BOLD), item)
+            previous_options = options
+            add_item((f"  • {question}", curses.color_pair(WAITING) | curses.A_BOLD), question)
+            for option_number, option in enumerate(options, 1):
+                add_item((f"    {option_number}. {option}", curses.color_pair(WAITING)), f"{question} › {option}")
         lines.append(("", 0, ""))
     finished_count = 0
     while finished_count < len(status.steps) and status.steps[finished_count].state == "x":
@@ -383,16 +395,19 @@ class InputLine:
             if self.cursor >= match.end():
                 self.cursor += len(placeholder) - (match.end() - match.start())
 
+    def queue(self, typed: str, numbered_items: list[str]) -> None:
+        sent = expand_references(expand_images(typed, self.images_dir), numbered_items)
+        for file, text in ((self.inbox, sent), (self.inbox.with_suffix(".history"), typed)):
+            with file.open("a") as f:
+                f.write(text + "\n")
+        self.history.append(typed)
+        self.history_index = len(self.history)
+
     def press(self, key: str | int, numbered_items: list[str]) -> None:
         before, after = self.draft[: self.cursor], self.draft[self.cursor :]
         if key in ("\r", "\n", curses.KEY_ENTER) and self.draft.strip():
-            typed = self.draft.strip()
-            sent = expand_references(expand_images(typed, self.images_dir), numbered_items)
-            for file, text in ((self.inbox, sent), (self.inbox.with_suffix(".history"), typed)):
-                with file.open("a") as f:
-                    f.write(text + "\n")
-            self.history.append(typed)
-            self.draft, self.cursor, self.history_index = "", 0, len(self.history)
+            self.queue(self.draft.strip(), numbered_items)
+            self.draft, self.cursor = "", 0
         elif key == curses.KEY_UP and self.history_index > 0:
             self.history_index -= 1
             self.draft = self.history[self.history_index]
@@ -425,6 +440,77 @@ class InputLine:
             draft_file.unlink(missing_ok=True)
 
 
+@dataclass
+class AnswerPopup:
+    """
+    A popup over the status that answers one Waiting on you question: its options numbered, then
+    a row for an answer of the user's own. ↑/↓ or an option's number choose, typing goes to the
+    last row, Enter returns the answer, Tab and Shift+Tab move to the next and previous question.
+    """
+
+    question: str
+    choice: int = 0
+    typed: str = ""
+
+    def press(self, key: str | int, open_questions: list[tuple[str, list[str]]]) -> str | None:
+        """The answer once Enter picks one; None until then."""
+        question_texts = [question for question, _ in open_questions]
+        options = dict(open_questions)[self.question]
+        own_answer_row = len(options)
+        if key in ("\r", "\n", curses.KEY_ENTER):
+            return options[self.choice] if self.choice < own_answer_row else self.typed.strip() or None
+        if key in ("\t", curses.KEY_BTAB):
+            direction = 1 if key == "\t" else -1
+            self.question = question_texts[(question_texts.index(self.question) + direction) % len(question_texts)]
+            self.choice, self.typed = 0, ""
+        elif key == curses.KEY_UP:
+            self.choice = max(self.choice - 1, 0)
+        elif key == curses.KEY_DOWN:
+            self.choice = min(self.choice + 1, own_answer_row)
+        elif isinstance(key, str) and key.isdigit() and not self.typed and 0 < int(key) <= own_answer_row + 1:
+            self.choice = int(key) - 1
+        elif key in ("\x7f", "\b", curses.KEY_BACKSPACE):
+            self.typed = self.typed[:-1]
+        elif key == "\x17":
+            self.typed = self.typed.rstrip()[: self.typed.rstrip().rfind(" ") + 1]
+        elif isinstance(key, str) and key.isprintable():
+            self.choice, self.typed = own_answer_row, self.typed + key
+        return None
+
+    def rows(self, open_questions: list[tuple[str, list[str]]], width: int) -> tuple[list[tuple[str, int]], tuple[int, int]]:
+        """The popup's rows, ``width`` wide with its border, and where the cursor goes in them."""
+        question_texts = [question for question, _ in open_questions]
+        options = dict(open_questions)[self.question]
+        inner = width - 4
+        title = f"─ Answer {question_texts.index(self.question) + 1}/{len(question_texts)} "
+        rows = [("╭" + title + "─" * (width - 2 - len(title)) + "╮", curses.A_DIM)]
+        body: list[tuple[str, int]] = [(part, curses.color_pair(WAITING) | curses.A_BOLD) for part in textwrap.wrap(self.question, inner)]
+        body.append(("", 0))
+        cursor = (0, 0)
+        for number, option in enumerate([*options, self.typed or "Type an answer"], 1):
+            chosen = number - 1 == self.choice
+            label = f"{'❯' if chosen else ' '} {number}. "
+            parts = textwrap.wrap(label + option, inner, subsequent_indent=" " * len(label)) or [label]
+            if chosen:
+                last = parts[-1] if number <= len(options) or self.typed else label
+                cursor = (len(rows) + len(body) + len(parts) - 1, 2 + (len(last) if number > len(options) else 0))
+            attr = curses.A_DIM if number > len(options) and not self.typed else curses.color_pair(WAITING)
+            body += [(part, attr | (curses.A_BOLD if chosen else 0)) for part in parts]
+        rows += [(f"│ {text.ljust(inner)} │", attr) for text, attr in body]
+        rows.append(("╰" + "─" * (width - 2) + "╯", curses.A_DIM))
+        return rows, cursor
+
+
+def draw_answer_popup(screen: curses.window, rows: list[tuple[str, int]], cursor: tuple[int, int], bottom_row: int) -> None:
+    """The popup's rows standing on ``bottom_row``, with the cursor at ``cursor`` within them."""
+    top = max(bottom_row - len(rows), 0)
+    for y, (text, attr) in enumerate(rows[: bottom_row - top], top):
+        screen.addstr(y, 1, text[0], curses.A_DIM)
+        screen.addstr(y, 2, text[1:-1], attr)
+        screen.addstr(y, 1 + len(text) - 1, text[-1], curses.A_DIM)
+    screen.move(min(top + cursor[0], bottom_row - 1), 1 + cursor[1])
+
+
 def draw(screen: curses.window, body: list[tuple[str, int, str]], bottom: list[tuple[str, int]], scroll: int) -> None:
     """
     The status from row ``scroll`` above the fixed input area. What waits on the user, and the
@@ -452,10 +538,11 @@ def draw(screen: curses.window, body: list[tuple[str, int, str]], bottom: list[t
         screen.addnstr(y, 0, text, width - 1, attr)
 
 
-def wheel_rows(screen: curses.window, prefix: str = "") -> int:
+def wheel_rows(screen: curses.window, prefix: str = "") -> int | None:
     """
     Reads the rest of a mouse report, after the escape and whatever ``prefix`` of it the caller
-    already has, and returns it as rows to scroll; 0 for anything but the wheel.
+    already has, and returns it as rows to scroll; 0 for anything but the wheel, None for an
+    Escape with nothing after it.
     """
     report = prefix
     screen.timeout(50)
@@ -464,7 +551,8 @@ def wheel_rows(screen: curses.window, prefix: str = "") -> int:
             key = screen.get_wch()
             report += key if isinstance(key, str) else ""
     except curses.error:
-        return 0
+        # A bare Escape has nothing after it.
+        return None if not report else 0
     finally:
         screen.timeout(500)
     button = report[2:].split(";")[0] if report.startswith("[<") else ""
@@ -491,12 +579,13 @@ def main(screen: curses.window) -> None:
     shown_title = ""
     scroll = 0
     status: Status | None = None
+    popup: AnswerPopup | None = None
     while True:
         claude.read()
         if claude.session_id != path.stem:
             path = STATUS_DIR / f"{claude.session_id}.md"
             line, session_title = InputLine.for_status_file(path), SessionTitle(path.stem)
-            scroll, status = 0, None
+            scroll, status, popup = 0, None, None
         title = session_title.read()
         if title != shown_title:
             sys.stdout.write(f"\x1b]0;{title}\x07")
@@ -520,6 +609,9 @@ def main(screen: curses.window) -> None:
         for request, mark, attr in requests:
             for item, words in words_by_item(request).items():
                 request_lines_by_item.setdefault(item, []).append((f"{mark} {words}", attr))
+        open_questions = questions(status) if status else []
+        if popup and popup.question not in dict(open_questions):
+            popup = None
         lines, numbered_items = render(status, width - 2, numbered, request_lines_by_item) if status else ([], [])
         body = wrapped(lines, width - 2)
         requests_naming_no_shown_item = [
@@ -543,13 +635,17 @@ def main(screen: curses.window) -> None:
         footer = f"updated {format_age(time.time() - mtime)} ago" if mtime else f"waiting for {path}"
         if claude.state in CLAUDE_STATE_WORDS:
             footer += f" · Claude is {CLAUDE_STATE_WORDS[claude.state]}"
-        if numbered and mtime:
+        if popup:
+            footer = "↑↓ or a number · Enter sends · Tab next · Esc closes"
+        elif numbered and mtime:
             footer += " · not updating while the input has @"
         elif status:
-            footer += " · type @ to refer to an item by number"
+            footer += " · Tab to answer" * bool(open_questions) + " · type @ to refer to an item by number"
         bottom.append((f"  {footer}", curses.A_DIM))
         draw(screen, body, bottom, scroll)
         screen.move(height - 2 - len(draft_rows) + line.cursor // row_width, 2 + line.cursor % row_width)
+        if popup:
+            draw_answer_popup(screen, *popup.rows(open_questions, width - 2), height - len(bottom))
         # Every key that has already arrived is handled before the next redraw,
         # so a paste is drawn in one redraw, not one key at a time.
         screen.timeout(500)
@@ -559,7 +655,10 @@ def main(screen: curses.window) -> None:
             except curses.error:
                 break
             if key == "\x1b":
-                scroll += wheel_rows(screen)
+                rows = wheel_rows(screen)
+                if rows is None:
+                    popup = None
+                scroll += rows or 0
             elif key == curses.KEY_MOUSE:
                 # Newer terminfo maps the SGR mouse prefix "\x1b[<" to KEY_MOUSE.
                 scroll += wheel_rows(screen, "[<")
@@ -567,6 +666,13 @@ def main(screen: curses.window) -> None:
                 scroll -= body_height // 2
             elif key == curses.KEY_NPAGE:
                 scroll += body_height // 2
+            elif popup and (answer := popup.press(key, open_questions)):
+                line.queue(f"@{numbered_items.index(popup.question) + 1} {answer}", numbered_items)
+                popup = None
+            elif popup:
+                pass
+            elif key == "\t" and open_questions:
+                popup = AnswerPopup(open_questions[0][0])
             else:
                 line.press(key, numbered_items)
             screen.timeout(0)

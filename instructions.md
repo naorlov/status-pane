@@ -31,6 +31,8 @@ watches it live. Keep the status file consistent, not only up to date:
 - When a step finishes, read the whole file and rewrite it, rather than patching one line.
 
 Put every question for the user under `# Waiting on you` in full, with its context, and its
-options indented under it as `- ` items, one per option.
+options indented under it as `- ` items, one per option, unnumbered: the pane numbers them, and
+the user can pick one or type an answer of their own, which reaches you as `@N ("question")`
+followed by the answer.
 A handoff or summary written for a later session ends with the status file copied word for
 word, so the agreed steps survive a restart.
