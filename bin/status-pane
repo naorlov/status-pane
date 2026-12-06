@@ -12,14 +12,14 @@ an @N naming an option also sends its question) and a `# Steps` checklist whose 
 are `- [x]` done, `- [>]` in progress, `- [~]` paused (the current step while the session is
 idle) or `- [ ]` to do, with substeps indented under them.
 Finished steps fold into one line, except the last; only the current step (`[>]` or `[~]`) shows its substeps.
-The mouse wheel, PgUp and PgDn scroll it. What the user types below it is queued in <session id>.inbox for
-Claude to pick up (left and right move the cursor, Ctrl+E to the end, Ctrl+W deletes a word; up
-and down recall earlier requests, kept in <session id>.history). The footer suggests typing @ to
-refer to an item by number. While the line contains @, the status stops updating and the Waiting
-on you questions and the steps shown are labelled @1, @2… in blue; each @N in a queued request is
-followed by item N's text. Ctrl+V pastes the clipboard's image as [Image #N], saved as
-<session id>.images/N.png (macOS, or Linux with wl-paste or xclip), and a queued request
-carries that path after it.
+The mouse wheel, PgUp and PgDn scroll it. What the user types below it is queued in <session
+id>.inbox for Claude to pick up (left and right move the cursor, Ctrl+E to the end, Ctrl+W deletes a
+word; up and down recall earlier requests, kept in <session id>.history). The footer suggests typing
+@ to refer to an item by number. While the line contains @, the status stops updating and the
+Waiting on you questions and the steps shown are labelled @1, @2… in blue; each @N in a queued
+request is followed by item N's text, and the words after it show under item N until Claude answers.
+Ctrl+V pastes the clipboard's image as [Image #N], saved as <session id>.images/N.png (macOS, or
+Linux with wl-paste or xclip), and a queued request carries that path after it.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
 STEP_PATTERN = re.compile(r"^(\s*)- \[([x>~ ])\] (.*)$")
 REFERENCE_PATTERN = re.compile(r"@(\d+)")
 IMAGE_PATTERN = re.compile(r"\[Image #(\d+)\]")
-EXPANDED_REFERENCE_PATTERN = re.compile(r'(@\d+) \(".*?"\)')
+EXPANDED_REFERENCE_PATTERN = re.compile(r'(@\d+) \("(.*?)"\)')
 EXPANDED_IMAGE_PATTERN = re.compile(r"(\[Image #\d+\]) \([^)]*\)")
 # AppleScript prints the clipboard's PNG as «data PNGf<hex>».
 APPLESCRIPT_PNG_PATTERN = re.compile(r"«data PNGf([0-9A-Fa-f]+)»")
@@ -193,30 +193,39 @@ def step_line(step: Step, indent: str = "", contradicted: bool = False) -> tuple
     return f"{indent}{MARKS[step.state]} {step.text}", style[step.state]
 
 
-def render(status: Status, width: int, numbered: bool = False) -> tuple[list[tuple[str, int, str]], list[str]]:
+def render(
+    status: Status,
+    width: int,
+    numbered: bool = False,
+    request_lines_by_item: dict[str, list[tuple[str, int]]] | None = None,
+) -> tuple[list[tuple[str, int, str]], list[str]]:
     """
     The status as lines with their curses attributes and labels, before wrapping, and the texts of the
     asks and steps shown, in screen order: what @1, @2… refer to. ``numbered`` labels their lines @1, @2….
+    ``request_lines_by_item`` holds, by item text, the lines of pending requests to draw under that item.
     """
     numbered_items: list[str] = []
-
-    def number_item(line: tuple[str, int], item: str) -> tuple[str, int, str]:
-        numbered_items.append(item)
-        return (*line, f"@{len(numbered_items)}" if numbered else "")
-
     lines = [(" ".join(status.goal), curses.A_BOLD, ""), ("", 0, "")]
+
+    def add_item(line: tuple[str, int], item: str) -> None:
+        numbered_items.append(item)
+        lines.append((*line, f"@{len(numbered_items)}" if numbered else ""))
+        indent = " " * (len(line[0]) - len(line[0].lstrip()) + 2)
+        lines.extend((f"{indent}{text}", attr, "") for text, attr in (request_lines_by_item or {}).get(item, []))
+
     if status.waiting_on_you:
         lines.append(("? WAITING ON YOU", curses.color_pair(WAITING) | curses.A_BOLD, ""))
-        question = ""
+        question, has_options = "", False
         for item in status.waiting_on_you:
             if item[:1].isspace():
-                lines.append(number_item((f"    ◦ {item.lstrip()}", curses.color_pair(WAITING)), f"{question} › {item.strip()}"))
+                add_item((f"    ◦ {item.lstrip()}", curses.color_pair(WAITING)), f"{question} › {item.strip()}")
+                has_options = True
                 continue
             # A question with options stands apart from the next, so the options read as its own.
-            if question and lines[-1][0].startswith("    ◦"):
+            if has_options:
                 lines.append(("", 0, ""))
-            question = item
-            lines.append(number_item((f"  • {item}", curses.color_pair(WAITING) | curses.A_BOLD), item))
+            question, has_options = item, False
+            add_item((f"  • {item}", curses.color_pair(WAITING) | curses.A_BOLD), item)
         lines.append(("", 0, ""))
     finished_count = 0
     while finished_count < len(status.steps) and status.steps[finished_count].state == "x":
@@ -228,9 +237,10 @@ def render(status: Status, width: int, numbered: bool = False) -> tuple[list[tup
     several_current = sum(step.state in CURRENT_STEP_STATES for step in status.steps) > 1
     for step in status.steps[max(finished_count - 1, 0) :]:
         contradicted = bool(step_contradiction(step)) or (several_current and step.state in CURRENT_STEP_STATES)
-        lines.append(number_item(step_line(step, contradicted=contradicted), step.text))
+        add_item(step_line(step, contradicted=contradicted), step.text)
         if step.state in CURRENT_STEP_STATES:
-            lines += [number_item(step_line(sub, "    "), sub.text) for sub in step.substeps]
+            for sub in step.substeps:
+                add_item(step_line(sub, "    "), sub.text)
     return lines, numbered_items
 
 
@@ -252,6 +262,19 @@ def expand_images(request: str, images_dir: Path) -> str:
         return f"{match[0]} ({image})" if image else match[0]
 
     return IMAGE_PATTERN.sub(expanded, request)
+
+
+def words_by_item(request: str) -> dict[str, str]:
+    """
+    The words the request says about each item it names with @N, by the item's text: what
+    follows that @N up to the next one, or the whole request when nothing does.
+    """
+    references = list(EXPANDED_REFERENCE_PATTERN.finditer(request))
+    by_item = {}
+    for reference, following in zip(references, [*references[1:], None]):
+        words = as_typed(request[reference.end() : following.start() if following else len(request)]).strip(" ,;:.")
+        by_item[reference[2]] = words or as_typed(request)
+    return by_item
 
 
 def as_typed(request: str) -> str:
@@ -461,24 +484,31 @@ def main(screen: curses.window) -> None:
         if not numbered or status is None:
             mtime = path.stat().st_mtime if path.exists() else None
             status = parse(path.read_text()) if mtime else None
-        lines, numbered_items = render(status, width - 2, numbered) if status else ([], [])
-        body = wrapped(lines, width - 2)
-        queued = [as_typed(request) for request in line.inbox.read_text().splitlines()] if line.inbox.exists() else []
+        queued = line.inbox.read_text().splitlines() if line.inbox.exists() else []
         # Requests delivered to Claude stay shown until it rewrites the status after them.
         delivered_file = path.with_suffix(".delivered")
         if mtime and delivered_file.exists() and delivered_file.stat().st_mtime < mtime:
             delivered_file.unlink(missing_ok=True)
-        delivered = [as_typed(request) for request in delivered_file.read_text().splitlines()] if delivered_file.exists() else []
+        delivered = delivered_file.read_text().splitlines() if delivered_file.exists() else []
+        requests = [(request, "▹", curses.color_pair(QUEUED) | curses.A_DIM) for request in delivered]
+        requests += [(request, "▸", curses.color_pair(QUEUED)) for request in queued]
+        request_lines_by_item: dict[str, list[tuple[str, int]]] = {}
+        for request, mark, attr in requests:
+            for item, words in words_by_item(request).items():
+                request_lines_by_item.setdefault(item, []).append((f"{mark} {words}", attr))
+        lines, numbered_items = render(status, width - 2, numbered, request_lines_by_item) if status else ([], [])
+        body = wrapped(lines, width - 2)
+        requests_naming_no_shown_item = [
+            (as_typed(request), mark, attr)
+            for request, mark, attr in requests
+            if not set(words_by_item(request)) & set(numbered_items)
+        ]
         row_width = width - 3
         draft_rows = [line.draft[i : i + row_width] for i in range(0, len(line.draft) + 1, row_width)]
         bottom = [
-            (f"{mark if i == 0 else ' '} {item[i : i + row_width]}", attr)
-            for items, mark, attr in (
-                (delivered, "▹", curses.color_pair(QUEUED) | curses.A_DIM),
-                (queued, "▸", curses.color_pair(QUEUED)),
-            )
-            for item in items
-            for i in range(0, len(item), row_width)
+            (f"{mark if i == 0 else ' '} {request[i : i + row_width]}", attr)
+            for request, mark, attr in requests_naming_no_shown_item
+            for i in range(0, len(request), row_width)
         ]
         if bottom:
             bottom.insert(0, ("┄" * (width - 1), curses.A_DIM))

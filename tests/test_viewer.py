@@ -322,7 +322,21 @@ def test_a_sent_at_number_on_an_option_includes_its_question(home: Path) -> None
         pane.type("@3 please")
         pane.press("Enter")
         assert status_file(home).with_suffix(".inbox").read_text() == '@3 ("Pick one: › blue") please\n'
-        pane.wait_for(lambda text: "▸ @3 please" in text)
+    finally:
+        pane.close()
+
+
+def test_a_request_naming_items_shows_its_words_under_each_of_them(home: Path) -> None:
+    status_file(home).write_text(OPTIONS_STATUS)
+    pane = Pane(home)
+    try:
+        pane.type("@2 too dark, @4 yes")
+        pane.press("Enter")
+        rows = pane.wait_for(lambda text: "▸ too dark" in text).split("\n")
+        red = next(i for i, row in enumerate(rows) if "◦ red" in row)
+        push = next(i for i, row in enumerate(rows) if "• Push?" in row)
+        assert "▸ too dark" in rows[red + 1] and "▸ yes" in rows[push + 1]
+        assert not any(row.startswith("▸") for row in rows)
     finally:
         pane.close()
 
@@ -380,7 +394,7 @@ def test_ctrl_v_pastes_the_clipboard_image_and_sends_its_path(home: Path) -> Non
     try:
         pane.type("look at ")
         pane.press("C-v")
-        assert pane.input_line() == "❯ look at [Image #1]"
+        pane.wait_for(lambda text: "❯ look at [Image #1]" in text)
         pane.press("C-v")
         pane.press("Enter")
         images = status_file(home).with_suffix(".images")

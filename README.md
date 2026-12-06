@@ -80,7 +80,8 @@ for the end-of-turn check and for waking an idle session with a request.
   `type @ to refer to an item by number`; typing `@` labels the questions under Waiting on you
   and the steps on screen `@1`, `@2`… in blue, and holds the status still until the `@` is sent
   or deleted, so the labels don't move. `@3` in a line you send reaches Claude followed by item
-  3's text, so it still means that item after the status changes. Ctrl+V pastes the clipboard's
+  3's text, so it still means that item after the status changes, and until Claude answers,
+  the pane shows what you said about it in cyan under item 3. Ctrl+V pastes the clipboard's
   image as `[Image #1]`, saved as `<session id>.images/1.png`, and the sent line carries the
   file's path so Claude can read it. The viewer reads the clipboard the same way Claude Code
   does: `osascript` on macOS, `wl-paste` on Wayland or `xclip` on X11. It takes the mouse to
