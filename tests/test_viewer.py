@@ -456,6 +456,31 @@ def test_a_delivered_request_shows_a_check_and_the_footer_counts_queued_ones(hom
         pane.close()
 
 
+def test_a_request_that_only_picks_an_option_shows_that_option_alone_underlined(home: Path) -> None:
+    status_file(home).write_text(OPTIONS_STATUS)
+    status_file(home).with_suffix(".delivered").write_text('@3 ("Pick one: › blue")\n')
+    pane = Pane(home)
+    try:
+        text = pane.wait_for(lambda text: "◦ blue" in text and "◦ red" not in text)
+        assert "▷" not in text
+        assert next(row for row in pane.rows() if "◦ blue" in row).endswith("✓")
+        assert "\x1b[4m" in next(row for row in pane.text_with_styles().split("\n") if "blue" in row)
+    finally:
+        pane.close()
+
+
+def test_an_option_picked_in_the_answer_box_hides_the_other_options(home: Path) -> None:
+    status_file(home).write_text(OPTIONS_STATUS)
+    pane = Pane(home)
+    try:
+        pane.type("@1")
+        pane.press("Down")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "◦ blue" in text and "◦ red" not in text and "▶" not in text.split("Push?")[0])
+    finally:
+        pane.close()
+
+
 def test_a_request_naming_an_item_no_longer_shown_keeps_the_quoted_item_text(home: Path) -> None:
     status_file(home).write_text(OPTIONS_STATUS)
     status_file(home).with_suffix(".inbox").write_text('@1 ("Which colour?") red, see [Image #1] (/tmp/1.png)\n')

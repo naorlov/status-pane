@@ -239,6 +239,7 @@ def render(
     request_lines_by_item: dict[str, list[tuple[str, int, str]]] | None = None,
     opened_folds: Collection[str] = (),
     durations: dict[str, str] | None = None,
+    picked_options: dict[str, tuple[str, str]] | None = None,
 ) -> tuple[list[Row], list[str], dict[str, str]]:
     """
     The status as lines with their curses attributes and labels, before wrapping, the texts of the
@@ -247,7 +248,8 @@ def render(
     lines of pending requests to draw under that item. A run of finished steps folds into one line,
     all but its last step, unless ``opened_folds`` has its fold key: its first step's text. Its line
     has ▸ in the right margin, and an opened fold ▾ beside its first step; other steps have their
-    ``durations`` there.
+    ``durations`` there. A question in ``picked_options`` shows only the option a request picked,
+    underlined, with the request's margin note.
     """
     fold_key_by_line: dict[str, str] = {}
     numbered_items: list[str] = []
@@ -271,8 +273,10 @@ def render(
                 lines.append(Row("", 0))
             previous_options = options
             add_item((f"• {question}", curses.color_pair(WAITING) | curses.A_BOLD), question)
-            for option in options:
-                add_item((f"   ◦ {option}", curses.color_pair(WAITING)), f"{question} › {option}")
+            picked, picked_margin_note = (picked_options or {}).get(question, ("", ""))
+            for option in [picked] if picked else options:
+                attr = curses.color_pair(WAITING) | (curses.A_UNDERLINE if picked else 0)
+                add_item((f"   ◦ {option}", attr), f"{question} › {option}", picked_margin_note)
         lines.append(Row("", 0))
     several_current = sum(step.state in CURRENT_STEP_STATES for step in status.steps) > 1
 
@@ -344,6 +348,20 @@ def words_by_item(request: str) -> dict[str, str]:
         words = as_typed(request[reference.end() : following.start() if following else len(request)]).strip(" ,;:.")
         by_item[reference[2]] = words or as_typed(request)
     return by_item
+
+
+def picked_option(request: str, open_questions: list[tuple[str, list[str]]]) -> tuple[str, str] | None:
+    """
+    The question and option a request does no more than pick: a bare @N of an option, or an @N of a
+    question followed by one of its options' text, as Enter in the answer box sends.
+    """
+    reference = EXPANDED_REFERENCE_PATTERN.match(request.strip())
+    if not reference or len(EXPANDED_REFERENCE_PATTERN.findall(request)) > 1:
+        return None
+    question, _, option = reference[2].partition(" › ")
+    options = dict(open_questions).get(question, [])
+    option = option or as_typed(request[reference.end() :]).strip()
+    return (question, option) if option in options and (not reference[2].endswith(option) or request.strip() == reference[0]) else None
 
 
 def as_typed(request: str, shown_items: Collection[str] | None = None) -> str:
@@ -717,7 +735,9 @@ def draw(
     screen.erase()
     shown, next_hidden_row = visible_rows(body, scroll, height - len(bottom))
     for y, (text, attr, label, margin_note) in enumerate(shown):
-        screen.addnstr(y, LABEL_GUTTER_WIDTH, text, width - LABEL_GUTTER_WIDTH - 1, attr)
+        # The indent is drawn plain, so an underline starts at the text.
+        indent = len(text) - len(text.lstrip())
+        screen.addnstr(y, LABEL_GUTTER_WIDTH + indent, text.lstrip(), max(width - LABEL_GUTTER_WIDTH - 1 - indent, 0), attr)
         if label:
             screen.addstr(y, 0, label.rjust(LABEL_GUTTER_WIDTH - 1), curses.color_pair(ITEM_NUMBER))
         draw_margin_note(screen, y, margin_note, curses.A_DIM)
@@ -812,12 +832,16 @@ def main(screen: curses.window) -> None:
         # A ✓ in the right margin says Claude has the request, like a read receipt.
         requests = [(request, "▷", curses.color_pair(QUEUED) | curses.A_DIM, "✓") for request in delivered]
         requests += [(request, "▶", curses.color_pair(QUEUED), "") for request in queued]
+        open_questions = questions(status) if status else []
         request_lines_by_item: dict[str, list[tuple[str, int, str]]] = {}
+        picked_options: dict[str, tuple[str, str]] = {}
         for request, mark, attr, margin_note in requests:
+            if picked := picked_option(request, open_questions):
+                picked_options[picked[0]] = (picked[1], margin_note)
+                continue
             for item, words in words_by_item(request).items():
                 request_lines_by_item.setdefault(item, []).append((f"{mark} {words}", attr, margin_note))
-        open_questions = questions(status) if status else []
-        lines, numbered_items, fold_key_by_line = render(status, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, opened_folds, step_times.durations(status, time.time())) if status else ([], [], {})
+        lines, numbered_items, fold_key_by_line = render(status, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, opened_folds, step_times.durations(status, time.time()), picked_options) if status else ([], [], {})
         body = wrapped(lines, width - LABEL_GUTTER_WIDTH)
         requests_naming_no_shown_item = [
             (as_typed(request, numbered_items), mark, attr, margin_note)
