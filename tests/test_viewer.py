@@ -223,3 +223,22 @@ def test_the_pane_follows_the_transcript_when_it_moves_to_another_project(pane: 
     with moved.open("a") as file:
         file.write('{"type":"custom-title","customTitle":"After cd","sessionId":"test"}\n')
     pane.wait_for(lambda _: pane.title() == "After cd")
+
+
+def test_the_pane_and_its_inbox_switch_to_the_new_session_after_clear(home: Path) -> None:
+    write_steps(home, 3)
+    record = home / ".claude" / "sessions" / "123.json"
+    record.parent.mkdir()
+    record.write_text('{"pid":123,"sessionId":"test"}')
+    pane = Pane(home)
+    try:
+        record.write_text('{"pid":123,"sessionId":"cleared"}')
+        pane.wait_for(lambda text: "waiting for" in text)
+        cleared = home / ".claude" / "status" / "cleared.md"
+        cleared.write_text("# Goal\nAfter clear\n\n# Steps\n- [>] Only step\n")
+        pane.wait_for(lambda text: "After clear" in text)
+        pane.type("to the new session")
+        pane.press("Enter")
+        assert cleared.with_suffix(".inbox").read_text() == "to the new session\n"
+    finally:
+        pane.close()

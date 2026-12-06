@@ -2,7 +2,8 @@
 """
 Show a Claude session's live status (~/.claude/status/<session id>.md), redrawn whenever
 Claude rewrites it. Without a session id, follows the most recently updated status.
-The pane's title follows the session's, read from its transcript.
+When /clear or /resume moves the Claude process to another session, the pane switches to
+that session's status. The pane's title follows the session's, read from its transcript.
 
 The file has a `# Goal`, a `# Waiting on you` list and a `# Steps` checklist whose items
 are `- [x]` done, `- [>]` in progress, `- [~]` paused (the current step while the session is
@@ -27,6 +28,7 @@ from pathlib import Path
 
 STATUS_DIR = Path.home() / ".claude" / "status"
 PROJECTS_DIR = Path.home() / ".claude" / "projects"
+SESSIONS_DIR = Path.home() / ".claude" / "sessions"
 CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
 STEP_PATTERN = re.compile(r"^(\s*)- \[([x>~ ])\] (.*)$")
 MARKS = {"x": "✓", ">": "▶", "~": "▷", " ": "○"}
@@ -85,6 +87,35 @@ class SessionTitle:
             elif record.get("type") == "custom-title":
                 self.custom_title = record.get("customTitle") or self.custom_title
         return CONTROL_CHARACTERS.sub("", self.custom_title or self.generated_title)
+
+
+def read_session_id(process_record: Path) -> str | None:
+    try:
+        return json.loads(process_record.read_text()).get("sessionId")
+    except (OSError, ValueError):
+        return None
+
+
+@dataclass
+class ClaudeProcess:
+    """
+    Tracks which session a Claude Code process is on; /clear and /resume switch it to another one.
+    Claude Code keeps each running process's session in ~/.claude/sessions/<pid>.json (undocumented)
+    and deletes the file on exit.
+    """
+
+    session_id: str
+    process_record: Path | None = None
+
+    def current_session_id(self) -> str:
+        if self.process_record is None:
+            self.process_record = next((f for f in SESSIONS_DIR.glob("*.json") if read_session_id(f) == self.session_id), None)
+        elif not self.process_record.exists():
+            self.process_record = None
+        else:
+            # A file caught mid-write reads as None.
+            self.session_id = read_session_id(self.process_record) or self.session_id
+        return self.session_id
 
 
 def status_path() -> Path:
@@ -189,6 +220,14 @@ class InputLine:
     draft: str = ""
     history_index: int = 0
 
+    @classmethod
+    def for_status_file(cls, status_file: Path) -> InputLine:
+        history_file = status_file.with_suffix(".history")
+        history = history_file.read_text().splitlines() if history_file.exists() else []
+        draft_file = status_file.with_suffix(".draft")
+        draft = draft_file.read_text() if draft_file.exists() else ""
+        return cls(status_file.with_suffix(".inbox"), history, draft, history_index=len(history))
+
     def press(self, key: str | int) -> None:
         if key in ("\r", "\n", curses.KEY_ENTER) and self.draft.strip():
             for file in (self.inbox, self.inbox.with_suffix(".history")):
@@ -271,15 +310,15 @@ def main(screen: curses.window) -> None:
     sys.stdout.write(MOUSE_REPORTS_ON)
     sys.stdout.flush()
     path = status_path()
-    history_file = path.with_suffix(".history")
-    history = history_file.read_text().splitlines() if history_file.exists() else []
-    draft_file = path.with_suffix(".draft")
-    draft = draft_file.read_text() if draft_file.exists() else ""
-    line = InputLine(path.with_suffix(".inbox"), history, draft, history_index=len(history))
-    session_title = SessionTitle(path.stem)
+    claude = ClaudeProcess(path.stem)
+    line, session_title = InputLine.for_status_file(path), SessionTitle(path.stem)
     shown_title = ""
     scroll = 0
     while True:
+        if claude.current_session_id() != path.stem:
+            path = STATUS_DIR / f"{claude.session_id}.md"
+            line, session_title = InputLine.for_status_file(path), SessionTitle(path.stem)
+            scroll = 0
         title = session_title.read()
         if title != shown_title:
             sys.stdout.write(f"\x1b]0;{title}\x07")
