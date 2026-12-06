@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
+import re
 import shlex
 import subprocess
 import sys
@@ -194,15 +195,15 @@ def test_a_run_of_finished_substeps_folds_all_but_its_last(home: Path) -> None:
         pane.close()
 
 
-def test_a_click_on_a_fold_line_opens_and_closes_it(home: Path) -> None:
+def test_a_click_on_a_fold_line_opens_it_and_a_click_on_its_step_folds_it(home: Path) -> None:
     status_file(home).write_text(FINISHED_SUBSTEPS_STATUS)
     pane = Pane(home)
     try:
         row = next(i for i, text in enumerate(pane.rows()) if "4 done" in text)
         pane.type(click_row(row))
-        text = pane.wait_for(lambda text: "✓ 4 done, click to fold" in text)
-        assert all(f"✓ sub {n}" in text for n in range(1, 6)) and "1 done: A" in text
-        pane.type(click_row(row))
+        text = pane.wait_for(lambda text: all(f"✓ sub {n}" in text for n in range(1, 6)))
+        assert "4 done" not in text and "1 done: A" in text
+        pane.type(click_row(row + 2))
         pane.wait_for(lambda text: "✓ 4 done: sub 1" in text and "✓ sub 1" not in text)
     finally:
         pane.close()
@@ -213,8 +214,8 @@ def test_ctrl_o_opens_every_fold_and_then_closes_them(home: Path) -> None:
     pane = Pane(home)
     try:
         pane.press("C-o")
-        text = pane.wait_for(lambda text: "✓ 4 done, click to fold" in text and "✓ 1 done, click to fold" in text)
-        assert "✓ A" in text
+        text = pane.wait_for(lambda text: "✓ A" in text and "✓ sub 1" in text)
+        assert "done" not in text
         pane.press("C-o")
         pane.wait_for(lambda text: "1 done: A" in text and "4 done: sub 1" in text)
     finally:
@@ -343,8 +344,8 @@ def test_typing_an_at_sign_numbers_the_questions_and_steps_until_it_is_deleted(h
     pane = Pane(home)
     try:
         pane.type("@")
-        pane.wait_for(lambda text: "@1 • Pick a colour" in text and "@2 ▶ Step 0" in text and "@4 ○ Step 2" in text)
-        assert "\x1b[34m@1" in pane.text_with_styles()
+        pane.wait_for(lambda text: all(re.search(rf"{label} +{item}", text) for label, item in (("@1", "• Pick a colour"), ("@2", "▶ Step 0"), ("@4", "○ Step 2"))))
+        assert "\x1b[34m @1" in pane.text_with_styles()
         pane.press("BSpace")
         pane.wait_for(lambda text: "• Pick a colour" in text and "@1" not in text and "@2" not in text)
     finally:
@@ -358,7 +359,7 @@ def test_typing_an_at_sign_does_not_move_the_items_text(home: Path) -> None:
         columns = lambda: [row.find(text) for text in ("Pick a colour", "Step 0") for row in pane.rows() if text in row]
         before = columns()
         pane.type("@")
-        pane.wait_for(lambda text: "@1 • Pick a colour" in text)
+        pane.wait_for(lambda text: re.search("@1 +• Pick a colour", text))
         assert columns() == before
     finally:
         pane.close()

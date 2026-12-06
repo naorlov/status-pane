@@ -12,7 +12,8 @@ an @N naming an option also sends its question) and a `# Steps` checklist whose 
 are `- [x]` done, `- [>]` in progress, `- [~]` paused (the current step while the session is
 idle) or `- [ ]` to do, with substeps indented under them.
 Finished steps fold into one line, except the last, and so do three or more finished substeps in a
-row; a click on a fold line opens or closes it, and Ctrl+O all of them. Only the current step (`[>]`
+row; a click on a fold line opens it, a click on one of its steps folds it again, and Ctrl+O
+opens or folds all of them. Only the current step (`[>]`
 or `[~]`) shows its substeps.
 The mouse wheel, PgUp and PgDn scroll it. What the user types below it is queued in <session
 id>.inbox for Claude to pick up (left and right move the cursor, Ctrl+E to the end, Ctrl+W deletes a
@@ -63,9 +64,8 @@ CLIPBOARD_IMAGE_TYPES = ("png", "jpeg", "jpg", "webp", "gif", "bmp")
 # Terminals such as Rex paste an image as the path of a file they saved it to.
 IMAGE_FILE_PATH_PATTERN = re.compile(r"(?:file://)?(/\S+\.(?:png|jpe?g|webp|gif|bmp))(?=\s|$)", re.IGNORECASE)
 CLAUDE_STATE_WORDS = {"busy": "working", "waiting": "waiting for your answer", "idle": "idle"}
-# The room an @N label takes before an item's mark, kept blank while items are unlabelled.
-LABEL_SLOT = "   "
-HEADING_PATTERN = re.compile(rf"\S|[ @\d]{{{len(LABEL_SLOT)}}} \S")
+# Columns at the pane's left edge for an item's @N label, kept blank while items are unlabelled.
+LABEL_GUTTER_WIDTH = 4
 MARKS = {"x": "✓", ">": "▶", "~": "▷", " ": "○"}
 CURRENT_STEP_STATES = {">", "~"}
 CURRENT, WAITING, QUEUED, CONTRADICTED, ITEM_NUMBER = 1, 2, 3, 4, 5
@@ -228,7 +228,7 @@ def render(
 ) -> tuple[list[tuple[str, int, str]], list[str], dict[str, str]]:
     """
     The status as lines with their curses attributes and labels, before wrapping, the texts of the
-    asks and steps shown, in screen order: what @1, @2… refer to, and the fold lines by their text.
+    asks and steps shown, in screen order: what @1, @2… refer to, and the fold keys, by the text of each line whose click toggles that fold.
     ``numbered`` labels their lines @1, @2…. ``request_lines_by_item`` holds, by item text, the
     lines of pending requests to draw under that item. A run of finished steps folds into one line,
     all but its last step, unless ``opened_folds`` has its fold key: its first step's text.
@@ -239,8 +239,8 @@ def render(
 
     def add_item(line: tuple[str, int], item: str) -> None:
         numbered_items.append(item)
-        lines.append((*line, f"@{len(numbered_items)}" if numbered else LABEL_SLOT))
-        indent = " " * (len(line[0]) - len(line[0].lstrip()) + len(LABEL_SLOT) + 3)
+        lines.append((*line, f"@{len(numbered_items)}" if numbered else ""))
+        indent = " " * (len(line[0]) - len(line[0].lstrip()) + 2)
         lines.extend((f"{indent}{text}", attr, "") for text, attr in (request_lines_by_item or {}).get(item, []))
 
     if status.waiting_on_you:
@@ -263,16 +263,19 @@ def render(
             run = next((n for n, step in enumerate(steps[index:]) if step.state != "x"), len(steps) - index)
             if run >= shortest_folded_run:
                 folded = steps[index : index + run - 1]
-                opened = folded[0].text in opened_folds
-                folded_texts = " · ".join(step.text for step in folded)
-                summary = f"✓ {len(folded)} done, click to fold" if opened else f"✓ {len(folded)} done: {folded_texts}"
-                # The fold stays on one row, after the indent, label slot and the space that follows it.
-                room = width - 2 - len(indent) - len(LABEL_SLOT) - 1
-                summary = summary[: room - 1] + "…" if len(summary) > room else summary
-                fold_key_by_line[summary] = folded[0].text
-                lines.append((indent + summary, curses.A_DIM, LABEL_SLOT))
-                for step in folded if opened else []:
-                    add_item(step_line(step, indent), step.text)
+                if folded[0].text in opened_folds:
+                    # An opened fold has no line of its own; a click on any of its steps folds it again.
+                    for step in folded:
+                        line = step_line(step, indent)
+                        fold_key_by_line[line[0].strip()] = folded[0].text
+                        add_item(line, step.text)
+                else:
+                    summary = f"✓ {len(folded)} done: " + " · ".join(step.text for step in folded)
+                    # The fold stays on one row.
+                    room = width - 1 - len(indent)
+                    summary = summary[: room - 1] + "…" if len(summary) > room else summary
+                    fold_key_by_line[summary] = folded[0].text
+                    lines.append((indent + summary, curses.A_DIM, ""))
                 index += run - 1
             step = steps[index]
             if indent:
@@ -355,18 +358,12 @@ def clipboard_image() -> tuple[bytes, str] | None:
 
 
 def wrapped(lines: list[tuple[str, int, str]], width: int) -> list[tuple[str, int, str]]:
-    """
-    The lines as rows that fit ``width``; a line's label goes before its mark, on its first row,
-    right-aligned in a slot that is there unlabelled too, so labelling doesn't move the text.
-    """
+    """The lines as rows that fit ``width``; a line's label stays with its first row."""
     rows = []
     for text, attr, label in lines:
-        body = text.lstrip()
-        if label:
-            text = f"{text[: len(text) - len(body)]}{label.rjust(len(LABEL_SLOT))} {body}"
-        indent = " " * (len(text) - len(body) + 2)
+        indent = " " * (len(text) - len(text.lstrip()) + 2)
         parts = textwrap.wrap(text, width - 1, subsequent_indent=indent) or [""]
-        rows += [(part, attr, label.strip() if i == 0 else "") for i, part in enumerate(parts)]
+        rows += [(part, attr, label if i == 0 else "") for i, part in enumerate(parts)]
     return rows
 
 
@@ -589,8 +586,8 @@ def waiting_on_you_span(body: list[tuple[str, int, str]]) -> tuple[int, int] | N
 
 
 def is_heading(row: tuple[str, int, str]) -> bool:
-    """A line that starts unindented, or a top-level item: one whose mark comes right after the label slot."""
-    return bool(HEADING_PATTERN.match(row[0]))
+    """A line that starts unindented, such as a top-level step."""
+    return bool(row[0]) and not row[0][0].isspace()
 
 
 def visible_rows(body: list[tuple[str, int, str]], scroll: int, height: int) -> tuple[list[tuple[str, int, str]], int]:
@@ -631,12 +628,13 @@ def draw(
     screen.erase()
     shown, next_hidden_row = visible_rows(body, scroll, height - len(bottom))
     for y, (text, attr, label) in enumerate(shown):
-        screen.addnstr(y, 2, text, width - 3, attr)
+        screen.addnstr(y, LABEL_GUTTER_WIDTH, text, width - LABEL_GUTTER_WIDTH - 1, attr)
         if label:
-            screen.chgat(y, 2 + len(text) - len(text.lstrip()), len(label), curses.color_pair(ITEM_NUMBER))
-    if scroll:
+            screen.addstr(y, 0, label.rjust(LABEL_GUTTER_WIDTH - 1), curses.color_pair(ITEM_NUMBER))
+    # The scroll arrows give way to a label that fills the gutter.
+    if scroll and len(shown[0][2]) < LABEL_GUTTER_WIDTH - 1:
         screen.addstr(0, 0, "↑", curses.A_DIM)
-    if next_hidden_row < len(body):
+    if next_hidden_row < len(body) and len(shown[-1][2]) < LABEL_GUTTER_WIDTH - 1:
         screen.addstr(len(shown) - 1, 0, "↓", curses.A_DIM)
     for y, (text, attr) in enumerate(bottom, height - len(bottom)):
         screen.addnstr(y, 0, text, width - 1, attr)
@@ -725,8 +723,8 @@ def main(screen: curses.window) -> None:
             for item, words in words_by_item(request).items():
                 request_lines_by_item.setdefault(item, []).append((f"{mark} {words}", attr))
         open_questions = questions(status) if status else []
-        lines, numbered_items, fold_key_by_line = render(status, width - 2, numbered, request_lines_by_item, opened_folds) if status else ([], [], {})
-        body = wrapped(lines, width - 2)
+        lines, numbered_items, fold_key_by_line = render(status, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, opened_folds) if status else ([], [], {})
+        body = wrapped(lines, width - LABEL_GUTTER_WIDTH)
         requests_naming_no_shown_item = [
             (as_typed(request, numbered_items), mark, attr)
             for request, mark, attr in requests
@@ -777,7 +775,9 @@ def main(screen: curses.window) -> None:
                     answer_box, answer_box_hidden = None, True
                 rows, clicked_row = parse_mouse_report(report or "")
                 scroll += rows
-                fold_key = fold_key_by_line.get(shown[clicked_row][0].strip()) if clicked_row is not None and clicked_row < len(shown) else None
+                clicked_text = shown[clicked_row][0].strip() if clicked_row is not None and clicked_row < len(shown) else ""
+                # A row that a long step wraps onto is the start of that step's line only on its first row.
+                fold_key = next((key for line, key in fold_key_by_line.items() if clicked_text and line.startswith(clicked_text)), None)
                 if fold_key:
                     opened_folds ^= {fold_key}
             elif key == "\x0f":

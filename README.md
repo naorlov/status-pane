@@ -70,7 +70,7 @@ for the end-of-turn check and for waking an idle session with a request.
 
 - `bin/status-pane <session id>` is the viewer, written with Python's curses. It shows
   `~/.claude/status/<session id>.md` and folds finished steps into one line, and three or more finished substeps in a row too; click
-  a fold line to open or close it, or press Ctrl+O for all of them. When `/clear` or
+  a fold line to open it and any of its steps to fold it again, or press Ctrl+O for all of them. When `/clear` or
   `/resume` moves the running Claude Code to another session, the viewer shows that session's
   status instead. It gives its pane the session's title, the one Claude Code generates or
   `/rename` sets, and its footer says whether Claude is working, waiting on a dialog such as a
