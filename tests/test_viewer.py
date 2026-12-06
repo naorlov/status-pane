@@ -227,10 +227,10 @@ def test_fold_line_shows_right_arrow_and_opened_fold_shows_down_arrow(home: Path
     pane = Pane(home)
     try:
         row = next(i for i, text in enumerate(pane.rows()) if "4 done" in text)
-        assert pane.rows()[row].endswith("▸")
+        assert pane.rows()[row].endswith("▶")
         pane.type(click_row(row))
         pane.wait_for(lambda text: "✓ sub 1" in text)
-        assert pane.rows()[row].endswith("▾")
+        assert pane.rows()[row].endswith("▼")
     finally:
         pane.close()
 
@@ -461,10 +461,9 @@ def test_a_request_that_only_picks_an_option_shows_that_option_alone_underlined(
     status_file(home).with_suffix(".delivered").write_text('@3 ("Pick one: › blue")\n')
     pane = Pane(home)
     try:
-        text = pane.wait_for(lambda text: "◦ blue" in text and "◦ red" not in text)
-        assert "▷" not in text
-        assert next(row for row in pane.rows() if "◦ blue" in row).endswith("✓")
-        assert "\x1b[4m" in next(row for row in pane.text_with_styles().split("\n") if "blue" in row)
+        text = pane.wait_for(lambda text: "▷ blue" in text and "◦ red" not in text)
+        assert next(row for row in pane.rows() if "▷ blue" in row).endswith("✓")
+        assert re.search(r"\x1b\[[\d;]*\b4m", next(row for row in pane.text_with_styles().split("\n") if "blue" in row))
     finally:
         pane.close()
 
@@ -476,7 +475,7 @@ def test_an_option_picked_in_the_answer_box_hides_the_other_options(home: Path) 
         pane.type("@1")
         pane.press("Down")
         pane.press("Enter")
-        pane.wait_for(lambda text: "◦ blue" in text and "◦ red" not in text and "▶" not in text.split("Push?")[0])
+        pane.wait_for(lambda text: "▶ blue" in text and "◦ red" not in text)
     finally:
         pane.close()
 

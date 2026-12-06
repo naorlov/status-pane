@@ -71,7 +71,7 @@ for the end-of-turn check and for waking an idle session with a request.
 - `bin/status-pane <session id>` is the viewer, written with Python's curses. It shows
   `~/.claude/status/<session id>.md` and folds finished steps into one line, and three or more finished substeps in a row too; click
   a fold line to open it and any of its steps to fold it again, or press Ctrl+O for all of them.
-  The right margin marks a fold line with ▸ and an opened fold with ▾, and shows beside each step
+  The right margin marks a fold line with ▶ and an opened fold with ▼, and shows beside each step
   how long it took or has run so far, such as `3m`. The status file has no times, so the viewer
   times a step from when it first sees it current and keeps the times in `<session id>.times`. When `/clear` or
   `/resume` moves the running Claude Code to another session, the viewer shows that session's
@@ -88,8 +88,8 @@ for the end-of-turn check and for waking an idle session with a request.
   the pane shows what you said about it in cyan under item 3, with a ✓ in the right margin once
   Claude has it; the footer counts the requests Claude hasn't seen yet. A request that does no
   more than pick an option, such as a bare `@3` of an option or one sent from the answer box,
-  shows as that option underlined, with the question's other options hidden. If the item has left the plan by
-  then, the line shows below the plan with the item's text quoted. Ctrl+V pastes the clipboard's
+  shows as that option alone, underlined, in the request's colour and with its mark. If the item
+  has left the plan by then, the line shows below the plan with the item's text quoted. Ctrl+V pastes the clipboard's
   image as `[Image #1]`, saved as `<session id>.images/1.png`, and the sent line carries the
   file's path so Claude can read it. The viewer reads the clipboard the same way Claude Code
   does: `osascript` on macOS, `wl-paste` on Wayland or `xclip` on X11. A terminal that pastes an

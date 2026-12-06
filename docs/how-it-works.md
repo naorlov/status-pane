@@ -73,8 +73,8 @@ What it emits, in order:
 1. The goal, bold, then a blank line.
 2. `? WAITING ON YOU`, then each question as `• text` at column 0 and its options as `◦ text` three columns in. A blank line follows a question that has options.
 3. The steps, through `add_steps()`:
-   - A run of finished steps folds into one `✓ N done: a · b…` line, cut to fit one row with `▸` in its margin. The fold covers every step of the run but its last. Top-level runs fold from two steps, substep runs from three.
-   - An opened fold (its key is in `opened_folds`) has no line of its own. Its steps show with `▾` beside the first, and a click on any of them folds the run again.
+   - A run of finished steps folds into one `✓ N done: a · b…` line, cut to fit one row with `▶` in its margin. The fold covers every step of the run but its last. Top-level runs fold from two steps, substep runs from three.
+   - An opened fold (its key is in `opened_folds`) has no line of its own. Its steps show with `▼` beside the first, and a click on any of them folds the run again.
    - Each other step gets its mark (`✓ ▶ ▷ ○`, or a red `!` when it contradicts itself) and its duration from `StepTimes`.
    - Only the current step, `[>]` or `[~]`, shows its substeps, three columns in.
 4. Under any item that a pending request names with `@N`, the words of that request, in cyan: `▶` while queued, `▷` dimmed with `✓` in the margin once delivered. A request that only picks an option (`picked_option()`) draws no line: its question shows that option alone, underlined, with the `✓` once delivered.
