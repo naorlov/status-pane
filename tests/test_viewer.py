@@ -312,6 +312,31 @@ def test_a_waiting_on_you_item_keeps_its_continuation_lines(home: Path) -> None:
         pane.close()
 
 
+OPTIONS_STATUS = "# Goal\nG\n\n# Waiting on you\n- Pick one:\n  - red\n  - blue\n- Push?\n\n# Steps\n- [>] S\n"
+
+
+def test_a_sent_at_number_on_an_option_includes_its_question(home: Path) -> None:
+    status_file(home).write_text(OPTIONS_STATUS)
+    pane = Pane(home)
+    try:
+        pane.type("@3 please")
+        pane.press("Enter")
+        assert status_file(home).with_suffix(".inbox").read_text() == '@3 ("Pick one: › blue") please\n'
+    finally:
+        pane.close()
+
+
+def test_a_question_with_options_is_set_apart_from_the_next(home: Path) -> None:
+    status_file(home).write_text(OPTIONS_STATUS)
+    pane = Pane(home)
+    try:
+        rows = pane.wait_for(lambda text: "◦ blue" in text and "• Push?" in text).split("\n")
+        blue = next(i for i, row in enumerate(rows) if "◦ blue" in row)
+        assert rows[blue + 1].strip() == "" and "• Push?" in rows[blue + 2]
+    finally:
+        pane.close()
+
+
 def test_the_footer_suggests_at_when_a_status_is_shown(pane: Pane) -> None:
     pane.wait_for(lambda text: "type @ to refer to an item by number" in text)
 

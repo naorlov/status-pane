@@ -7,7 +7,8 @@ that session's status. The pane's title follows the session's, read from its tra
 footer says whether Claude is working, waiting on a dialog such as a permission prompt, or
 idle.
 
-The file has a `# Goal`, a `# Waiting on you` list and a `# Steps` checklist whose items
+The file has a `# Goal`, a `# Waiting on you` list (a question's options indented under it;
+an @N naming an option also sends its question) and a `# Steps` checklist whose items
 are `- [x]` done, `- [>]` in progress, `- [~]` paused (the current step while the session is
 idle) or `- [ ]` to do, with substeps indented under them.
 Finished steps fold into one line, except the last; only the current step (`[>]` or `[~]`) shows its substeps.
@@ -204,10 +205,16 @@ def render(status: Status, width: int, numbered: bool = False) -> tuple[list[tup
     lines = [(" ".join(status.goal), curses.A_BOLD, ""), ("", 0, "")]
     if status.waiting_on_you:
         lines.append(("? WAITING ON YOU", curses.color_pair(WAITING) | curses.A_BOLD, ""))
-        lines += [
-            number_item((f"    ◦ {item.lstrip()}" if item[:1].isspace() else f"  • {item}", curses.color_pair(WAITING)), item.strip())
-            for item in status.waiting_on_you
-        ]
+        question = ""
+        for item in status.waiting_on_you:
+            if item[:1].isspace():
+                lines.append(number_item((f"    ◦ {item.lstrip()}", curses.color_pair(WAITING)), f"{question} › {item.strip()}"))
+                continue
+            # A question with options stands apart from the next, so the options read as its own.
+            if question and lines[-1][0].startswith("    ◦"):
+                lines.append(("", 0, ""))
+            question = item
+            lines.append(number_item((f"  • {item}", curses.color_pair(WAITING) | curses.A_BOLD), item))
         lines.append(("", 0, ""))
     finished_count = 0
     while finished_count < len(status.steps) and status.steps[finished_count].state == "x":
