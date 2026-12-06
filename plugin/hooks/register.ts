@@ -59,7 +59,9 @@ async function deliverInbox($: EngineInterface, home: string, claudePidBySession
 export const register: Register = on => {
   // After Esc, the engine drops plugin prompts until the user's next turn starts, so don't retry before then.
   let promptsBlockedUntilNextTurn = false
+  let turnsStarted = 0
   on('turn.start', ($, e, next) => {
+    turnsStarted += 1
     promptsBlockedUntilNextTurn = false
     return next(e)
   })
@@ -72,9 +74,11 @@ export const register: Register = on => {
     $.clock.every(1000, () => {
       if (isDelivering || promptsBlockedUntilNextTurn) return
       isDelivering = true
+      const turnsStartedBeforeDelivery = turnsStarted
       deliverInbox($, home, claudePidBySession)
         .then(outcome => {
-          promptsBlockedUntilNextTurn = outcome === 'dropped'
+          // If a turn started during this delivery, prompts are accepted again, so a drop it reports is out of date.
+          promptsBlockedUntilNextTurn = outcome === 'dropped' && turnsStarted === turnsStartedBeforeDelivery
         })
         .finally(() => {
           isDelivering = false
