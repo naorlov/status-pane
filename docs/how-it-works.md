@@ -77,7 +77,7 @@ What it emits, in order:
    - An opened fold (its key is in `opened_folds`) has no line of its own. Its steps show with `▾` beside the first, and a click on any of them folds the run again.
    - Each other step gets its mark (`✓ ▶ ▷ ○`, or a red `!` when it contradicts itself) and its duration from `StepTimes`.
    - Only the current step, `[>]` or `[~]`, shows its substeps, three columns in.
-4. Under any item that a pending request names with `@N`, the words of that request, in cyan: `▸` while queued, `▹` dimmed once delivered.
+4. Under any item that a pending request names with `@N`, the words of that request, in cyan: `▶` while queued, `▷` dimmed once delivered.
 
 ### wrapped: lines to rows
 

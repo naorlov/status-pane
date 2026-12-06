@@ -266,7 +266,7 @@ def test_click_and_wheel_keep_typed_text_and_enter_queues_it(pane: Pane, home: P
     assert pane.input_line() == "❯ hello there"
     pane.press("Enter")
     assert status_file(home).with_suffix(".inbox").read_text() == "hello there\n"
-    pane.wait_for(lambda text: "▸ hello there" in text)
+    pane.wait_for(lambda text: "▶ hello there" in text)
 
 
 def test_a_half_typed_request_comes_back_after_a_restart(home: Path) -> None:
@@ -433,11 +433,11 @@ def test_a_request_naming_items_shows_its_words_under_each_of_them(home: Path) -
     try:
         pane.type("@2 too dark, @4 yes")
         pane.press("Enter")
-        rows = pane.wait_for(lambda text: "▸ too dark" in text).split("\n")
+        rows = pane.wait_for(lambda text: "▶ too dark" in text).split("\n")
         red = next(i for i, row in enumerate(rows) if "◦ red" in row)
         push = next(i for i, row in enumerate(rows) if "• Push?" in row)
-        assert "▸ too dark" in rows[red + 1] and "▸ yes" in rows[push + 1]
-        assert not any(row.startswith("▸") for row in rows)
+        assert "▶ too dark" in rows[red + 1] and "▶ yes" in rows[push + 1]
+        assert not any(row.startswith("▶") for row in rows)
     finally:
         pane.close()
 
@@ -447,7 +447,7 @@ def test_a_request_naming_an_item_no_longer_shown_keeps_the_quoted_item_text(hom
     status_file(home).with_suffix(".inbox").write_text('@1 ("Which colour?") red, see [Image #1] (/tmp/1.png)\n')
     pane = Pane(home)
     try:
-        pane.wait_for(lambda text: '▸ @1 ("Which colour?") red, see [Image #1]' in text)
+        pane.wait_for(lambda text: '▶ @1 ("Which colour?") red, see [Image #1]' in text)
     finally:
         pane.close()
 
@@ -462,9 +462,9 @@ def test_an_item_that_mentions_an_image_is_quoted_as_written(home: Path) -> None
         pane.type("@1 done")
         pane.press("Enter")
         assert status_file(home).with_suffix(".inbox").read_text() == '@1 ("Paste: you should see [Image #1]") done\n'
-        rows = pane.wait_for(lambda text: "▸ done" in text).split("\n")
+        rows = pane.wait_for(lambda text: "▶ done" in text).split("\n")
         item = next(i for i, row in enumerate(rows) if "• Paste" in row)
-        assert "▸ done" in rows[item + 1]
+        assert "▶ done" in rows[item + 1]
     finally:
         pane.close()
 
@@ -608,7 +608,7 @@ def test_ctrl_v_pastes_the_clipboard_image_and_sends_its_path(home: Path) -> Non
         assert (images / "2.png").read_bytes() == b"\x89PNG fake"
         inbox = status_file(home).with_suffix(".inbox")
         assert inbox.read_text() == f"look at [Image #1] ({images / '1.png'})[Image #2] ({images / '2.png'})\n"
-        pane.wait_for(lambda text: "▸ look at [Image #1][Image #2]" in text)
+        pane.wait_for(lambda text: "▶ look at [Image #1][Image #2]" in text)
     finally:
         pane.close()
 
