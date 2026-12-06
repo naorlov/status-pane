@@ -10,16 +10,16 @@ const writeRow = (file_path: string, isExpanded = false) =>
     props: { tool_use_id: 't1', tool: 'Write', input: { file_path, content: STATUS }, isRunning: false, isErrored: false, isInterrupted: false, isExpanded },
   }) as const
 
-test('a status write shows as one line naming the current step', async $ => {
+test('a status write shows as one line with the progress and the innermost current step', async $ => {
   const ui = await $.ui.mount(writeRow('/Users/u/.claude/status/abc.md'))
-  expect((await ui.find({ type: 'Text' }))?.text).toBe('Status: Build it › Write the code')
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('● Status 1/3 · Write the code')
   await ui.unmount()
 })
 
 test('an expanded status write and any other write keep their usual row', async $ => {
   for (const row of [writeRow('/Users/u/.claude/status/abc.md', true), writeRow('/Users/u/notes.md')]) {
     const ui = await $.ui.mount(row)
-    expect(await ui.find({ type: 'Text', text: /^Status:/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /Status/ })).toBeUndefined()
     await ui.unmount()
   }
 })
