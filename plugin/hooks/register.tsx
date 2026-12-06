@@ -80,7 +80,10 @@ function progressLine(status: string): string {
 export const register: Register = on => {
   // A request from the pane shows as typed; Claude still reads the header, item texts and image paths.
   // Rewritten even when isExpanded is set, because the host sets it for any short prompt, not only after ctrl+o.
-  on('ui.render', { component: 'UserMessage', props: { origin: { kind: 'plugin', name: 'status-pane-inbox' } } }, ($, e, next) => {
+  // The origin is checked here because a props matcher on the nested `origin` does not match.
+  on('ui.render', { component: 'UserMessage' }, ($, e, next) => {
+    const { origin } = e.props
+    if (origin.kind !== 'plugin' || origin.name !== 'status-pane-inbox') return next(e)
     const text = e.props.text
       .replace(`${INBOX_PROMPT_HEADER}\n`, '')
       .replace(ITEM_TEXT, '$1')
