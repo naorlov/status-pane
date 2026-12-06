@@ -5,6 +5,8 @@ the screen back. Needs tmux. Run: uv run --no-project --with pytest pytest tests
 
 from __future__ import annotations
 
+import importlib.machinery
+import importlib.util
 import shlex
 import subprocess
 import sys
@@ -324,14 +326,16 @@ def test_the_footer_says_whether_claude_is_working_or_idle(pane: Pane, home: Pat
     pane.wait_for(lambda text: "Claude is idle" in text)
 
 
+def fake_command(home: Path, name: str, script: str) -> None:
+    command = home / "bin" / name
+    command.parent.mkdir(exist_ok=True)
+    command.write_text(f"#!/bin/sh\n{script}\n")
+    command.chmod(0o755)
+
+
 def fake_clipboard(home: Path, image: bytes | None) -> None:
-    """An osascript that writes ``image`` to the path it is given, or fails as with no image on the clipboard."""
-    osascript = home / "bin" / "osascript"
-    osascript.parent.mkdir(exist_ok=True)
-    (home / "clipboard.png").write_bytes(image or b"")
-    body = f'cp {shlex.quote(str(home / "clipboard.png"))} "${{@: -1}}"' if image else "exit 1"
-    osascript.write_text(f"#!/bin/sh\n{body}\n")
-    osascript.chmod(0o755)
+    """An osascript that prints ``image`` as AppleScript prints PNG data, or fails as with no image on the clipboard."""
+    fake_command(home, "osascript", f"echo '«data PNGf{image.hex().upper()}»'" if image else "exit 1")
 
 
 def test_ctrl_v_pastes_the_clipboard_image_and_sends_its_path(home: Path) -> None:
@@ -361,3 +365,36 @@ def test_ctrl_v_without_an_image_on_the_clipboard_types_nothing(home: Path) -> N
         assert pane.input_line() == "❯"
     finally:
         pane.close()
+
+
+def load_viewer():
+    spec = importlib.util.spec_from_loader("status_pane", importlib.machinery.SourceFileLoader("status_pane", str(VIEWER)))
+    viewer = importlib.util.module_from_spec(spec)
+    sys.modules["status_pane"] = viewer
+    spec.loader.exec_module(viewer)
+    return viewer
+
+
+@pytest.mark.parametrize(
+    ("display", "command", "list_types_args"),
+    [("WAYLAND_DISPLAY", "wl-paste", "--list-types"), ("DISPLAY", "xclip", "-selection clipboard -t TARGETS -o")],
+)
+def test_linux_reads_the_first_image_type_the_clipboard_offers(home: Path, monkeypatch, display, command, list_types_args) -> None:
+    fake_command(
+        home,
+        command,
+        f'if [ "$*" = "{list_types_args}" ]; then printf "text/plain\\nimage/jpeg\\nimage/png\\n"; else for last; do :; done; printf "bytes of %s" "$last"; fi',
+    )
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setenv(display, ":0")
+    monkeypatch.setenv("PATH", f"{home / 'bin'}:/usr/bin:/bin")
+    assert load_viewer().clipboard_image() == (b"bytes of image/png", "png")
+
+
+def test_linux_without_an_image_on_the_clipboard_reads_none(home: Path, monkeypatch) -> None:
+    fake_command(home, "wl-paste", 'printf "text/plain\\n"')
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    monkeypatch.setenv("PATH", f"{home / 'bin'}:/usr/bin:/bin")
+    assert load_viewer().clipboard_image() is None

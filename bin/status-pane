@@ -17,7 +17,8 @@ and down recall earlier requests, kept in <session id>.history). The footer sugg
 refer to an item by number. While the line contains @, the status stops updating and the Waiting
 on you questions and the steps shown are labelled @1, @2… in blue; each @N in a queued request is
 followed by item N's text. Ctrl+V pastes the clipboard's image as [Image #N], saved as
-<session id>.images/N.png, and a queued request carries that path after it.
+<session id>.images/N.png (macOS, or Linux with wl-paste or xclip), and a queued request
+carries that path after it.
 """
 
 from __future__ import annotations
@@ -25,7 +26,9 @@ from __future__ import annotations
 import curses
 import json
 import locale
+import os
 import re
+import shutil
 import subprocess
 import sys
 import termios
@@ -41,16 +44,9 @@ CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
 STEP_PATTERN = re.compile(r"^(\s*)- \[([x>~ ])\] (.*)$")
 REFERENCE_PATTERN = re.compile(r"@(\d+)")
 IMAGE_PATTERN = re.compile(r"\[Image #(\d+)\]")
-# AppleScript reads the clipboard as PNG and writes it to the path passed as its argument.
-SAVE_CLIPBOARD_IMAGE_COMMAND = [
-    "osascript",
-    "-e", "on run argv",
-    "-e", "set png to the clipboard as «class PNGf»",
-    "-e", "set f to open for access POSIX file (item 1 of argv) with write permission",
-    "-e", "write png to f",
-    "-e", "close access f",
-    "-e", "end run",
-]
+# AppleScript prints the clipboard's PNG as «data PNGf<hex>».
+APPLESCRIPT_PNG_PATTERN = re.compile(r"«data PNGf([0-9A-Fa-f]+)»")
+CLIPBOARD_IMAGE_TYPES = ("png", "jpeg", "jpg", "webp", "gif", "bmp")
 CLAUDE_STATE_WORDS = {"busy": "working", "waiting": "waiting for your answer", "idle": "idle"}
 MARKS = {"x": "✓", ">": "▶", "~": "▷", " ": "○"}
 CURRENT_STEP_STATES = {">", "~"}
@@ -240,10 +236,31 @@ def expand_images(request: str, images_dir: Path) -> str:
     """Follows each [Image #N] that was pasted with the path of its file, which Claude can read."""
 
     def expanded(match: re.Match) -> str:
-        image = images_dir / f"{match[1]}.png"
-        return f"{match[0]} ({image})" if image.exists() else match[0]
+        image = next(images_dir.glob(f"{match[1]}.*"), None)
+        return f"{match[0]} ({image})" if image else match[0]
 
     return IMAGE_PATTERN.sub(expanded, request)
+
+
+def clipboard_image() -> tuple[bytes, str] | None:
+    """The clipboard's image and its file extension, read with osascript, wl-paste or xclip; None when it holds none."""
+    if sys.platform == "darwin":
+        script = subprocess.run(["osascript", "-e", "the clipboard as «class PNGf»"], capture_output=True, text=True)
+        png = APPLESCRIPT_PNG_PATTERN.search(script.stdout)
+        return (bytes.fromhex(png[1]), "png") if png else None
+    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-paste"):
+        list_types, read_type = ["wl-paste", "--list-types"], ["wl-paste", "--type"]
+    elif os.environ.get("DISPLAY") and shutil.which("xclip"):
+        list_types = ["xclip", "-selection", "clipboard", "-t", "TARGETS", "-o"]
+        read_type = ["xclip", "-selection", "clipboard", "-o", "-t"]
+    else:
+        return None
+    offered = subprocess.run(list_types, capture_output=True, text=True).stdout.split()
+    kind = next((kind for kind in CLIPBOARD_IMAGE_TYPES if f"image/{kind}" in offered), None)
+    if kind is None:
+        return None
+    image = subprocess.run([*read_type, f"image/{kind}"], capture_output=True).stdout
+    return (image, "jpg" if kind == "jpeg" else kind) if image else None
 
 
 def wrapped(lines: list[tuple[str, int, str]], width: int) -> list[tuple[str, int, str]]:
@@ -293,15 +310,15 @@ class InputLine:
         return self.inbox.with_suffix(".images")
 
     def paste_image(self) -> str:
-        """Saves the clipboard's image as the next <session id>.images/N.png; empty when it holds none."""
+        """Saves the clipboard's image as the next <session id>.images/N.<extension>; empty when it holds none."""
+        pasted = clipboard_image()
+        if pasted is None:
+            return ""
+        image, extension = pasted
         self.images_dir.mkdir(exist_ok=True)
-        number = len(list(self.images_dir.glob("*.png"))) + 1
-        image = self.images_dir / f"{number}.png"
-        saved = subprocess.run([*SAVE_CLIPBOARD_IMAGE_COMMAND, str(image)], capture_output=True).returncode == 0
-        if saved and image.exists() and image.stat().st_size:
-            return f"[Image #{number}]"
-        image.unlink(missing_ok=True)
-        return ""
+        number = len(list(self.images_dir.iterdir())) + 1
+        (self.images_dir / f"{number}.{extension}").write_bytes(image)
+        return f"[Image #{number}]"
 
     def press(self, key: str | int, numbered_items: list[str]) -> None:
         before, after = self.draft[: self.cursor], self.draft[self.cursor :]
