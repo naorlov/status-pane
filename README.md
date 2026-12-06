@@ -106,7 +106,9 @@ for the end-of-turn check and for waking an idle session with a request.
   with its parent steps, in place of the diff, which ctrl+o shows.
 - `request-view-plugin/` is the `status-pane-request-view` plugin. It draws a request the inbox
   plugin delivers as you typed it, without the line `The user queued these requests in the status
-  pane:`, the item texts and the image paths it carries to Claude. It is a plugin of its own
+  pane:` and the image paths it carries to Claude. Under it, dimmed, each `@N` in the request is
+  followed by the item text Claude received for it, so you can see what Claude took the `@N` to
+  mean, in ctrl+o too. It is a plugin of its own
   because Claude Code doesn't run a plugin's hooks on the rows of the prompts that plugin submits.
 - `bin/status-pane-inbox-wait <session id>` does the same without the plugin: it exits as soon as the
   inbox has something in it, printing the requests. Run as a background command, its exit

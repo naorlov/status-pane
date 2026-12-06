@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-test('a request from the pane shows as typed, without the header, item texts and image paths, even when expanded', async ($, on) => {
+test("a request from the pane shows as typed, with each @N item's text dimmed under it, even when expanded", async ($, on) => {
   let drawnText = ''
   on('ui.render', { component: 'UserMessage' }, (_, e, next) => {
     drawnText = e.props.text
@@ -17,5 +17,6 @@ test('a request from the pane shows as typed, without the header, item texts and
     },
   })
   expect(drawnText).toBe('@2 a; see [Image #1]')
+  expect(await ui.find({ type: 'Text', text: /@2 Pick \(a\) or \(b\)/ })).toBeDefined()
   await ui.unmount()
 })
