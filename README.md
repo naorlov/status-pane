@@ -91,7 +91,9 @@ for the end-of-turn check and for waking an idle session with a request.
   in most terminals. When `@N` right before the cursor names a question with options, a box above
   the line shows them: ↑/↓ choose one, and Enter sends the line with it after the `@N`, so it
   shows under the question like any request about it. Typing on instead gives an answer of your
-  own, and Esc hides the box until you edit the line. When something waits on you, the footer
+  own, and Esc hides the box until you edit the line. `@N` of an option opens the same box with
+  that option chosen: a comment typed after it stays with it, and ↑/↓ turn the `@N` into another
+  option's. When something waits on you, the footer
   also says `Tab to answer`: Tab types `@N` of the first question, and Tab or Shift+Tab right
   after it moves to the next or previous one.
 - `hooks/status-gate.py` is a Stop hook. Once a session has a status file, the hook blocks the

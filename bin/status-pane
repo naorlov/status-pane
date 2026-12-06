@@ -23,7 +23,8 @@ Linux with wl-paste or xclip), and a queued request carries that path after it. 
 file pasted as text, as Rex pastes an image, becomes an [Image #N] too.
 An @N right before the cursor that names a question with options shows them in a box above the
 input: up and down choose one, Enter sends the line with it after the @N, typing on gives an
-answer of one's own instead, and Escape hides the box. Tab types @N of the first question, and
+answer of one's own instead, and Escape hides the box. An @N of an option shows the box with it
+chosen; words after it are a comment on it, and up and down make the @N name another option. Tab types @N of the first question, and
 Tab or Shift+Tab right after it moves to the next or previous one.
 """
 
@@ -450,11 +451,15 @@ class AnswerBox:
     """
     The options of the question an @N just typed names, in a box over the status. ↑/↓ choose
     one and Enter sends the line with it after the @N; typing on instead gives an answer of one's own.
+    When the @N names an option, the box shows it chosen, typing on adds a comment to it, and
+    ↑/↓ change the @N to another option's.
     """
 
     question: str
     options: list[str]
     choice: int = 0
+    # Where in the line the @N naming the chosen option is, when one does.
+    option_reference_span: tuple[int, int] | None = None
 
     def rows(self, width: int) -> list[tuple[str, int]]:
         """The box's rows, ``width`` wide with its border."""
@@ -467,7 +472,8 @@ class AnswerBox:
             chosen = number == self.choice
             parts = textwrap.wrap(f"{'❯' if chosen else ' '} {option}", inner, subsequent_indent="  ")
             body += [(part, curses.color_pair(WAITING) | (curses.A_BOLD if chosen else 0)) for part in parts]
-        body += [(part, curses.A_DIM) for part in textwrap.wrap("  or type an answer of your own", inner)]
+        hint = "  type on to add a comment" if self.option_reference_span else "  or type an answer of your own"
+        body += [(part, curses.A_DIM) for part in textwrap.wrap(hint, inner)]
         rows += [(f"│ {text.ljust(inner)} │", attr) for text, attr in body]
         rows.append(("╰" + "─" * (width - 2) + "╯", curses.A_DIM))
         return rows
@@ -478,15 +484,36 @@ def answer_box_at_cursor(
 ) -> AnswerBox | None:
     """
     The box of answers for the question an @N right before the cursor names, if it has options;
-    ``box`` itself while it still shows that question, so its choice stays.
+    ``box`` itself while it still shows that question, so its choice stays. When the last @N
+    before the cursor names an option, the box of its question with that option chosen.
     """
-    reference = TRAILING_REFERENCE_PATTERN.search(line.draft[: line.cursor])
-    number = int(reference[1]) if reference else 0
-    question = numbered_items[number - 1] if 0 < number <= len(numbered_items) else ""
-    options = dict(open_questions).get(question)
-    if not options:
+    before = line.draft[: line.cursor]
+    references = list(REFERENCE_PATTERN.finditer(before))
+    if not references:
         return None
-    return box if box and box.question == question else AnswerBox(question, options)
+    number = int(references[-1][1])
+    item = numbered_items[number - 1] if 0 < number <= len(numbered_items) else ""
+    options = dict(open_questions).get(item)
+    if options and TRAILING_REFERENCE_PATTERN.search(before):
+        return box if box and box.question == item and not box.option_reference_span else AnswerBox(item, options)
+    for question, options in open_questions:
+        for choice, option in enumerate(options):
+            if item == f"{question} › {option}":
+                return AnswerBox(question, options, choice, references[-1].span())
+    return None
+
+
+def move_choice(line: InputLine, numbered_items: list[str], box: AnswerBox, direction: int) -> None:
+    """Moves the box's choice by ``direction``; when the line names the chosen option, makes its @N name the new one."""
+    box.choice = min(max(box.choice + direction, 0), len(box.options) - 1)
+    if box.option_reference_span is None:
+        return
+    start, end = box.option_reference_span
+    reference = f"@{numbered_items.index(f'{box.question} › {box.options[box.choice]}') + 1}"
+    line.draft = line.draft[:start] + reference + line.draft[end:]
+    line.cursor += len(reference) - (end - start) if line.cursor >= end else 0
+    box.option_reference_span = (start, start + len(reference))
+    line.save_draft()
 
 
 def cycle_question_reference(
@@ -680,9 +707,8 @@ def main(screen: curses.window) -> None:
             elif key == curses.KEY_NPAGE:
                 scroll += body_height // 2
             elif answer_box and key in (curses.KEY_UP, curses.KEY_DOWN):
-                step = 1 if key == curses.KEY_DOWN else -1
-                answer_box.choice = min(max(answer_box.choice + step, 0), len(answer_box.options) - 1)
-            elif answer_box and key in ("\r", "\n", curses.KEY_ENTER):
+                move_choice(line, numbered_items, answer_box, 1 if key == curses.KEY_DOWN else -1)
+            elif answer_box and not answer_box.option_reference_span and key in ("\r", "\n", curses.KEY_ENTER):
                 before = line.draft[: line.cursor].rstrip() + " " + answer_box.options[answer_box.choice]
                 line.draft, line.cursor = before + line.draft[line.cursor :], len(before)
                 line.press(key, numbered_items)

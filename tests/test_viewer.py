@@ -396,6 +396,22 @@ def test_an_at_number_of_a_question_shows_its_answers_and_enter_sends_the_chosen
         pane.close()
 
 
+def test_an_at_number_of_an_option_shows_it_chosen_and_takes_a_comment(home: Path) -> None:
+    status_file(home).write_text(OPTIONS_STATUS)
+    pane = Pane(home)
+    try:
+        pane.type("@2")
+        pane.wait_for(lambda text: "❯ red" in text and "type on to add a comment" in text)
+        pane.type(" but darker")
+        pane.press("Down")
+        pane.wait_for(lambda text: "❯ blue" in text)
+        assert pane.input_line() == "❯ @3 but darker"
+        pane.press("Enter")
+        assert status_file(home).with_suffix(".inbox").read_text() == '@3 ("Pick one: › blue") but darker\n'
+    finally:
+        pane.close()
+
+
 def test_typing_after_the_at_number_sends_an_answer_of_ones_own(home: Path) -> None:
     status_file(home).write_text(OPTIONS_STATUS)
     pane = Pane(home)
