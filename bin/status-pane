@@ -70,6 +70,8 @@ CLAUDE_STATE_WORDS = {"busy": "working", "waiting": "waiting for your answer", "
 LABEL_GUTTER_WIDTH = 4
 # Columns at the pane's right edge for a margin note, kept blank when there is none.
 RIGHT_MARGIN_WIDTH = 4
+# An item's mark and the space after it.
+MARK_WIDTH = 2
 MARKS = {"x": "✓", ">": "▶", "~": "▷", " ": "○"}
 CURRENT_STEP_STATES = {">", "~"}
 CURRENT, WAITING, QUEUED, CONTRADICTED, ITEM_NUMBER = 1, 2, 3, 4, 5
@@ -258,7 +260,8 @@ def render(
     def add_item(line: tuple[str, int], item: str, margin_note: str = "") -> None:
         numbered_items.append(item)
         lines.append(Row(*line, f"@{len(numbered_items)}" if numbered else "", margin_note))
-        indent = " " * (len(line[0]) - len(line[0].lstrip()) + 2)
+        # Three columns in, where an item's options or substeps would start.
+        indent = " " * (len(line[0]) - len(line[0].lstrip()) + 3)
         lines.extend(Row(f"{indent}{text}", attr, "", note) for text, attr, note in (request_lines_by_item or {}).get(item, []))
 
     def add_step(line: tuple[str, int], step: Step) -> None:
@@ -737,9 +740,11 @@ def draw(
     screen.erase()
     shown, next_hidden_row = visible_rows(body, scroll, height - len(bottom))
     for y, (text, attr, label, margin_note) in enumerate(shown):
-        # The indent is drawn plain, so an underline starts at the text.
-        indent = len(text) - len(text.lstrip())
-        screen.addnstr(y, LABEL_GUTTER_WIDTH + indent, text.lstrip(), max(width - LABEL_GUTTER_WIDTH - 1 - indent, 0), attr)
+        # The indent, and the mark of an underlined line, are drawn without the underline: under a
+        # mark from a fallback font it sits at another height than under the text.
+        plain_width = len(text) - len(text.lstrip()) + (MARK_WIDTH if attr & curses.A_UNDERLINE else 0)
+        screen.addnstr(y, LABEL_GUTTER_WIDTH, text[:plain_width], max(width - LABEL_GUTTER_WIDTH - 1, 0), attr & ~curses.A_UNDERLINE)
+        screen.addnstr(y, LABEL_GUTTER_WIDTH + plain_width, text[plain_width:], max(width - LABEL_GUTTER_WIDTH - 1 - plain_width, 0), attr)
         if label:
             screen.addstr(y, 0, label.rjust(LABEL_GUTTER_WIDTH - 1), curses.color_pair(ITEM_NUMBER))
         draw_margin_note(screen, y, margin_note, curses.A_DIM)
