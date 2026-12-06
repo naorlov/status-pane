@@ -11,7 +11,9 @@ The file has a `# Goal`, a `# Waiting on you` list (a question's options indente
 an @N naming an option also sends its question) and a `# Steps` checklist whose items
 are `- [x]` done, `- [>]` in progress, `- [~]` paused (the current step while the session is
 idle) or `- [ ]` to do, with substeps indented under them.
-Finished steps fold into one line, except the last; only the current step (`[>]` or `[~]`) shows its substeps.
+Finished steps fold into one line, except the last, and so do three or more finished substeps in a
+row; a click on a fold line opens or closes it, and Ctrl+O all of them. Only the current step (`[>]`
+or `[~]`) shows its substeps.
 The mouse wheel, PgUp and PgDn scroll it. What the user types below it is queued in <session
 id>.inbox for Claude to pick up (left and right move the cursor, Ctrl+E to the end, Ctrl+W deletes a
 word; up and down recall earlier requests, kept in <session id>.history). The footer suggests typing
@@ -222,12 +224,16 @@ def render(
     width: int,
     numbered: bool = False,
     request_lines_by_item: dict[str, list[tuple[str, int]]] | None = None,
-) -> tuple[list[tuple[str, int, str]], list[str]]:
+    opened_folds: Collection[str] = (),
+) -> tuple[list[tuple[str, int, str]], list[str], dict[str, str]]:
     """
-    The status as lines with their curses attributes and labels, before wrapping, and the question_texts of the
-    asks and steps shown, in screen order: what @1, @2… refer to. ``numbered`` labels their lines @1, @2….
-    ``request_lines_by_item`` holds, by item text, the lines of pending requests to draw under that item.
+    The status as lines with their curses attributes and labels, before wrapping, the texts of the
+    asks and steps shown, in screen order: what @1, @2… refer to, and the fold lines by their text.
+    ``numbered`` labels their lines @1, @2…. ``request_lines_by_item`` holds, by item text, the
+    lines of pending requests to draw under that item. A run of finished steps folds into one line,
+    all but its last step, unless ``opened_folds`` has its fold key: its first step's text.
     """
+    fold_key_by_line: dict[str, str] = {}
     numbered_items: list[str] = []
     lines = [(" ".join(status.goal), curses.A_BOLD, ""), ("", 0, "")]
 
@@ -249,22 +255,37 @@ def render(
             for option in options:
                 add_item((f"    ◦ {option}", curses.color_pair(WAITING)), f"{question} › {option}")
         lines.append(("", 0, ""))
-    finished_count = 0
-    while finished_count < len(status.steps) and status.steps[finished_count].state == "x":
-        finished_count += 1
-    if finished_count > 1:
-        folded = " · ".join(s.text for s in status.steps[: finished_count - 1])
-        summary = f"✓ {finished_count - 1} done: {folded}"
-        room = width - len(LABEL_SLOT) - 2
-        lines.append((summary[:room] + ("…" if len(summary) > room else ""), curses.A_DIM, LABEL_SLOT))
     several_current = sum(step.state in CURRENT_STEP_STATES for step in status.steps) > 1
-    for step in status.steps[max(finished_count - 1, 0) :]:
-        contradicted = bool(step_contradiction(step)) or (several_current and step.state in CURRENT_STEP_STATES)
-        add_item(step_line(step, contradicted=contradicted), step.text)
-        if step.state in CURRENT_STEP_STATES:
-            for sub in step.substeps:
-                add_item(step_line(sub, "    "), sub.text)
-    return lines, numbered_items
+
+    def add_steps(steps: list[Step], indent: str, shortest_folded_run: int) -> None:
+        index = 0
+        while index < len(steps):
+            run = next((n for n, step in enumerate(steps[index:]) if step.state != "x"), len(steps) - index)
+            if run >= shortest_folded_run:
+                folded = steps[index : index + run - 1]
+                opened = folded[0].text in opened_folds
+                folded_texts = " · ".join(step.text for step in folded)
+                summary = f"✓ {len(folded)} done, click to fold" if opened else f"✓ {len(folded)} done: {folded_texts}"
+                # The fold stays on one row, after the indent, label slot and the space that follows it.
+                room = width - 2 - len(indent) - len(LABEL_SLOT) - 1
+                summary = summary[: room - 1] + "…" if len(summary) > room else summary
+                fold_key_by_line[summary] = folded[0].text
+                lines.append((indent + summary, curses.A_DIM, LABEL_SLOT))
+                for step in folded if opened else []:
+                    add_item(step_line(step, indent), step.text)
+                index += run - 1
+            step = steps[index]
+            if indent:
+                add_item(step_line(step, indent), step.text)
+            else:
+                contradicted = bool(step_contradiction(step)) or (several_current and step.state in CURRENT_STEP_STATES)
+                add_item(step_line(step, contradicted=contradicted), step.text)
+                if step.state in CURRENT_STEP_STATES:
+                    add_steps(step.substeps, "    ", 3)
+            index += 1
+
+    add_steps(status.steps, "", 2)
+    return lines, numbered_items, fold_key_by_line
 
 
 def expand_references(request: str, numbered_items: list[str]) -> str:
@@ -602,8 +623,10 @@ def scroll_limit(body: list[tuple[str, int, str]], height: int) -> int:
     return scroll
 
 
-def draw(screen: curses.window, body: list[tuple[str, int, str]], bottom: list[tuple[str, int]], scroll: int) -> None:
-    """The status from row ``scroll`` above the fixed input area, with the rows visible_rows pins."""
+def draw(
+    screen: curses.window, body: list[tuple[str, int, str]], bottom: list[tuple[str, int]], scroll: int
+) -> list[tuple[str, int, str]]:
+    """The status from row ``scroll`` above the fixed input area, with the rows visible_rows pins; returns the rows drawn."""
     height, width = screen.getmaxyx()
     screen.erase()
     shown, next_hidden_row = visible_rows(body, scroll, height - len(bottom))
@@ -617,13 +640,13 @@ def draw(screen: curses.window, body: list[tuple[str, int, str]], bottom: list[t
         screen.addstr(len(shown) - 1, 0, "↓", curses.A_DIM)
     for y, (text, attr) in enumerate(bottom, height - len(bottom)):
         screen.addnstr(y, 0, text, width - 1, attr)
+    return shown
 
 
-def wheel_rows(screen: curses.window, prefix: str = "") -> int | None:
+def read_mouse_report(screen: curses.window, prefix: str = "") -> str | None:
     """
     Reads the rest of a mouse report, after the escape and whatever ``prefix`` of it the caller
-    already has, and returns it as rows to scroll; 0 for anything but the wheel, None for an
-    Escape with nothing after it.
+    already has, such as "[<0;10;5M"; None for an Escape with nothing after it.
     """
     report = prefix
     screen.timeout(50)
@@ -633,11 +656,19 @@ def wheel_rows(screen: curses.window, prefix: str = "") -> int | None:
             report += key if isinstance(key, str) else ""
     except curses.error:
         # A bare Escape has nothing after it.
-        return None if not report else 0
+        return None if not report else ""
     finally:
         screen.timeout(500)
-    button = report[2:].split(";")[0] if report.startswith("[<") else ""
-    return {"64": -3, "65": 3}.get(button, 0)
+    return report
+
+
+def parse_mouse_report(report: str) -> tuple[int, int | None]:
+    """The rows a wheel report scrolls, and the screen row a click presses, if it is one."""
+    fields = report[2:-1].split(";") if report.startswith("[<") else []
+    if len(fields) != 3:
+        return 0, None
+    button, row = fields[0], int(fields[2]) - 1
+    return {"64": -3, "65": 3}.get(button, 0), row if button == "0" and report.endswith("M") else None
 
 
 def main(screen: curses.window) -> None:
@@ -661,6 +692,7 @@ def main(screen: curses.window) -> None:
     scroll = 0
     status: Status | None = None
     answer_box: AnswerBox | None = None
+    opened_folds: set[str] = set()
     # Escape hides the answer box until the line is edited.
     answer_box_hidden = False
     while True:
@@ -693,7 +725,7 @@ def main(screen: curses.window) -> None:
             for item, words in words_by_item(request).items():
                 request_lines_by_item.setdefault(item, []).append((f"{mark} {words}", attr))
         open_questions = questions(status) if status else []
-        lines, numbered_items = render(status, width - 2, numbered, request_lines_by_item) if status else ([], [])
+        lines, numbered_items, fold_key_by_line = render(status, width - 2, numbered, request_lines_by_item, opened_folds) if status else ([], [], {})
         body = wrapped(lines, width - 2)
         requests_naming_no_shown_item = [
             (as_typed(request, numbered_items), mark, attr)
@@ -725,7 +757,7 @@ def main(screen: curses.window) -> None:
         elif status:
             footer += " · Tab to answer" * bool(open_questions) + " · type @ to refer to an item by number"
         bottom.append((f"  {footer}", curses.A_DIM))
-        draw(screen, body, bottom, scroll)
+        shown = draw(screen, body, bottom, scroll)
         screen.move(height - 2 - len(draft_rows) + line.cursor // row_width, 2 + line.cursor % row_width)
         if answer_box:
             draw_answer_box(screen, answer_box.rows(width - 2), height - len(bottom))
@@ -738,14 +770,18 @@ def main(screen: curses.window) -> None:
                 key = screen.get_wch()
             except curses.error:
                 break
-            if key == "\x1b":
-                rows = wheel_rows(screen)
-                if rows is None and answer_box:
-                    answer_box, answer_box_hidden = None, True
-                scroll += rows or 0
-            elif key == curses.KEY_MOUSE:
+            if key in ("\x1b", curses.KEY_MOUSE):
                 # Newer terminfo maps the SGR mouse prefix "\x1b[<" to KEY_MOUSE.
-                scroll += wheel_rows(screen, "[<")
+                report = read_mouse_report(screen, "[<" if key == curses.KEY_MOUSE else "")
+                if report is None and answer_box:
+                    answer_box, answer_box_hidden = None, True
+                rows, clicked_row = parse_mouse_report(report or "")
+                scroll += rows
+                fold_key = fold_key_by_line.get(shown[clicked_row][0].strip()) if clicked_row is not None and clicked_row < len(shown) else None
+                if fold_key:
+                    opened_folds ^= {fold_key}
+            elif key == "\x0f":
+                opened_folds = set() if set(fold_key_by_line.values()) <= opened_folds else opened_folds | set(fold_key_by_line.values())
             elif key == curses.KEY_PPAGE:
                 scroll -= body_height // 2
             elif key == curses.KEY_NPAGE:

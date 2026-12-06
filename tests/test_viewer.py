@@ -177,6 +177,50 @@ def test_clicks_and_drags_neither_scroll_nor_type(pane: Pane) -> None:
     assert pane.input_line() == "❯"
 
 
+FINISHED_SUBSTEPS_STATUS = "# Goal\nG\n\n# Steps\n- [x] A\n- [x] B\n- [>] C\n" + "".join(f"  - [x] sub {n}\n" for n in range(1, 6)) + "  - [ ] next\n"
+
+
+def click_row(row: int) -> str:
+    return f"\x1b[<0;10;{row + 1}M\x1b[<0;10;{row + 1}m"
+
+
+def test_a_run_of_finished_substeps_folds_all_but_its_last(home: Path) -> None:
+    status_file(home).write_text(FINISHED_SUBSTEPS_STATUS)
+    pane = Pane(home)
+    try:
+        text = pane.wait_for(lambda text: "✓ 4 done: sub 1 · sub 2 · sub 3 · sub 4" in text)
+        assert "✓ sub 5" in text and "✓ sub 1" not in text
+    finally:
+        pane.close()
+
+
+def test_a_click_on_a_fold_line_opens_and_closes_it(home: Path) -> None:
+    status_file(home).write_text(FINISHED_SUBSTEPS_STATUS)
+    pane = Pane(home)
+    try:
+        row = next(i for i, text in enumerate(pane.rows()) if "4 done" in text)
+        pane.type(click_row(row))
+        text = pane.wait_for(lambda text: "✓ 4 done, click to fold" in text)
+        assert all(f"✓ sub {n}" in text for n in range(1, 6)) and "1 done: A" in text
+        pane.type(click_row(row))
+        pane.wait_for(lambda text: "✓ 4 done: sub 1" in text and "✓ sub 1" not in text)
+    finally:
+        pane.close()
+
+
+def test_ctrl_o_opens_every_fold_and_then_closes_them(home: Path) -> None:
+    status_file(home).write_text(FINISHED_SUBSTEPS_STATUS)
+    pane = Pane(home)
+    try:
+        pane.press("C-o")
+        text = pane.wait_for(lambda text: "✓ 4 done, click to fold" in text and "✓ 1 done, click to fold" in text)
+        assert "✓ A" in text
+        pane.press("C-o")
+        pane.wait_for(lambda text: "1 done: A" in text and "4 done: sub 1" in text)
+    finally:
+        pane.close()
+
+
 def test_waiting_on_you_section_stays_pinned_while_scrolled(home: Path) -> None:
     write_steps(home, 30, waiting="Pick a colour")
     pane = Pane(home)
