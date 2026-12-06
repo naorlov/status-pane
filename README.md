@@ -34,8 +34,9 @@ the clone and skips what's already in place. The `## Live session status` sectio
 install copied into `~/.claude/CLAUDE.md` is left alone; delete it and rerun to get the import.
 
 Then ask the agent to "watch the status" and open the pane beside it, for example
-`tmux split-window -h ~/.claude/bin/status-pane <session id>`. With no session ID, the viewer
-follows the most recently updated status file.
+`tmux split-window -h status-pane <session id>`. With no session ID, inside Rex the viewer follows
+the Claude running in another pane of its tab, or else of its Rex session (of several, the one whose
+status was written last); otherwise it follows the most recently updated status file.
 
 ## Usage with Rex
 

@@ -27,10 +27,10 @@ DRAG = "\x1b[<32;11;5M\x1b[<32;12;6M"
 
 
 class Pane:
-    def __init__(self, home: Path) -> None:
+    def __init__(self, home: Path, session: str = SESSION, extra_env: str = "REX_BLOCK=") -> None:
         self.socket = f"status-pane-test-{uuid.uuid4().hex[:8]}"
         # Commands in the test's $HOME/bin, such as a fake osascript, come before the real ones.
-        command = f"env HOME={shlex.quote(str(home))} PATH={shlex.quote(str(home / 'bin'))}:\"$PATH\" TERM=xterm-256color {shlex.quote(sys.executable)} {shlex.quote(str(VIEWER))} {SESSION}"
+        command = f"env HOME={shlex.quote(str(home))} PATH={shlex.quote(str(home / 'bin'))}:\"$PATH\" TERM=xterm-256color {extra_env} {shlex.quote(sys.executable)} {shlex.quote(str(VIEWER))} {session}"
         self.tmux("new-session", "-d", "-x", str(WIDTH), "-y", str(HEIGHT), command)
         self.wait_for(lambda text: "updated" in text)
 
@@ -720,3 +720,30 @@ def test_linux_without_an_image_on_the_clipboard_reads_none(home: Path, monkeypa
     monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
     monkeypatch.setenv("PATH", f"{home / 'bin'}:/usr/bin:/bin")
     assert load_viewer().clipboard_image() is None
+
+
+FAKE_REX = """#!/bin/sh
+case "$*" in
+  "whoami --json") echo '{"block_id": "block:pane", "window_id": "window:1", "session_id": "session:1"}' ;;
+  "block ls --window window:1 --json --short=false") echo '{"blocks": [{"block_id": "block:pane"}, {"block_id": "block:shell"}, {"block_id": "block:claude"}]}' ;;
+  "block call --block block:shell process") echo '{"foreground": {"pid": 1, "argv0": "-zsh"}}' ;;
+  "block call --block block:claude process") echo '{"foreground": {"pid": 4242, "argv0": "claude"}}' ;;
+  *) exit 1 ;;
+esac
+"""
+
+
+def test_without_a_session_id_inside_rex_it_follows_the_claude_in_its_tab(home: Path) -> None:
+    (home / "bin").mkdir()
+    (home / "bin" / "rex").write_text(FAKE_REX)
+    (home / "bin" / "rex").chmod(0o755)
+    (home / ".claude" / "sessions").mkdir()
+    (home / ".claude" / "sessions" / "4242.json").write_text('{"sessionId": "same-tab", "pid": 4242}')
+    (home / ".claude" / "status" / "same-tab.md").write_text("# Goal\nThe session in the same tab\n\n# Steps\n- [>] S\n")
+    time.sleep(0.05)
+    (home / ".claude" / "status" / "elsewhere.md").write_text("# Goal\nA newer session elsewhere\n\n# Steps\n- [>] S\n")
+    pane = Pane(home, session="", extra_env="REX_BLOCK=block:pane")
+    try:
+        assert "elsewhere" not in pane.wait_for(lambda text: "The session in the same tab" in text)
+    finally:
+        pane.close()

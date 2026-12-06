@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 Show a Claude session's live status (~/.claude/status/<session id>.md), redrawn whenever
-Claude rewrites it. Without a session id, follows the most recently updated status.
+Claude rewrites it. Without a session id, inside Rex it follows the Claude running in another pane
+of its tab, or else of its Rex session; otherwise the most recently updated status.
 When /clear or /resume moves the Claude process to another session, the pane switches to
 that session's status. The pane's title follows the session's, read from its transcript, and the
 footer says whether Claude is working, waiting on a dialog such as a permission prompt, or
@@ -174,9 +175,39 @@ class ClaudeProcess:
             self.state = record.get("status") or self.state
 
 
+def run_rex_json(*args: str) -> dict:
+    try:
+        return json.loads(subprocess.run(["rex", *args], capture_output=True, text=True, timeout=5).stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {}
+
+
+def rex_claude_session_id() -> str | None:
+    """
+    The session of the Claude running in another pane of this pane's Rex tab, or else of its Rex
+    session. Of several, the one whose status was written last.
+    """
+    if not os.environ.get("REX_BLOCK") or not shutil.which("rex"):
+        return None
+    this_pane = run_rex_json("whoami", "--json")
+    for scope in (["--window", this_pane.get("window_id", "")], ["--session", this_pane.get("session_id", "")]):
+        session_ids = []
+        for block in run_rex_json("block", "ls", *scope, "--json", "--short=false").get("blocks", []):
+            if block["block_id"] == this_pane.get("block_id"):
+                continue
+            foreground = run_rex_json("block", "call", "--block", block["block_id"], "process").get("foreground") or {}
+            if foreground.get("argv0") == "claude" and (session_id := read_process_record(SESSIONS_DIR / f"{foreground['pid']}.json").get("sessionId")):
+                session_ids.append(session_id)
+        if session_ids:
+            return max(session_ids, key=lambda session_id: (STATUS_DIR / f"{session_id}.md").stat().st_mtime if (STATUS_DIR / f"{session_id}.md").exists() else 0)
+    return None
+
+
 def status_path() -> Path:
     if len(sys.argv) > 1:
         return STATUS_DIR / f"{sys.argv[1]}.md"
+    if session_id := rex_claude_session_id():
+        return STATUS_DIR / f"{session_id}.md"
     return max(STATUS_DIR.glob("*.md"), key=lambda p: p.stat().st_mtime)
 
 
