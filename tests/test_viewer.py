@@ -322,6 +322,7 @@ def test_a_sent_at_number_on_an_option_includes_its_question(home: Path) -> None
         pane.type("@3 please")
         pane.press("Enter")
         assert status_file(home).with_suffix(".inbox").read_text() == '@3 ("Pick one: › blue") please\n'
+        pane.wait_for(lambda text: "▸ @3 please" in text)
     finally:
         pane.close()
 
@@ -386,6 +387,7 @@ def test_ctrl_v_pastes_the_clipboard_image_and_sends_its_path(home: Path) -> Non
         assert (images / "2.png").read_bytes() == b"\x89PNG fake"
         inbox = status_file(home).with_suffix(".inbox")
         assert inbox.read_text() == f"look at [Image #1] ({images / '1.png'})[Image #2] ({images / '2.png'})\n"
+        pane.wait_for(lambda text: "▸ look at [Image #1][Image #2]" in text)
     finally:
         pane.close()
 

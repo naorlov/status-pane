@@ -45,6 +45,8 @@ CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
 STEP_PATTERN = re.compile(r"^(\s*)- \[([x>~ ])\] (.*)$")
 REFERENCE_PATTERN = re.compile(r"@(\d+)")
 IMAGE_PATTERN = re.compile(r"\[Image #(\d+)\]")
+EXPANDED_REFERENCE_PATTERN = re.compile(r'(@\d+) \(".*?"\)')
+EXPANDED_IMAGE_PATTERN = re.compile(r"(\[Image #\d+\]) \([^)]*\)")
 # AppleScript prints the clipboard's PNG as «data PNGf<hex>».
 APPLESCRIPT_PNG_PATTERN = re.compile(r"«data PNGf([0-9A-Fa-f]+)»")
 CLIPBOARD_IMAGE_TYPES = ("png", "jpeg", "jpg", "webp", "gif", "bmp")
@@ -252,6 +254,11 @@ def expand_images(request: str, images_dir: Path) -> str:
     return IMAGE_PATTERN.sub(expanded, request)
 
 
+def as_typed(request: str) -> str:
+    """The request without what expand_references and expand_images added to it for Claude."""
+    return EXPANDED_IMAGE_PATTERN.sub(r"\1", EXPANDED_REFERENCE_PATTERN.sub(r"\1", request))
+
+
 def clipboard_image() -> tuple[bytes, str] | None:
     """The clipboard's image and its file extension, read with osascript, wl-paste or xclip; None when it holds none."""
     if sys.platform == "darwin":
@@ -456,12 +463,12 @@ def main(screen: curses.window) -> None:
             status = parse(path.read_text()) if mtime else None
         lines, numbered_items = render(status, width - 2, numbered) if status else ([], [])
         body = wrapped(lines, width - 2)
-        queued = line.inbox.read_text().splitlines() if line.inbox.exists() else []
+        queued = [as_typed(request) for request in line.inbox.read_text().splitlines()] if line.inbox.exists() else []
         # Requests delivered to Claude stay shown until it rewrites the status after them.
         delivered_file = path.with_suffix(".delivered")
         if mtime and delivered_file.exists() and delivered_file.stat().st_mtime < mtime:
             delivered_file.unlink(missing_ok=True)
-        delivered = delivered_file.read_text().splitlines() if delivered_file.exists() else []
+        delivered = [as_typed(request) for request in delivered_file.read_text().splitlines()] if delivered_file.exists() else []
         row_width = width - 3
         draft_rows = [line.draft[i : i + row_width] for i in range(0, len(line.draft) + 1, row_width)]
         bottom = [

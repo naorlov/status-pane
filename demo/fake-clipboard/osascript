@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stands in for the clipboard in demo.tape: a pasted screenshot, as osascript prints PNG data.
+echo "«data PNGf89504E470D0A1A0A»"

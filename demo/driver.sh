@@ -50,17 +50,12 @@ status <<'S'
 # Goal
 Fix the login redirect
 
-# Waiting on you
-- After login, go to:
-  - the home page
-  - the last visited page
-
 # Steps
 - [x] Reproduce the bug
 - [x] Write a failing test
 - [>] Patch the redirect
   - [x] Keep the query string
-  - [>] Cover the expired-session case
+  - [>] Return to the last visited page
 - [ ] Check the logout redirect too
 - [ ] Run the full test suite
 S
@@ -74,7 +69,7 @@ Fix the login redirect
 - [x] Write a failing test
 - [x] Patch the redirect
   - [x] Keep the query string
-  - [x] Cover the expired-session case
+  - [x] Return to the last visited page
 - [>] Check the logout redirect too
 - [ ] Run the full test suite
 S

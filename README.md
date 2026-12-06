@@ -11,7 +11,7 @@ is queued for the agent: picked up at the end of the current turn, or at once if
 is idle. A hook keeps the agent honest: a turn can't end while the plan is stale or
 contradicts itself.
 
-![The status pane: a request typed into it is delivered to the agent and becomes a step in the plan](demo/demo.gif)
+![The status pane: a request typed into it, answering a question with @3 and pasting a screenshot, is delivered to the agent and becomes a step in the plan](demo/demo.gif)
 
 <sub>The recording replays a scripted session; run `vhs demo/demo.tape` ([vhs](https://github.com/charmbracelet/vhs)) to regenerate it.</sub>
 
