@@ -5,8 +5,9 @@ Claude rewrites it. Without a session id, follows the most recently updated stat
 The pane's title follows the session's, read from its transcript.
 
 The file has a `# Goal`, a `# Waiting on you` list and a `# Steps` checklist whose items
-are `- [x]` done, `- [>]` in progress or `- [ ]` to do, with substeps indented under them.
-Finished steps fold into one line, except the last; only the current step shows its substeps.
+are `- [x]` done, `- [>]` in progress, `- [~]` paused (the current step while the session is
+idle) or `- [ ]` to do, with substeps indented under them.
+Finished steps fold into one line, except the last; only the current step (`[>]` or `[~]`) shows its substeps.
 The mouse wheel, PgUp and PgDn scroll it. What the user types below it is queued in <session id>.inbox for
 Claude to pick up (Ctrl+W deletes a word; up and down recall earlier requests, kept in
 <session id>.history).
@@ -27,8 +28,9 @@ from pathlib import Path
 STATUS_DIR = Path.home() / ".claude" / "status"
 PROJECTS_DIR = Path.home() / ".claude" / "projects"
 CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
-STEP_PATTERN = re.compile(r"^(\s*)- \[([x> ])\] (.*)$")
-MARKS = {"x": "✓", ">": "▶", " ": "○"}
+STEP_PATTERN = re.compile(r"^(\s*)- \[([x>~ ])\] (.*)$")
+MARKS = {"x": "✓", ">": "▶", "~": "▷", " ": "○"}
+CURRENT_STEP_STATES = {">", "~"}
 CURRENT, WAITING, QUEUED, CONTRADICTED = 1, 2, 3, 4
 MOUSE_REPORTS_ON, MOUSE_REPORTS_OFF = "\x1b[?1000h\x1b[?1006h", "\x1b[?1000l\x1b[?1006l"
 
@@ -114,20 +116,20 @@ def step_contradiction(step: Step) -> str | None:
     states = {sub.state for sub in step.substeps}
     if step.state != "x" and states == {"x"}:
         return f"`{step.text}` is not [x] although all its substeps are [x]"
-    if step.state == "x" and ">" in states:
-        return f"`{step.text}` is [x] while a substep is still [>]"
+    if step.state == "x" and states & CURRENT_STEP_STATES:
+        return f"`{step.text}` is [x] while a substep is still [>] or [~]"
     return None
 
 
 def contradictions(status: Status) -> list[str]:
     """What makes the steps contradict themselves, one line each."""
-    current = [step.text for step in status.steps if step.state == ">"]
-    found = [f"{len(current)} top-level steps are [>]: " + "; ".join(f"`{t}`" for t in current)]
+    current = [step.text for step in status.steps if step.state in CURRENT_STEP_STATES]
+    found = [f"{len(current)} top-level steps are [>] or [~]: " + "; ".join(f"`{t}`" for t in current)]
     return found[: len(current) > 1] + [p for step in status.steps if (p := step_contradiction(step))]
 
 
 def step_line(step: Step, indent: str = "", contradicted: bool = False) -> tuple[str, int]:
-    style = {"x": curses.A_DIM, ">": curses.color_pair(CURRENT) | curses.A_BOLD, " ": 0}
+    style = {"x": curses.A_DIM, ">": curses.color_pair(CURRENT) | curses.A_BOLD, "~": curses.color_pair(CURRENT), " ": 0}
     if contradicted:
         return f"{indent}! {step.text}", curses.color_pair(CONTRADICTED) | curses.A_BOLD
     return f"{indent}{MARKS[step.state]} {step.text}", style[step.state]
@@ -150,10 +152,10 @@ def render(status: Status, width: int) -> list[tuple[str, int]]:
         folded = " · ".join(s.text for s in status.steps[: finished_count - 1])
         summary = f"✓ {finished_count - 1} done: {folded}"
         lines.append((summary[: width - 1] + ("…" if len(summary) >= width else ""), curses.A_DIM))
-    several_current = sum(step.state == ">" for step in status.steps) > 1
+    several_current = sum(step.state in CURRENT_STEP_STATES for step in status.steps) > 1
     for step in status.steps[max(finished_count - 1, 0) :]:
-        lines.append(step_line(step, contradicted=bool(step_contradiction(step)) or (several_current and step.state == ">")))
-        if step.state == ">":
+        lines.append(step_line(step, contradicted=bool(step_contradiction(step)) or (several_current and step.state in CURRENT_STEP_STATES)))
+        if step.state in CURRENT_STEP_STATES:
             lines += [step_line(sub, "    ") for sub in step.substeps]
     return lines
 

@@ -78,8 +78,9 @@ for the end-of-turn check and for waking an idle session with a request.
   - the turn did more than read files and the status file wasn't rewritten after the turn's last non-reading tool call;
   - the inbox holds requests, which the hook then hands to the agent and removes from the inbox;
   - nothing will deliver later requests (neither the plugin nor `status-pane-inbox-wait` is running);
-  - the steps contradict themselves: more than one top-level step is `[>]`, a step isn't `[x]`
-    although all its substeps are, or a step is `[x]` while a substep is still `[>]`. The viewer
+  - the steps contradict themselves: more than one top-level step is `[>]` or `[~]`, a step
+    isn't `[x]` although all its substeps are, or a step is `[x]` while a substep is still
+    `[>]` or `[~]`. The viewer
     marks such steps with a red `!`.
 - `plugin/` is the `status-pane-inbox` plugin. It hands what you type in the pane to the
   session as a prompt the moment the session is idle.
@@ -108,7 +109,7 @@ One line.
 
 # Steps
 - [x] Done
-- [>] Current
+- [>] In progress (▶), or [~] paused while the session is idle (▷)
   - [ ] A substep
 - [ ] Planned
 ```

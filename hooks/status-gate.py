@@ -102,7 +102,7 @@ def block_reasons(hook_input: dict, path: Path) -> list[str]:
             f"The steps in the live status file {path} contradict themselves:\n"
             + "\n".join(f"- {line}" for line in contradictions)
             + "\nRead the file and rewrite it whole with Write, so each step agrees with its "
-            "substeps and exactly one top-level step is [>]."
+            "substeps and at most one top-level step is [>] or [~]."
         )
     if queued := take_inbox_requests(path.with_suffix(".inbox")):
         reasons.append(

@@ -2,8 +2,10 @@
 
 When the user asks to watch the session's status, write
 `~/.claude/status/$CLAUDE_CODE_SESSION_ID.md`: a `# Goal` line, a `# Waiting on you` list,
-and a `# Steps` checklist of `- [x]` done, `- [>]` current and `- [ ]` planned items, one
-short line each, with substeps indented under the current step. Keep finished steps in the
+and a `# Steps` checklist of `- [x]` done, `- [>]` in progress, `- [~]` paused (the
+current step while the session is idle) and `- [ ]` planned items, one short line each,
+with substeps indented under the current step. Mark the current step `[~]` when your turn
+ends with work left, and `[>]` again when you resume. Keep finished steps in the
 file; the viewer folds them. Show it in a pane beside yours with
 `~/.claude/bin/status-pane <session id>`.
 Once the file exists, the `status-gate` Stop hook won't let a turn that used tools end until

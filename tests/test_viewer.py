@@ -188,6 +188,18 @@ def test_the_pane_redraws_when_the_status_changes(pane: Pane, home: Path) -> Non
     pane.wait_for(lambda text: "Changed goal" in text and "Only step" in text)
 
 
+def test_a_paused_step_shows_an_open_triangle_and_its_substeps(pane: Pane, home: Path) -> None:
+    status_file(home).write_text(
+        "# Goal\nTest\n\n# Steps\n- [x] Done step\n- [~] Paused step\n  - [ ] Its substep\n- [ ] Later step\n"
+    )
+    pane.wait_for(lambda text: "▷ Paused step" in text and "Its substep" in text and "○ Later step" in text)
+
+
+def test_an_in_progress_step_beside_a_paused_one_is_a_contradiction(pane: Pane, home: Path) -> None:
+    status_file(home).write_text("# Goal\nTest\n\n# Steps\n- [>] In-progress step\n- [~] Paused step\n")
+    pane.wait_for(lambda text: "! In-progress step" in text and "! Paused step" in text)
+
+
 def test_the_pane_takes_the_sessions_title_and_a_rename_overrides_it(pane: Pane, home: Path) -> None:
     transcript = home / ".claude" / "projects" / "-some-project" / f"{SESSION}.jsonl"
     transcript.parent.mkdir(parents=True)
