@@ -134,6 +134,10 @@ The viewer turns on SGR mouse reports itself, because the curses some Pythons li
 
 The rest goes to `InputLine.press()`: editing keys, ↑/↓ through history, Ctrl+V to paste an image, and Enter to queue the line.
 
+### Selection in the status view
+
+With selection on (Ctrl+R, `/select`, or `STATUS_PANE_SELECTION=on`), `main()` keeps `selected_key`, the text of the selected item, or `FOLD_SELECTION_PREFIX` and a fold key for a fold line, so the selection stays on its item when the status is rewritten; an item that is gone gives way to its question, if it was an option, or to the current step. `render()` takes it as `selected`, draws that line in reverse video and leaves the comment placeholder under it, and returns the keys that can be selected in screen order, which ↑/↓ walk. The placeholder and the comment typed in its place work as in plan mode, below.
+
 ### Plan mode
 
 While `<id>.plan` exists, or after Ctrl+T, the body is the Waiting on you section from `render()` followed by `render_plan()`'s lines in place of the goal and steps:

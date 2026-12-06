@@ -952,3 +952,80 @@ def test_the_pause_line_shows_above_the_plan_status_line(home: Path) -> None:
         assert "Pausing" in rows[0] and "Plan under review" in rows[1] and rows[2].startswith("─")
     finally:
         pane.close()
+
+
+SELECTION_STATUS = "# Goal\nG\n\n# Waiting on you\n- Pick one:\n  - red\n  - blue\n\n# Steps\n- [x] A\n- [x] B\n- [x] C\n- [>] D\n  - [ ] D1\n- [ ] E\n"
+
+
+def highlighted_rows(pane: Pane) -> list[str]:
+    return [row for row in pane.text_with_styles().split("\n") if re.search(r"\x1b\[(\d+;)*7m", row)]
+
+
+def selecting_pane(home: Path) -> Pane:
+    status_file(home).write_text(SELECTION_STATUS)
+    return Pane(home, extra_env="REX_BLOCK= STATUS_PANE_SELECTION=on")
+
+
+def test_with_selection_on_the_current_step_is_selected_and_a_comment_goes_under_it(home: Path) -> None:
+    pane = selecting_pane(home)
+    try:
+        assert any("D" in row for row in highlighted_rows(pane))
+        pane.press("Down", "Down")
+        pane.type("why E?")
+        rows = [row.strip() for row in pane.rows()]
+        assert rows[rows.index("❯ why E?") - 1] == "○ E"
+        pane.press("Enter")
+        pane.wait_for(lambda text: "▶ why E?" in text)
+        assert status_file(home).with_suffix(".inbox").read_text() == '@7 ("E") why E?\n'
+    finally:
+        pane.close()
+
+
+def test_enter_on_a_selected_option_picks_it(home: Path) -> None:
+    pane = selecting_pane(home)
+    try:
+        pane.press("Up", "Up", "Up")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "▶ blue" in text and "red" not in text)
+        assert status_file(home).with_suffix(".inbox").read_text() == '@3 ("Pick one: › blue")\n'
+    finally:
+        pane.close()
+
+
+def test_right_opens_a_selected_fold_and_left_folds_it_again(home: Path) -> None:
+    pane = selecting_pane(home)
+    try:
+        pane.press("Up", "Up")
+        pane.press("Right")
+        pane.wait_for(lambda text: "✓ A" in text and "2 done" not in text)
+        pane.press("Left")
+        pane.wait_for(lambda text: "2 done: A · B" in text)
+    finally:
+        pane.close()
+
+
+def test_ctrl_r_turns_selection_on_and_off(home: Path) -> None:
+    status_file(home).write_text(SELECTION_STATUS)
+    status_file(home).with_suffix(".history").write_text("an earlier request\n")
+    pane = Pane(home)
+    try:
+        assert not highlighted_rows(pane)
+        pane.press("C-r")
+        pane.wait_for(lambda text: "↑↓ pick, type to comment" in text)
+        assert any("D" in row for row in highlighted_rows(pane))
+        pane.press("C-r")
+        pane.press("Up")
+        assert pane.input_line() == "❯ an earlier request"
+    finally:
+        pane.close()
+
+
+def test_the_selection_stays_on_its_item_when_the_status_changes(home: Path) -> None:
+    pane = selecting_pane(home)
+    try:
+        pane.press("Down", "Down")
+        status_file(home).write_text(SELECTION_STATUS.replace("- [ ] E\n", "- [ ] New\n- [ ] E\n"))
+        pane.wait_for(lambda text: "New" in text)
+        assert any("E" in row and "New" not in row for row in highlighted_rows(pane))
+    finally:
+        pane.close()

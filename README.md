@@ -38,6 +38,15 @@ Then ask the agent to "watch the status" and open the pane beside it, for exampl
 the Claude running in another pane of its tab, or else of its Rex session (of several, the one whose
 status was written last); otherwise it follows the most recently updated status file.
 
+## Selecting items in the status
+
+Ctrl+R or `/select` turns on selection in the status view: ↑/↓ move a highlight over the questions,
+options, steps and folded runs of finished steps, and typing writes a comment right under the selected
+item, sent as its `@N`. Enter with nothing typed picks a selected option, or opens the answer box on a
+question; → opens a folded run and ← folds it again. Esc or Ctrl+R turns selection off, and ↑/↓ recall
+earlier requests again. Set `STATUS_PANE_SELECTION=on` in the environment to start every pane with
+selection on.
+
 ## Plan mode
 
 Ask the agent for a plan to review and it writes one, ADR-like, to
