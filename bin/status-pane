@@ -72,6 +72,8 @@ LABEL_GUTTER_WIDTH = 4
 RIGHT_MARGIN_WIDTH = 4
 # An item's mark and the space after it.
 MARK_WIDTH = 2
+# A request's marks: ▶ while queued, ▷ once delivered.
+REQUEST_MARKS = ("▶", "▷")
 MARKS = {"x": "✓", ">": "▶", "~": "▷", " ": "○"}
 CURRENT_STEP_STATES = {">", "~"}
 CURRENT, WAITING, QUEUED, CONTRADICTED, ITEM_NUMBER = 1, 2, 3, 4, 5
@@ -742,7 +744,8 @@ def draw(
     for y, (text, attr, label, margin_note) in enumerate(shown):
         # The indent, and the mark of an underlined line, are drawn without the underline: under a
         # mark from a fallback font it sits at another height than under the text.
-        plain_width = len(text) - len(text.lstrip()) + (MARK_WIDTH if attr & curses.A_UNDERLINE else 0)
+        starts_with_request_mark = text.lstrip()[:1] in REQUEST_MARKS
+        plain_width = len(text) - len(text.lstrip()) + (MARK_WIDTH if attr & curses.A_UNDERLINE and starts_with_request_mark else 0)
         screen.addnstr(y, LABEL_GUTTER_WIDTH, text[:plain_width], max(width - LABEL_GUTTER_WIDTH - 1, 0), attr & ~curses.A_UNDERLINE)
         screen.addnstr(y, LABEL_GUTTER_WIDTH + plain_width, text[plain_width:], max(width - LABEL_GUTTER_WIDTH - 1 - plain_width, 0), attr)
         if label:

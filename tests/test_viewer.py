@@ -468,6 +468,20 @@ def test_a_request_that_only_picks_an_option_shows_that_option_alone_underlined(
         pane.close()
 
 
+def test_a_wrapped_picked_option_is_underlined_from_the_first_column_of_its_next_row(home: Path) -> None:
+    long_option = "blue " + "and a long tail " * 6
+    status_file(home).write_text(OPTIONS_STATUS.replace("  - blue", f"  - {long_option.strip()}"))
+    status_file(home).with_suffix(".delivered").write_text(f'@3 ("Pick one: › {long_option.strip()}")\n')
+    pane = Pane(home)
+    try:
+        pane.wait_for(lambda text: "▷ blue" in text)
+        rows = pane.text_with_styles().split("\n")
+        first = next(i for i, row in enumerate(rows) if "blue" in row)
+        assert re.match(r"(\x1b\[[\d;]*m|\s)*\x1b\[[\d;]*\b4m\w", rows[first + 1])
+    finally:
+        pane.close()
+
+
 def test_an_option_picked_in_the_answer_box_hides_the_other_options(home: Path) -> None:
     status_file(home).write_text(OPTIONS_STATUS)
     pane = Pane(home)
