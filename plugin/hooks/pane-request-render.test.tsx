@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-test('a request from the pane shows as typed, without the item texts and image paths it carries', async ($, on) => {
+test('a request from the pane shows as typed, without the header, item texts and image paths, even when expanded', async ($, on) => {
   let drawnText = ''
   on('ui.render', { component: 'UserMessage' }, (_, e, next) => {
     drawnText = e.props.text
@@ -13,9 +13,9 @@ test('a request from the pane shows as typed, without the item texts and image p
     props: {
       text: 'The user queued these requests in the status pane:\n@2 ("Pick (a) or (b)") a; see [Image #1] (/h/.claude/status/s.images/1.png)',
       origin: { kind: 'plugin', name: 'status-pane-inbox' },
-      isExpanded: false,
+      isExpanded: true,
     },
   })
-  expect(drawnText).toBe('The user queued these requests in the status pane:\n@2 a; see [Image #1]')
+  expect(drawnText).toBe('@2 a; see [Image #1]')
   await ui.unmount()
 })

@@ -38,7 +38,7 @@ async function deliverInbox($: EngineInterface, home: string, claudePidBySession
   const requests = takenText.trim()
   if (requests !== '') {
     const submitResult = await $.prompt.submit({
-      text: `The user queued these requests in the status pane:\n${requests}`,
+      text: `${INBOX_PROMPT_HEADER}\n${requests}`,
       asUser: true,
     })
     // After the user presses Esc, the engine drops every plugin prompt until the user's next turn starts.
@@ -59,6 +59,8 @@ async function deliverInbox($: EngineInterface, home: string, claudePidBySession
 const STATUS_FILE = /\/\.claude\/status\/[^/]+\.md$/
 const STEP = /^(\s*)- \[([x>~ ])\] (.*)$/
 
+const INBOX_PROMPT_HEADER = 'The user queued these requests in the status pane:'
+
 // What the viewer appends to a request for Claude: the text of each @N item and the path of each pasted image.
 const ITEM_TEXT = /(@\d+) \(".*?"\)/g
 const IMAGE_PATH = /(\[Image #\d+\]) \([^)]*\)/g
@@ -76,10 +78,13 @@ function progressLine(status: string): string {
 }
 
 export const register: Register = on => {
-  // A request from the pane shows as typed; Claude still reads the item texts and image paths, and ctrl+o shows them.
+  // A request from the pane shows as typed; Claude still reads the header, item texts and image paths.
+  // Rewritten even when isExpanded is set, because the host sets it for any short prompt, not only after ctrl+o.
   on('ui.render', { component: 'UserMessage', props: { origin: { kind: 'plugin', name: 'status-pane-inbox' } } }, ($, e, next) => {
-    if (e.props.isExpanded) return next(e)
-    const text = e.props.text.replace(ITEM_TEXT, '$1').replace(IMAGE_PATH, '$1')
+    const text = e.props.text
+      .replace(`${INBOX_PROMPT_HEADER}\n`, '')
+      .replace(ITEM_TEXT, '$1')
+      .replace(IMAGE_PATH, '$1')
     return next({ ...e, props: { ...e.props, text } })
   })
   // A status update shows as one tool-like line with the progress and the current step, not the whole diff; ctrl+o still shows all.

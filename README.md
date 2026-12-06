@@ -97,12 +97,12 @@ for the end-of-turn check and for waking an idle session with a request.
     isn't `[x]` although all its substeps are, or a step is `[x]` while a substep is still
     `[>]` or `[~]`. The viewer
     marks such steps with a red `!`.
-- `plugin/` is the `status-pane-inbox` plugin. It hands what you type in the pane to the
-  session as a prompt the moment the session is idle, and draws that prompt as you typed it,
-  without the item texts and image paths it carries to Claude. It draws each write of a status
-  file in the chat as one line, `● Status 1/3 ◼ Build it › Write the code`: top-level steps done out of
-  the total, then the current step with its parent steps, in place of the diff. ctrl+o shows
-  either in full.
+- `plugin/` is the `status-pane-inbox` plugin. It hands what you type in the pane to the session
+  as a prompt the moment the session is idle, and draws that prompt as you typed it, without the
+  line `The user queued these requests in the status pane:`, the item texts and the image paths
+  it carries to Claude. It draws each write of a status file in the chat as one line, `● Status
+  1/3 ◼ Build it › Write the code`: top-level steps done out of the total, then the current step
+  with its parent steps, in place of the diff, which ctrl+o shows.
 - `bin/status-pane-inbox-wait <session id>` does the same without the plugin: it exits as soon as the
   inbox has something in it, printing the requests. Run as a background command, its exit
   wakes the session.
