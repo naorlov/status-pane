@@ -8,6 +8,7 @@ const INBOX_PROMPT_HEADER = 'The user queued these requests in the status pane:'
 // What the viewer appends to a request for Claude: the text of each @N item and the path of each pasted image.
 const ITEM_TEXT = /(@\d+) \("(.*?)"\)/g
 const IMAGE_PATH = /(\[Image #\d+\]) \([^)]*\)/g
+const BOLD = /\*\*([^*]+)\*\*/g
 
 export const register: Register = on => {
   // A request from the pane shows as typed, with the text Claude received for each @N dimmed under it.
@@ -18,7 +19,7 @@ export const register: Register = on => {
     if (origin.kind !== 'plugin' || origin.name !== INBOX_PLUGIN_NAME) return next(e)
     const request = e.props.text.replace(`${INBOX_PROMPT_HEADER}\n`, '')
     // The status file's bold markers would show as raw asterisks.
-    const itemLines = [...request.matchAll(ITEM_TEXT)].map(([, reference, itemText]) => `${reference} ${itemText.replaceAll('**', '')}`)
+    const itemLines = [...request.matchAll(ITEM_TEXT)].map(([, reference, itemText]) => `${reference} ${itemText.replace(BOLD, '$1')}`)
     const text = request.replace(ITEM_TEXT, '$1').replace(IMAGE_PATH, '$1')
     const row = await next({ ...e, props: { ...e.props, text } })
     if (itemLines.length === 0) return row
