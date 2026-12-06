@@ -21,8 +21,8 @@ request is followed by item N's text, and the words after it show under item N u
 Ctrl+V pastes the clipboard's image as [Image #N], saved as <session id>.images/N.png (macOS, or
 Linux with wl-paste or xclip), and a queued request carries that path after it. The path of an image
 file pasted as text, as Rex pastes an image, becomes an [Image #N] too.
-An @N right before the cursor that names a question with options shows them in a box above the
-input: up and down choose one, Enter sends the line with it after the @N, typing on gives an
+An @N right before the cursor that names a question shows it in a box above the input with its
+options, if it has any: up and down choose one, Enter sends the line with it after the @N, typing on gives an
 answer of one's own instead, and Escape hides the box. An @N of an option shows the box with it
 chosen; words after it are a comment on it, and up and down make the @N name another option. Tab types @N of the first question, and
 Tab or Shift+Tab right after it moves to the next or previous one.
@@ -478,7 +478,8 @@ class AnswerBox:
             chosen = number == self.choice
             parts = textwrap.wrap(f"{'❯' if chosen else ' '} {option}", inner, subsequent_indent="  ")
             body += [(part, curses.color_pair(WAITING) | (curses.A_BOLD if chosen else 0)) for part in parts]
-        hint = "  type on to add a comment" if self.option_reference_span else "  or type an answer of your own"
+        hint = "type on to add a comment" if self.option_reference_span else "or type an answer of your own"
+        hint = f"  {hint}" if self.options else "  type an answer"
         body += [(part, curses.A_DIM) for part in textwrap.wrap(hint, inner)]
         rows += [(f"│ {text.ljust(inner)} │", attr) for text, attr in body]
         rows.append(("╰" + "─" * (width - 2) + "╯", curses.A_DIM))
@@ -489,7 +490,7 @@ def answer_box_at_cursor(
     line: InputLine, numbered_items: list[str], open_questions: list[tuple[str, list[str]]], box: AnswerBox | None
 ) -> AnswerBox | None:
     """
-    The box of answers for the question an @N right before the cursor names, if it has options;
+    The box of answers for the question an @N right before the cursor names;
     ``box`` itself while it still shows that question, so its choice stays. When the last @N
     before the cursor names an option, the box of its question with that option chosen.
     """
@@ -500,7 +501,7 @@ def answer_box_at_cursor(
     number = int(references[-1][1])
     item = numbered_items[number - 1] if 0 < number <= len(numbered_items) else ""
     options = dict(open_questions).get(item)
-    if options and TRAILING_REFERENCE_PATTERN.search(before):
+    if options is not None and TRAILING_REFERENCE_PATTERN.search(before):
         return box if box and box.question == item and not box.option_reference_span else AnswerBox(item, options)
     for question, options in open_questions:
         for choice, option in enumerate(options):
@@ -681,7 +682,7 @@ def main(screen: curses.window) -> None:
         if not answer_box_hidden:
             answer_box = answer_box_at_cursor(line, numbered_items, open_questions, answer_box)
         if answer_box:
-            footer = "↑↓ choose an answer · Enter sends · Esc hides"
+            footer = "↑↓ choose an answer · " * bool(answer_box.options) + "Enter sends · Esc hides"
         elif numbered and mtime:
             footer += " · not updating while the input has @"
         elif status:
@@ -712,9 +713,9 @@ def main(screen: curses.window) -> None:
                 scroll -= body_height // 2
             elif key == curses.KEY_NPAGE:
                 scroll += body_height // 2
-            elif answer_box and key in (curses.KEY_UP, curses.KEY_DOWN):
+            elif answer_box and answer_box.options and key in (curses.KEY_UP, curses.KEY_DOWN):
                 move_choice(line, numbered_items, answer_box, 1 if key == curses.KEY_DOWN else -1)
-            elif answer_box and not answer_box.option_reference_span and key in ("\r", "\n", curses.KEY_ENTER):
+            elif answer_box and answer_box.options and not answer_box.option_reference_span and key in ("\r", "\n", curses.KEY_ENTER):
                 before = line.draft[: line.cursor].rstrip() + " " + answer_box.options[answer_box.choice]
                 line.draft, line.cursor = before + line.draft[line.cursor :], len(before)
                 line.press(key, numbered_items)

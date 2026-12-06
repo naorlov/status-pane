@@ -88,8 +88,8 @@ for the end-of-turn check and for waking an idle session with a request.
   does: `osascript` on macOS, `wl-paste` on Wayland or `xclip` on X11. A terminal that pastes an
   image as the path of a file it saved, as Rex does, gets `[Image #1]` for that path too. It
   takes the mouse to read the wheel, so hold Shift while dragging to select and copy text, as
-  in most terminals. When `@N` right before the cursor names a question with options, a box above
-  the line shows them: ↑/↓ choose one, and Enter sends the line with it after the `@N`, so it
+  in most terminals. When `@N` right before the cursor names a question, a box above the line
+  shows it with its options, if it has any: ↑/↓ choose one, and Enter sends the line with it after the `@N`, so it
   shows under the question like any request about it. Typing on instead gives an answer of your
   own, and Esc hides the box until you edit the line. `@N` of an option opens the same box with
   that option chosen: a comment typed after it stays with it, and ↑/↓ turn the `@N` into another

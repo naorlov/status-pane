@@ -446,7 +446,7 @@ def test_tab_types_the_at_number_of_each_question_in_turn(home: Path) -> None:
         pane.wait_for(lambda text: "❯ red" in text)
         assert pane.input_line() == "❯ @1"
         pane.press("Tab")
-        pane.wait_for(lambda text: "Answers" not in text)
+        pane.wait_for(lambda text: "Push?" in text and "  type an answer" in text)
         assert pane.input_line() == "❯ @4"
         pane.press("BTab")
         pane.wait_for(lambda text: "❯ red" in text)
