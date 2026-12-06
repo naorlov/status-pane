@@ -1,5 +1,8 @@
 {
   "name": "status-pane",
   "owner": { "name": "naorlov" },
-  "plugins": [{ "name": "status-pane-inbox", "source": "./plugin" }]
+  "plugins": [
+    { "name": "status-pane-inbox", "source": "./plugin" },
+    { "name": "status-pane-request-view", "source": "./request-view-plugin" }
+  ]
 }

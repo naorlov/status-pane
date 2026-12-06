@@ -38,8 +38,9 @@ fi
 if command -v claude >/dev/null; then
     claude plugin marketplace add "$dir" >/dev/null 2>&1 || true
     claude plugin install status-pane-inbox@status-pane >/dev/null
+    claude plugin install status-pane-request-view@status-pane >/dev/null
 else
-    echo "Claude Code not found; install the plugin later with: claude plugin install status-pane-inbox@status-pane"
+    echo "Claude Code not found; install the plugins later with: claude plugin install status-pane-inbox@status-pane status-pane-request-view@status-pane"
 fi
 
 echo "status-pane installed. Ask the agent to watch the status, then run: ~/.claude/bin/status-pane"

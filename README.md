@@ -28,7 +28,7 @@ The script clones the repo to `~/.local/share/status-pane` (set `STATUS_PANE_DIR
 that), links the viewer and hook into `~/.claude`, registers the hook in
 `~/.claude/settings.json`, imports [`instructions.md`](instructions.md) into
 `~/.claude/CLAUDE.md` with an `@` line, so updating the clone updates the instructions
-without reinstalling, and installs the `status-pane-inbox` plugin. Running it again updates
+without reinstalling, and installs the `status-pane-inbox` and `status-pane-request-view` plugins. Running it again updates
 the clone and skips what's already in place. The `## Live session status` section an earlier
 install copied into `~/.claude/CLAUDE.md` is left alone; delete it and rerun to get the import.
 
@@ -98,11 +98,13 @@ for the end-of-turn check and for waking an idle session with a request.
     `[>]` or `[~]`. The viewer
     marks such steps with a red `!`.
 - `plugin/` is the `status-pane-inbox` plugin. It hands what you type in the pane to the session
-  as a prompt the moment the session is idle, and draws that prompt as you typed it, without the
-  line `The user queued these requests in the status pane:`, the item texts and the image paths
-  it carries to Claude. It draws each write of a status file in the chat as one line, `● Status
+  as a prompt the moment the session is idle. It draws each write of a status file in the chat as one line, `● Status
   1/3 ◼ Build it › Write the code`: top-level steps done out of the total, then the current step
   with its parent steps, in place of the diff, which ctrl+o shows.
+- `request-view-plugin/` is the `status-pane-request-view` plugin. It draws a request the inbox
+  plugin delivers as you typed it, without the line `The user queued these requests in the status
+  pane:`, the item texts and the image paths it carries to Claude. It is a plugin of its own
+  because Claude Code doesn't run a plugin's hooks on the rows of the prompts that plugin submits.
 - `bin/status-pane-inbox-wait <session id>` does the same without the plugin: it exits as soon as the
   inbox has something in it, printing the requests. Run as a background command, its exit
   wakes the session.
@@ -116,10 +118,11 @@ keys, wheel turns, clicks and drags, and checks the screen. It needs tmux:
 uv run --no-project --with pytest pytest tests
 ```
 
-`plugin/hooks/*.test.tsx` test the plugin's drawing:
+`plugin/hooks/*.test.tsx` and `request-view-plugin/hooks/*.test.tsx` test the plugins' drawing:
 
 ```sh
 claude plugin test plugin
+claude plugin test request-view-plugin
 ```
 
 ## Status file
