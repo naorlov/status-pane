@@ -62,9 +62,13 @@ class SessionTitle:
             self.transcript = next(PROJECTS_DIR.glob(f"*/{self.session_id}.jsonl"), None)
             if self.transcript is None:
                 return ""
-        with self.transcript.open("rb") as file:
-            file.seek(self.transcript_offset)
-            chunk = file.read()
+        try:
+            with self.transcript.open("rb") as file:
+                file.seek(self.transcript_offset)
+                chunk = file.read()
+        except FileNotFoundError:
+            # /cd moves the transcript into the projects directory of the new working directory.
+            self.transcript, self.transcript_offset, chunk = None, 0, b""
         complete = chunk[: chunk.rfind(b"\n") + 1]
         self.transcript_offset += len(complete)
         for line in complete.splitlines():

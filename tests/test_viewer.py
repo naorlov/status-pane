@@ -61,6 +61,9 @@ class Pane:
     def input_line(self) -> str:
         return next(row for row in self.rows() if row.startswith("❯")).rstrip()
 
+    def title(self) -> str:
+        return self.tmux("display-message", "-p", "#{pane_title}").strip()
+
     def close(self) -> None:
         subprocess.run(["tmux", "-L", self.socket, "kill-server"], capture_output=True)
 
@@ -189,9 +192,22 @@ def test_the_pane_takes_the_sessions_title_and_a_rename_overrides_it(pane: Pane,
     transcript = home / ".claude" / "projects" / "-some-project" / f"{SESSION}.jsonl"
     transcript.parent.mkdir(parents=True)
     transcript.write_text('{"type":"ai-title","aiTitle":"Generated title","sessionId":"test"}\n')
-    pane_title = lambda: pane.tmux("display-message", "-p", "#{pane_title}").strip()
-    pane.wait_for(lambda _: pane_title() == "Generated title")
+    pane.wait_for(lambda _: pane.title() == "Generated title")
     with transcript.open("a") as file:
         file.write('{"type":"custom-title","customTitle":"Renamed","sessionId":"test"}\n')
         file.write('{"type":"ai-title","aiTitle":"Newer generated title","sessionId":"test"}\n')
-    pane.wait_for(lambda _: pane_title() == "Renamed")
+    pane.wait_for(lambda _: pane.title() == "Renamed")
+
+
+def test_the_pane_follows_the_transcript_when_it_moves_to_another_project(pane: Pane, home: Path) -> None:
+    projects = home / ".claude" / "projects"
+    transcript = projects / "-some-project" / f"{SESSION}.jsonl"
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text('{"type":"custom-title","customTitle":"Before cd","sessionId":"test"}\n')
+    pane.wait_for(lambda _: pane.title() == "Before cd")
+    moved = projects / "-other-project" / f"{SESSION}.jsonl"
+    moved.parent.mkdir()
+    transcript.rename(moved)
+    with moved.open("a") as file:
+        file.write('{"type":"custom-title","customTitle":"After cd","sessionId":"test"}\n')
+    pane.wait_for(lambda _: pane.title() == "After cd")
