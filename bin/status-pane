@@ -19,7 +19,8 @@ word; up and down recall earlier requests, kept in <session id>.history). The fo
 Waiting on you questions and the steps shown are labelled @1, @2… in blue; each @N in a queued
 request is followed by item N's text, and the words after it show under item N until Claude answers.
 Ctrl+V pastes the clipboard's image as [Image #N], saved as <session id>.images/N.png (macOS, or
-Linux with wl-paste or xclip), and a queued request carries that path after it.
+Linux with wl-paste or xclip), and a queued request carries that path after it. The path of an image
+file pasted as text, as Rex pastes an image, becomes an [Image #N] too.
 """
 
 from __future__ import annotations
@@ -50,6 +51,8 @@ EXPANDED_IMAGE_PATTERN = re.compile(r"(\[Image #\d+\]) \([^)]*\)")
 # AppleScript prints the clipboard's PNG as «data PNGf<hex>».
 APPLESCRIPT_PNG_PATTERN = re.compile(r"«data PNGf([0-9A-Fa-f]+)»")
 CLIPBOARD_IMAGE_TYPES = ("png", "jpeg", "jpg", "webp", "gif", "bmp")
+# Terminals such as Rex paste an image as the path of a file they saved it to.
+IMAGE_FILE_PATH_PATTERN = re.compile(r"(?:file://)?(/\S+\.(?:png|jpe?g|webp|gif|bmp))(?=\s|$)", re.IGNORECASE)
 CLAUDE_STATE_WORDS = {"busy": "working", "waiting": "waiting for your answer", "idle": "idle"}
 MARKS = {"x": "✓", ">": "▶", "~": "▷", " ": "○"}
 CURRENT_STEP_STATES = {">", "~"}
@@ -352,13 +355,25 @@ class InputLine:
     def paste_image(self) -> str:
         """Saves the clipboard's image as the next <session id>.images/N.<extension>; empty when it holds none."""
         pasted = clipboard_image()
-        if pasted is None:
-            return ""
-        image, extension = pasted
+        return self.save_image(*pasted) if pasted else ""
+
+    def save_image(self, image: bytes, extension: str) -> str:
+        """Saves the image as the next <session id>.images/N.<extension> and returns its [Image #N]."""
         self.images_dir.mkdir(exist_ok=True)
         number = len(list(self.images_dir.iterdir())) + 1
         (self.images_dir / f"{number}.{extension}").write_bytes(image)
         return f"[Image #{number}]"
+
+    def replace_image_file_paths(self) -> None:
+        """Turns the path of an existing image file in the line, as a pasted image arrives in Rex, into its [Image #N]."""
+        for match in reversed(list(IMAGE_FILE_PATH_PATTERN.finditer(self.draft))):
+            image = Path(match[1])
+            if not image.is_file():
+                continue
+            placeholder = self.save_image(image.read_bytes(), image.suffix[1:].lower())
+            self.draft = self.draft[: match.start()] + placeholder + self.draft[match.end() :]
+            if self.cursor >= match.end():
+                self.cursor += len(placeholder) - (match.end() - match.start())
 
     def press(self, key: str | int, numbered_items: list[str]) -> None:
         before, after = self.draft[: self.cursor], self.draft[self.cursor :]
@@ -393,6 +408,7 @@ class InputLine:
             self.draft, self.cursor = kept + after, len(kept)
         elif isinstance(key, str) and key.isprintable():
             self.draft, self.cursor = before + key + after, self.cursor + len(key)
+            self.replace_image_file_paths()
         # Saved on every key, since closing the pane kills the viewer without a chance to save.
         draft_file = self.inbox.with_suffix(".draft")
         if self.draft:

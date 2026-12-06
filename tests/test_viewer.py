@@ -406,6 +406,19 @@ def test_ctrl_v_pastes_the_clipboard_image_and_sends_its_path(home: Path) -> Non
         pane.close()
 
 
+def test_a_pasted_image_file_path_becomes_an_image_placeholder(home: Path) -> None:
+    write_steps(home, 2)
+    image = home / "rex-clipboard-1.png"
+    image.write_bytes(b"\x89PNG from rex")
+    pane = Pane(home)
+    try:
+        pane.type(f"see {image} here")
+        pane.wait_for(lambda text: "❯ see [Image #1] here" in text)
+        assert (status_file(home).with_suffix(".images") / "1.png").read_bytes() == b"\x89PNG from rex"
+    finally:
+        pane.close()
+
+
 def test_ctrl_v_without_an_image_on_the_clipboard_types_nothing(home: Path) -> None:
     write_steps(home, 2)
     fake_clipboard(home, None)
