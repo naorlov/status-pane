@@ -108,8 +108,8 @@ def block_reasons(hook_input: dict, path: Path) -> list[str]:
         reasons.append(
             "The user queued these requests in the status pane:\n"
             f"{queued}\n"
-            "Put each into the status file as a step or under Waiting on you, and in your reply "
-            "ask the user about each one."
+            "Turn each into plan changes in the status file: steps added, changed or ticked, or a "
+            "question under Waiting on you. Never quote the user or say who asked for a step."
         )
     if not waiter_running(path):
         reasons.append(
