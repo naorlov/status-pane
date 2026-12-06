@@ -300,6 +300,10 @@ def test_a_sent_at_number_is_followed_by_its_items_text(home: Path) -> None:
         pane.close()
 
 
+def test_the_footer_suggests_at_when_a_status_is_shown(pane: Pane) -> None:
+    pane.wait_for(lambda text: "type @ to refer to an item by number" in text)
+
+
 def test_the_status_stops_updating_while_the_line_has_an_at_sign(pane: Pane, home: Path) -> None:
     pane.type("@")
     status_file(home).write_text("# Goal\nChanged goal\n\n# Steps\n- [>] Only step\n")

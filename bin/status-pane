@@ -13,9 +13,10 @@ idle) or `- [ ]` to do, with substeps indented under them.
 Finished steps fold into one line, except the last; only the current step (`[>]` or `[~]`) shows its substeps.
 The mouse wheel, PgUp and PgDn scroll it. What the user types below it is queued in <session id>.inbox for
 Claude to pick up (left and right move the cursor, Ctrl+E to the end, Ctrl+W deletes a word; up
-and down recall earlier requests, kept in <session id>.history). While the line contains @, the
-status stops updating and the Waiting on you questions and the steps shown are labelled @1, @2…
-in blue; each @N in a queued request is followed by item N's text.
+and down recall earlier requests, kept in <session id>.history). The footer suggests typing @ to
+refer to an item by number. While the line contains @, the status stops updating and the Waiting
+on you questions and the steps shown are labelled @1, @2… in blue; each @N in a queued request is
+followed by item N's text.
 """
 
 from __future__ import annotations
@@ -410,6 +411,8 @@ def main(screen: curses.window) -> None:
             footer += f" · Claude is {CLAUDE_STATE_WORDS[claude.state]}"
         if numbered and mtime:
             footer += " · not updating while the input has @"
+        elif status:
+            footer += " · type @ to refer to an item by number"
         bottom.append((f"  {footer}", curses.A_DIM))
         draw(screen, body, bottom, scroll)
         screen.move(height - 2 - len(draft_rows) + line.cursor // row_width, 2 + line.cursor % row_width)

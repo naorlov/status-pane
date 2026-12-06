@@ -76,12 +76,12 @@ for the end-of-turn check and for waking an idle session with a request.
   permission prompt, or idle, so a line you queued during a long turn doesn't look lost. It
   scrolls with the mouse wheel and PgUp/PgDn. A line you type is appended
   to `<session id>.inbox`; ←/→ move the cursor within the line and Ctrl+E to its end, ↑/↓
-  bring back earlier lines, and a half-typed line survives closing the pane. Typing `@` labels
-  the questions under Waiting on you and the steps on screen `@1`, `@2`… in blue, and holds the
-  status still until the `@` is sent or deleted, so the labels don't move. `@3` in a line you
-  send reaches Claude followed by item 3's text, so it still means that item after the status
-  changes. The viewer takes the mouse to read the wheel, so hold Shift while dragging to select
-  and copy text, as in most terminals.
+  bring back earlier lines, and a half-typed line survives closing the pane. The footer says
+  `type @ to refer to an item by number`; typing `@` labels the questions under Waiting on you
+  and the steps on screen `@1`, `@2`… in blue, and holds the status still until the `@` is sent
+  or deleted, so the labels don't move. `@3` in a line you send reaches Claude followed by item
+  3's text, so it still means that item after the status changes. The viewer takes the mouse to
+  read the wheel, so hold Shift while dragging to select and copy text, as in most terminals.
 - `hooks/status-gate.py` is a Stop hook. Once a session has a status file, the hook blocks the
   end of a turn when:
   - the turn did more than read files and the status file wasn't rewritten after the turn's last non-reading tool call;
