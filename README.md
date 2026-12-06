@@ -125,6 +125,9 @@ for the end-of-turn check and for waking an idle session with a request.
   inbox has something in it, printing the requests. Run as a background command, its exit
   wakes the session.
 
+[`docs/how-it-works.md`](docs/how-it-works.md) explains how the parts fit together and how the viewer lays
+out and draws the pane.
+
 ## Tests
 
 `tests/test_viewer.py` runs the viewer inside tmux as an `xterm-256color` terminal, sends it

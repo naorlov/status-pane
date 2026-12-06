@@ -1,0 +1,133 @@
+# How status-pane works
+
+status-pane has four parts that share one set of files under `~/.claude/status/`:
+
+- `bin/status-pane` is the viewer, a curses program that draws the status and takes what you type.
+- `hooks/status-gate.py` is a Stop hook that keeps the status file current.
+- `plugin/` (`status-pane-inbox`) and `bin/status-pane-inbox-wait` hand what you type to Claude.
+- `request-view-plugin/` (`status-pane-request-view`) draws a delivered request in the chat as you typed it.
+
+## The files
+
+All are named after the Claude session id.
+
+| File | Written by | Holds |
+| --- | --- | --- |
+| `<id>.md` | Claude | The status: `# Goal`, `# Waiting on you`, `# Steps` |
+| `<id>.inbox` | viewer | Requests you sent that Claude hasn't been given yet, one per line, with each `@N` already followed by its item's text |
+| `<id>.delivered` | plugin or waiter | Requests handed to Claude, shown dimmed until Claude next rewrites the status; the viewer then deletes the file |
+| `<id>.history` | viewer | What you sent, as typed, for ↑/↓ |
+| `<id>.draft` | viewer | A half-typed line, saved on every key |
+| `<id>.images/N.png` | viewer | Pasted images; a request carries their paths |
+| `<id>.times` | viewer | When each step was first seen current and finished, for the durations in the right margin |
+| `<id>.waiter.pid` | plugin or waiter | The pid of whatever delivers the inbox, so the hook knows something will |
+
+## Delivering a request
+
+1. You type a line in the pane and press Enter. The viewer replaces each `@N` with `@N ("item text")`, so the reference still means the same item after the plan changes, and appends the line to `<id>.inbox`.
+2. The `status-pane-inbox` plugin checks the inbox. Only when the session is idle does it rename the inbox to `<id>.inbox.taken`, submit its lines as a prompt, and append them to `<id>.delivered`. Renaming first means a line typed meanwhile goes into a fresh inbox instead of being lost.
+3. Without the plugin, `status-pane-inbox-wait`, run in the background, does the same: it waits until the inbox has something in it, prints it, and exits, which wakes the session.
+4. If neither is running when a turn ends, `status-gate.py` hands over the inbox itself.
+
+Because the plugin waits for an idle session, a request queued during a long run of back-to-back turns waits until the session goes idle. Subagent reports arriving one after another make exactly such a run.
+
+## The Stop hook
+
+`status-gate.py` blocks the end of a turn, and says why, when the turn did more than read files and any of these is true:
+
+- The status file wasn't rewritten with Write or Edit after the turn's last tool call that did more than read.
+- Nothing will deliver the inbox.
+- The steps contradict themselves.
+
+It loads the viewer script as a module, so it uses the viewer's `parse` and `contradictions` rather than copies of them.
+
+## The viewer, from file to screen
+
+Each pass of the main loop in `main()` runs these stages, then waits up to half a second for a key:
+
+```
+<id>.md ──parse──▶ Status ──render──▶ lines ──wrapped──▶ rows ──visible_rows──▶ shown rows ──draw──▶ screen
+                                                                                     ▲
+                       inbox, delivered, draft, times, folds opened ─────────────────┘
+```
+
+### parse: text to `Status`
+
+`parse()` reads the file line by line and keeps the current section from the last `#` heading.
+
+- **Goal** collects lines.
+- **Waiting on you** keeps each `- ` item. An indented one is an option of the item above, and a line that isn't an item continues the one above.
+- **Steps** matches `- [x]`, `- [>]`, `- [~]` and `- [ ]`. An indented step becomes a substep of the last top-level step.
+
+While the input line holds an `@`, the viewer doesn't reparse, so the `@N` labels keep pointing at the same items.
+
+### render: `Status` to lines
+
+`render()` turns the status into a list of `Row`s: `text`, `attr` (curses colour and style), `label` (the `@N`, or empty) and `margin_note` (a duration or fold arrow, or empty). Indentation is part of `text`. Along the way it builds:
+
+- **`numbered_items`**: the text of every question, option, step and substep shown, in screen order. `@N` refers to item N in this list, and an option's entry is `question › option`.
+- **`fold_key_by_line`**: which fold a click on a given line toggles.
+
+What it emits, in order:
+
+1. The goal, bold, then a blank line.
+2. `? WAITING ON YOU`, then each question as `• text` at column 0 and its options as `◦ text` three columns in. A blank line follows a question that has options.
+3. The steps, through `add_steps()`:
+   - A run of finished steps folds into one `✓ N done: a · b…` line, cut to fit one row with `▸` in its margin. The fold covers every step of the run but its last. Top-level runs fold from two steps, substep runs from three.
+   - An opened fold (its key is in `opened_folds`) has no line of its own. Its steps show with `▾` beside the first, and a click on any of them folds the run again.
+   - Each other step gets its mark (`✓ ▶ ▷ ○`, or a red `!` when it contradicts itself) and its duration from `StepTimes`.
+   - Only the current step, `[>]` or `[~]`, shows its substeps, three columns in.
+4. Under any item that a pending request names with `@N`, the words of that request, in cyan: `▸` while queued, `▹` dimmed once delivered.
+
+### wrapped: lines to rows
+
+`wrapped()` breaks each line to the width of the text area. Continuation rows are indented two columns past the line's own indent. The label and margin note stay on the first row only.
+
+### visible_rows: what fits, and what stays pinned
+
+Given the scroll offset and the height available, `visible_rows()` decides what to show:
+
+- Once the top of the Waiting on you section scrolls to the top of the pane, the whole section stays pinned there, provided it takes less than half the height. The rest of the status scrolls under it.
+- The last heading scrolled past (an unindented line, such as the current step above its substeps) is pinned too, underlined.
+- A dotted rule ends the pinned rows. Pinned rows take rows of their own and never cover the rows below them.
+
+`scroll_limit()` finds the furthest scroll that still brings the last row into view.
+
+### draw: rows to columns
+
+```
+col 0      4                                                 W-4      W-1
+    │ @12 │ ▶ Current step text, wrapped within the text area  │  │  3m │
+    └─┬───┘                                                    └──┬────┘
+   label gutter (LABEL_GUTTER_WIDTH = 4):                  right margin (RIGHT_MARGIN_WIDTH = 4):
+   @N right-aligned in 3 columns, then a blank one          a blank column, then the margin note,
+   ↑/↓ scroll arrows at column 0 when no label is there     right-aligned in 3 columns
+```
+
+- Text starts at column 4 and stops four columns short of the right edge, so the labels and margin notes appear or disappear without moving any text.
+- `usable_size()` returns the width less the right margin, and every other width is worked out from it.
+
+Below the status is the bottom area, fixed to the foot of the pane:
+
+1. Requests that name no item on screen, if any, under a dotted rule.
+2. A rule, the input line (`❯`), wrapped as you type, and another rule.
+3. The footer: how long ago the status changed, whether Claude is working, waiting on a dialog or idle, and a hint. The hint depends on what is open: the answer box's keys, "not updating while the input has @", or "Tab to answer · type @…".
+
+### The answer box
+
+When the last `@N` before the cursor names a question, `answer_box_at_cursor()` returns an `AnswerBox`. It is drawn over the bottom of the status, just above the input line, from the pane's left edge. The box shows the question, its options with `❯` at the chosen one, and a hint:
+
+- `@N` of a question: ↑/↓ choose an option, and Enter sends the line with that option's text after the `@N`. Typing on hides the box, and what you type becomes an answer of your own.
+- `@N` of an option: the box opens with that option chosen, and words after the `@N` are a comment on it. ↑/↓ rewrite the `@N` to another option's number, so the comment stays.
+- Tab types `@N ` of the first question, and Tab or Shift+Tab right after it moves to the next or previous question.
+- Esc hides the box until the line is edited. `ESCDELAY` is set to 25 ms, so a bare Esc doesn't hold back the keys typed after it.
+
+### Keys and the mouse
+
+The viewer turns on SGR mouse reports itself, because the curses some Pythons link lacks wheel-down. `read_mouse_report()` reads a report and `parse_mouse_report()` turns it into rows to scroll or a clicked row. A click on a row that `fold_key_by_line` knows opens or folds that run of steps. Ctrl+O opens every fold, or folds them all when all are open.
+
+The rest goes to `InputLine.press()`: editing keys, ↑/↓ through history, Ctrl+V to paste an image, and Enter to queue the line.
+
+### Following the session
+
+`ClaudeProcess` reads `~/.claude/sessions/<pid>.json`, which is undocumented, to learn the session's current id and whether Claude is busy, waiting or idle. After `/clear` or `/resume` the id changes, and the viewer switches to that session's files. `SessionTitle` reads the transcript for the session's title and puts it in the pane's title bar.
