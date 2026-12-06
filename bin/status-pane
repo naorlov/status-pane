@@ -542,21 +542,26 @@ def main(screen: curses.window) -> None:
         bottom.append((f"  {footer}", curses.A_DIM))
         draw(screen, body, bottom, scroll)
         screen.move(height - 2 - len(draft_rows) + line.cursor // row_width, 2 + line.cursor % row_width)
-        try:
-            key = screen.get_wch()
-        except curses.error:
-            continue
-        if key == "\x1b":
-            scroll += wheel_rows(screen)
-        elif key == curses.KEY_MOUSE:
-            # Newer terminfo maps the SGR mouse prefix "\x1b[<" to KEY_MOUSE.
-            scroll += wheel_rows(screen, "[<")
-        elif key == curses.KEY_PPAGE:
-            scroll -= body_height // 2
-        elif key == curses.KEY_NPAGE:
-            scroll += body_height // 2
-        else:
-            line.press(key, numbered_items)
+        # Every key that has already arrived is handled before the next redraw,
+        # so a paste is drawn in one redraw, not one key at a time.
+        screen.timeout(500)
+        while True:
+            try:
+                key = screen.get_wch()
+            except curses.error:
+                break
+            if key == "\x1b":
+                scroll += wheel_rows(screen)
+            elif key == curses.KEY_MOUSE:
+                # Newer terminfo maps the SGR mouse prefix "\x1b[<" to KEY_MOUSE.
+                scroll += wheel_rows(screen, "[<")
+            elif key == curses.KEY_PPAGE:
+                scroll -= body_height // 2
+            elif key == curses.KEY_NPAGE:
+                scroll += body_height // 2
+            else:
+                line.press(key, numbered_items)
+            screen.timeout(0)
 
 
 if __name__ == "__main__":
