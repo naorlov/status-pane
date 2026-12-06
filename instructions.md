@@ -35,3 +35,12 @@ options indented under it as `- ` items, one per option. The user picks one or t
 of their own, which reaches you as `@N ("question")` followed by the answer.
 A handoff or summary written for a later session ends with the status file copied word for
 word, so the agreed steps survive a restart.
+
+When the user asks for a plan to review, or a design should be agreed before you build it, write
+it as markdown, ADR-like (context, decision, consequences), to `~/.claude/status/<session id>.plan`
+and keep the status file current as usual. The pane shows the plan in place of the status, and the
+user comments on its lines: a comment arrives as a request whose `@N` is followed by the plan line
+it is about. Answer it by editing the plan, or with a question. Ask either under Waiting on you, or
+as a `- [ ]` item in the plan's `## Open questions` section, ticked `- [x]` once settled; the pane
+counts the unticked ones. Don't implement until a request says the plan is approved: the pane has
+then moved it to `<session id>.plan.approved`, and the user can reopen it there.

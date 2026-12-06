@@ -747,3 +747,208 @@ def test_without_a_session_id_inside_rex_it_follows_the_claude_in_its_tab(home: 
         assert "elsewhere" not in pane.wait_for(lambda text: "The session in the same tab" in text)
     finally:
         pane.close()
+
+
+PLAN = """# Plan
+
+## Decision
+Keep the plan apart from the status.
+
+## Open questions
+- [ ] Keep every approved plan?
+- [x] Name of the file
+"""
+
+
+def open_plan(home: Path) -> Pane:
+    write_steps(home, 2)
+    pane = Pane(home)
+    status_file(home).with_suffix(".plan").write_text(PLAN)
+    try:
+        pane.wait_for(lambda text: "Plan under review" in text)
+    except AssertionError:
+        pane.close()
+        raise
+    return pane
+
+
+def test_a_plan_for_review_replaces_the_status_and_counts_its_open_questions(home: Path) -> None:
+    pane = open_plan(home)
+    try:
+        text = pane.text()
+        assert "Decision" in text and "## Decision" not in text
+        assert "○ Keep every approved plan?" in text and "✓ Name of the file" in text
+        assert "Plan under review · 1 unanswered question · Ctrl+A" in text
+        assert "Step 1" not in text
+    finally:
+        pane.close()
+
+
+def test_a_comment_is_typed_under_the_selected_line_and_queued_with_its_text(home: Path) -> None:
+    pane = open_plan(home)
+    try:
+        pane.press("Down", "Down")
+        pane.type("why apart?")
+        rows = pane.rows()
+        comment = next(i for i, row in enumerate(rows) if "❯ why apart?" in row)
+        assert "Keep the plan apart from the status." in rows[comment - 1]
+        pane.press("Enter")
+        rows = pane.wait_for(lambda text: "▶ why apart?" in text).split("\n")
+        sent = next(i for i, row in enumerate(rows) if "▶ why apart?" in row)
+        assert "Keep the plan apart from the status." in rows[sent - 1]
+        assert status_file(home).with_suffix(".inbox").read_text() == '@3 ("Keep the plan apart from the status.") why apart?\n'
+    finally:
+        pane.close()
+
+
+def test_typing_a_slash_lists_the_commands(home: Path) -> None:
+    pane = open_plan(home)
+    try:
+        pane.type("/")
+        pane.wait_for(lambda text: "/approve" in text and "/status" in text and "/plan" not in text)
+        pane.type("st")
+        text = pane.wait_for(lambda text: "/approve" not in text)
+        assert "❯ /status" in text
+        pane.press("Enter")
+        pane.wait_for(lambda text: "Step 1" in text)
+    finally:
+        pane.close()
+
+
+def test_ctrl_a_and_enter_approve_the_plan_and_ctrl_t_reopens_it(home: Path) -> None:
+    pane = open_plan(home)
+    try:
+        pane.press("C-a")
+        pane.type(" looks good")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "Step 1" in text)
+        plan = status_file(home).with_suffix(".plan")
+        assert not plan.exists() and status_file(home).with_suffix(".plan.approved").read_text() == PLAN
+        assert status_file(home).with_suffix(".inbox").read_text().startswith("The plan is approved")
+        assert "looks good" in status_file(home).with_suffix(".inbox").read_text()
+        pane.press("C-t")
+        pane.wait_for(lambda text: "Approved plan" in text and "Decision" in text)
+    finally:
+        pane.close()
+
+
+def test_slash_help_and_slash_shortcuts_open_a_box_that_any_key_closes(pane: Pane, home: Path) -> None:
+    pane.type("/sh")
+    pane.wait_for(lambda text: "❯ /shortcuts" in text and "/help" not in text)
+    pane.press("Enter")
+    pane.wait_for(lambda text: "Shortcuts" in text and "Ctrl+V" in text)
+    pane.type("x")
+    pane.wait_for(lambda text: "Shortcuts" not in text)
+    assert pane.input_line() == "❯"
+    pane.type("/help")
+    pane.press("Enter")
+    pane.wait_for(lambda text: "─ Help" in text)
+    assert not status_file(home).with_suffix(".inbox").exists()
+
+
+def test_at_numbers_of_plan_lines_select_them_and_the_comment_goes_under_the_first(home: Path) -> None:
+    pane = open_plan(home)
+    try:
+        pane.type("@5 and @3 both")
+        rows = pane.rows()
+        comment = next(i for i, row in enumerate(rows) if "❯ @5 and @3 both" in row)
+        assert "Keep the plan apart from the status." in rows[comment - 1]
+        highlighted = [row for row in pane.text_with_styles().split("\n") if "\x1b[7m" in row]
+        assert len(highlighted) == 2 and "Keep every approved plan?" in highlighted[1]
+        pane.press("Enter")
+        pane.wait_for(lambda text: "❯ @5" not in text)
+        assert status_file(home).with_suffix(".inbox").read_text() == '@5 ("- [ ] Keep every approved plan?") and @3 ("Keep the plan apart from the status.") both\n'
+    finally:
+        pane.close()
+
+
+def test_ctrl_t_without_a_plan_says_there_is_none(pane: Pane) -> None:
+    pane.press("C-t")
+    pane.wait_for(lambda text: "No plan in this session yet" in text and "No plan ·" not in text)
+    pane.type("/")
+    pane.wait_for(lambda text: "/status" in text)
+
+
+def test_a_command_typed_in_a_plan_goes_in_the_input_line_at_the_bottom(home: Path) -> None:
+    pane = open_plan(home)
+    try:
+        pane.type("/he")
+        pane.wait_for(lambda text: "❯ /help" in text)
+        assert pane.cursor() == (5, [row.rstrip() for row in pane.rows()].index("❯ /he"))
+    finally:
+        pane.close()
+
+
+def test_slash_reject_saves_the_plan_as_rejected_and_shows_the_status(home: Path) -> None:
+    pane = open_plan(home)
+    try:
+        pane.type("/reject too big")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "Step 1" in text)
+        assert status_file(home).with_suffix(".plan.rejected").read_text() == PLAN
+        assert status_file(home).with_suffix(".inbox").read_text().startswith("The plan is rejected: don't implement it.")
+        pane.press("C-t")
+        pane.wait_for(lambda text: "Rejected plan" in text)
+    finally:
+        pane.close()
+
+
+def test_each_view_shows_only_its_own_requests(home: Path) -> None:
+    pane = open_plan(home)
+    status_file(home).with_suffix(".inbox").write_text('@3 ("Keep the plan apart from the status.") why apart?\nunrelated request\n')
+    try:
+        text = pane.wait_for(lambda text: "why apart?" in text)
+        assert "unrelated request" not in text
+        pane.press("C-t")
+        text = pane.wait_for(lambda text: "unrelated request" in text)
+        assert "why apart?" not in text
+    finally:
+        pane.close()
+
+
+def test_a_selected_heading_keeps_the_blank_line_after_it(home: Path) -> None:
+    pane = open_plan(home)
+    try:
+        rows = [row.strip() for row in pane.rows()]
+        assert rows[rows.index("Plan") + 1] == ""
+    finally:
+        pane.close()
+
+
+def test_left_folds_the_selected_lines_section_and_right_unfolds_it(home: Path) -> None:
+    pane = open_plan(home)
+    try:
+        pane.press("Down", "Down")
+        pane.press("Left")
+        text = pane.wait_for(lambda text: "Keep the plan apart" not in text)
+        assert next(row for row in text.split("\n") if "Decision" in row).endswith("▶")
+        pane.press("Right")
+        pane.wait_for(lambda text: "Keep the plan apart" in text)
+    finally:
+        pane.close()
+
+
+def test_ctrl_g_asks_for_a_pause_and_slash_resume_ends_it(pane: Pane, home: Path) -> None:
+    pause = status_file(home).with_suffix(".pause")
+    pane.press("C-g")
+    pane.wait_for(lambda text: "Pausing after the current tool call" in text)
+    assert pause.exists()
+    # What the plugin does once the running tool call ends.
+    pause.rename(status_file(home).with_suffix(".paused"))
+    pane.wait_for(lambda text: "Paused · Ctrl+G or /resume to carry on" in text)
+    pane.type("/resume")
+    pane.press("Enter")
+    pane.wait_for(lambda text: "Paused" not in text)
+    assert not status_file(home).with_suffix(".paused").exists()
+    assert status_file(home).with_suffix(".inbox").read_text() == "The pause is over: carry on with the current step.\n"
+
+
+def test_the_pause_line_shows_above_the_plan_status_line(home: Path) -> None:
+    pane = open_plan(home)
+    try:
+        pane.type("/pause")
+        pane.press("Enter")
+        rows = pane.wait_for(lambda text: "Pausing" in text).split("\n")
+        assert "Pausing" in rows[0] and "Plan under review" in rows[1] and rows[2].startswith("─")
+    finally:
+        pane.close()

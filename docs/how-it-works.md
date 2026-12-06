@@ -20,6 +20,10 @@ All are named after the Claude session id.
 | `<id>.draft` | viewer | A half-typed line, saved on every key |
 | `<id>.images/N.png` | viewer | Pasted images; a request carries their paths |
 | `<id>.times` | viewer | When each step was first seen current and finished, for the durations in the right margin |
+| `<id>.plan` | Claude | A plan under review, in Markdown; while it exists the pane shows it in place of the status |
+| `<id>.plan.approved` | viewer | The plan once approved, renamed from `<id>.plan`; Ctrl+T or `/plan` shows it |
+| `<id>.pause` | viewer | Asks Claude to stop after the tool call it is running; Ctrl+G or `/pause` writes it, and again cancels it |
+| `<id>.paused` | plugin or viewer | The pause took effect: the plugin renames `<id>.pause` to it as it ends the turn, the viewer when the turn ended without a tool call; `/resume` deletes it and queues a request to carry on |
 | `<id>.waiter.pid` | plugin or waiter | The pid of whatever delivers the inbox, so the hook knows something will |
 
 ## Delivering a request
@@ -28,6 +32,8 @@ All are named after the Claude session id.
 2. The `status-pane-inbox` plugin checks the inbox. Only when the session is idle does it rename the inbox to `<id>.inbox.taken`, submit its lines as a prompt, and append them to `<id>.delivered`. Renaming first means a line typed meanwhile goes into a fresh inbox instead of being lost.
 3. Without the plugin, `status-pane-inbox-wait`, run in the background, does the same: it waits until the inbox has something in it, prints it, and exits, which wakes the session.
 4. Whenever a turn ends with requests in the inbox, `status-gate.py` hands them over itself, even with the plugin running. The plugin waits for an idle session, and a run of back-to-back turns, such as subagent reports arriving one after another, can put that off for long. The chat then shows them as a Stop hook message rather than as typed.
+
+5. While Claude works, the plugin's `tool.call` hook takes the inbox after every tool call and hands its requests to Claude as context on that call's result, which Claude reads on its next step. The plugin keeps them by the call's `tool_use_id` and draws them under that call's result in the chat. With nothing queued, it leaves the result alone.
 
 Each way moves the requests to `<id>.delivered`, so the pane can tell what Claude has: a request still in the inbox shows `▶` and counts in the footer as not yet seen by Claude, and a delivered one shows `▷`, dimmed, with `✓` in the right margin.
 
@@ -127,6 +133,19 @@ When the last `@N` before the cursor names a question, `answer_box_at_cursor()` 
 The viewer turns on SGR mouse reports itself, because the curses some Pythons link lacks wheel-down. `read_mouse_report()` reads a report and `parse_mouse_report()` turns it into rows to scroll or a clicked row. A click on a row that `fold_key_by_line` knows opens or folds that run of steps. Ctrl+O opens every fold, or folds them all when all are open.
 
 The rest goes to `InputLine.press()`: editing keys, ↑/↓ through history, Ctrl+V to paste an image, and Enter to queue the line.
+
+### Plan mode
+
+While `<id>.plan` exists, or after Ctrl+T, the body is the Waiting on you section from `render()` followed by `render_plan()`'s lines in place of the goal and steps:
+
+- `style_plan_line()` styles one Markdown line at a time: a heading bold at the left edge without its `#`s, list items with `•`, `○` or `✓`, quotes with `│`, code dimmed; everything but headings is two columns in, so `visible_rows()` pins the last heading scrolled past. Code fences are dropped.
+- Each non-blank line is an item after the questions in `numbered_items`, so a comment is an ordinary request: Enter puts `@N` of the selected line before the typed words, and `words_by_item()` draws them under that line.
+- The selected line is in reverse video. Under it `render_plan()` leaves a row labelled `COMMENT_DRAFT_LABEL`, which `main()` replaces after wrapping with the line being typed, if any, and the cursor goes there. There is no input line at the bottom.
+- An `@N` of plan lines in the line being typed selects them all (`mentioned_plan_lines()`), and the comment goes under the first. A line starting with `/` is a command, so it is typed in the input line at the bottom instead.
+- ← adds the heading of the selected line's section to `folded_sections`, and `render_plan()` then skips the section's lines up to the next heading of its level or above, with ▶ in the heading's margin; → removes it.
+- `scroll_to_show()` keeps the selected line and the comment under it in view after ↑/↓ or a key.
+- `plan_status_rows()` makes the line fixed above the plan: under review or approved, the unanswered questions (Waiting on you and the plan's unticked Open questions), the open comments and how to approve. `draw()` takes it as `top`.
+- `/approve` renames `<id>.plan` to `<id>.plan.approved` and queues the approval; `slash_commands()` lists the commands that apply, `/help` and `/shortcuts` in either view, which `command_rows()` draws above the footer while the line is a bare `/word`.
 
 ### Following the session
 

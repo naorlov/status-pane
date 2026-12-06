@@ -32,6 +32,15 @@ options, if it has any: up and down choose one, Enter sends the line with it aft
 answer of one's own instead, and Escape hides the box. An @N of an option shows the box with it
 chosen; words after it are a comment on it, and up and down make the @N name another option. Tab types @N of the first question, and
 Tab or Shift+Tab right after it moves to the next or previous one.
+
+When Claude writes a plan for review to <session id>.plan, the pane shows it as markdown, under the
+Waiting on you questions: up and down select a line, and what the user types is a comment on it,
+typed under it and queued as an @N of that line. A line above the plan says whether it is under
+review, how many questions wait on the user, counting the unchecked `- [ ]` items of the plan's Open
+questions section, how many comments are open, and how to approve. /approve, or Ctrl+A and Enter, renames the plan to
+<session id>.plan.approved, tells Claude to implement it and shows the status again; /plan, /status
+or Ctrl+T switch between the plan and the status. An @N of plan lines in the comment selects them,
+and a command is typed at the bottom. Typing / lists the commands.
 """
 
 from __future__ import annotations
@@ -79,6 +88,14 @@ MARKS = {"x": "✓", ">": "▶", "~": "▷", " ": "○"}
 CURRENT_STEP_STATES = {">", "~"}
 CURRENT, WAITING, QUEUED, CONTRADICTED, ITEM_NUMBER = 1, 2, 3, 4, 5
 MOUSE_REPORTS_ON, MOUSE_REPORTS_OFF = "\x1b[?1000h\x1b[?1006h", "\x1b[?1000l\x1b[?1006l"
+FENCE_PATTERN = re.compile(r"^\s*(```|~~~)")
+HEADING_PATTERN = re.compile(r"^(#{1,6})\s+(.*)$")
+LIST_ITEM_PATTERN = re.compile(r"^(\s*)[-*+] (?:\[([ xX])\] )?(.*)$")
+PLAN_OPEN_QUESTION_PATTERN = re.compile(r"^\s*[-*+] \[ \] ")
+COMMAND_PREFIX_PATTERN = re.compile(r"^/\S*$")
+NO_PLAN_TEXT = "No plan in this session yet. Ask Claude for one to review, and it shows here."
+# Stands in the plan's lines for the comment being typed under the selected line.
+COMMENT_DRAFT_LABEL = "\0draft"
 
 
 @dataclass
@@ -288,7 +305,7 @@ def render(
     """
     fold_key_by_line: dict[str, str] = {}
     numbered_items: list[str] = []
-    lines = [Row(" ".join(status.goal), curses.A_BOLD), Row("", 0)]
+    lines = [Row(" ".join(status.goal), curses.A_BOLD), Row("", 0)] if status.goal else []
 
     def add_item(line: tuple[str, int], item: str, margin_note: str = "") -> None:
         numbered_items.append(item)
@@ -353,6 +370,197 @@ def render(
 
     add_steps(status.steps, "", 2)
     return lines, numbered_items, fold_key_by_line
+
+
+def split_plan_lines(text: str) -> list[tuple[str, bool]]:
+    """The plan's lines without code fences, each with whether it is code; a blank line is empty."""
+    found, in_code = [], False
+    for source in text.splitlines():
+        if FENCE_PATTERN.match(source):
+            in_code = not in_code
+        else:
+            found.append((source.rstrip(), in_code))
+    return found
+
+
+def style_plan_line(source: str, in_code: bool) -> tuple[str, int]:
+    """A plan line as drawn: a heading at the left edge without its #s, anything else two columns in."""
+    if in_code:
+        return "  " + source, curses.A_DIM
+    if heading := HEADING_PATTERN.match(source):
+        return heading[2], curses.A_BOLD | (curses.A_UNDERLINE if len(heading[1]) == 1 else 0)
+    if item := LIST_ITEM_PATTERN.match(source):
+        indent, box, text = item.groups()
+        mark = "•" if box is None else "○" if box == " " else "✓"
+        return f"  {indent}{mark} {text}", curses.A_DIM if mark == "✓" else 0
+    if source.startswith(">"):
+        return "  │ " + source[1:].strip(), curses.A_DIM
+    return "  " + source.strip(), 0
+
+
+def render_plan(
+    text: str,
+    numbered_items: list[str],
+    numbered: bool,
+    request_lines_by_item: dict[str, list[tuple[str, int, str]]],
+    selected: int,
+    mentioned: Collection[int] = (),
+    folded_sections: Collection[str] = (),
+) -> tuple[list[Row], list[str], list[int | None], int]:
+    """
+    The plan as lines; the text of each line that can be selected, which are also added to
+    ``numbered_items``; for each, the index of the heading whose section it is in; and ``selected``
+    kept within them. The pending requests about a line are drawn under it, and after them, under
+    the ``selected`` line, a placeholder labelled COMMENT_DRAFT_LABEL for the comment being typed. The
+    lines at the ``mentioned`` indexes are highlighted like the selected one. A heading in
+    ``folded_sections`` hides its section, up to the next heading of its level or above.
+    """
+    visible: list[tuple[str, bool, bool]] = []
+    folded_level = None
+    for source, in_code in split_plan_lines(text):
+        heading = None if in_code else HEADING_PATTERN.match(source)
+        if folded_level is not None and not (heading and len(heading[1]) <= folded_level):
+            continue
+        folded_level = len(heading[1]) if heading and source.strip() in folded_sections else None
+        visible.append((source, in_code, bool(heading)))
+    selected = min(selected, max(sum(bool(source.strip()) for source, _, _ in visible) - 1, 0))
+    lines: list[Row] = []
+    selectable: list[str] = []
+    heading_of: list[int | None] = []
+    current_heading = None
+    for source, in_code, is_plan_heading in visible:
+        if not source.strip():
+            if lines and (lines[-1].text or lines[-1].label == COMMENT_DRAFT_LABEL):
+                lines.append(Row("", 0))
+            continue
+        shown, attr = style_plan_line(source, in_code)
+        item = source.strip()
+        numbered_items.append(item)
+        indent = " " * (len(shown) - len(shown.lstrip()) + 2)
+        if len(selectable) == selected or len(selectable) in mentioned:
+            attr |= curses.A_REVERSE
+        folded = is_plan_heading and item in folded_sections
+        lines.append(Row(shown, attr, f"@{len(numbered_items)}" if numbered else "", "▶" if folded else ""))
+        lines.extend(Row(f"{indent}{words}", request_attr, "", note) for words, request_attr, note in request_lines_by_item.get(item, []))
+        if len(selectable) == selected:
+            # Its margin note carries the indent the comment is typed at.
+            lines.append(Row("", 0, COMMENT_DRAFT_LABEL, indent))
+        if folded:
+            lines.append(Row("", 0))
+        current_heading = len(selectable) if is_plan_heading else current_heading
+        heading_of.append(current_heading)
+        selectable.append(item)
+    return lines, selectable, heading_of, selected
+
+
+def mentioned_plan_lines(draft: str, first_plan_number: int, plan_line_count: int) -> list[int]:
+    """The indexes of the plan lines the draft names with @N, in plan order; the plan's first line is @``first_plan_number``."""
+    numbers = {int(match[1]) - first_plan_number for match in REFERENCE_PATTERN.finditer(draft)}
+    return sorted(index for index in numbers if 0 <= index < plan_line_count)
+
+
+def plan_status_rows(
+    plan_text: str, under_review: bool, plan_file: Path, waiting_count: int, requests: list[tuple], plan_items: list[str], width: int
+) -> list[tuple[str, int]]:
+    """
+    The line above the plan: whether it is under review, how many questions wait on the user, here
+    and in the plan's Open questions, how many comments on its lines Claude hasn't answered yet,
+    and how to approve it.
+    """
+    def counted(count: int, noun: str) -> list[str]:
+        return [f"{count} {noun}{'s' * (count > 1)}"] if count else []
+
+    unanswered = waiting_count + plan_open_question_count(plan_text) if under_review else waiting_count
+    comments = sum(bool(set(words_by_item(request[0])) & set(plan_items)) for request in requests)
+    decision = plan_file.suffix[1:].capitalize()
+    parts = ["Plan under review" if under_review else f"{decision} plan" if plan_file.exists() else "No plan"]
+    parts += counted(unanswered, "unanswered question") + counted(comments, "open comment")
+    parts += ["Ctrl+A to approve"] if under_review else []
+    return [(" " * LABEL_GUTTER_WIDTH + " · ".join(parts), curses.A_BOLD), ("─" * width, curses.A_DIM)]
+
+
+def plan_open_question_count(text: str) -> int:
+    """The unchecked `- [ ]` items under the plan's Open questions heading."""
+    count, in_section = 0, False
+    for source in text.splitlines():
+        if heading := HEADING_PATTERN.match(source):
+            in_section = heading[2].strip().lower() == "open questions"
+        elif in_section and PLAN_OPEN_QUESTION_PATTERN.match(source):
+            count += 1
+    return count
+
+
+def slash_commands(plan_under_review: bool, plan_shown: bool, pause_state: str) -> list[tuple[str, str]]:
+    """The slash commands that apply now, with what each does."""
+    pause = ("/resume", "Let Claude carry on") if pause_state else ("/pause", "Stop Claude after the tool call it is running")
+    found = [("/approve", "Approve the plan and have Claude implement it"), ("/reject", "Reject the plan and tell Claude not to implement it")] if plan_under_review else []
+    found.append(("/status", "Switch to the status") if plan_shown else ("/plan", "Switch to the plan"))
+    return found + [pause, ("/help", "What the pane does"), ("/shortcuts", "The keys")]
+
+
+def pause_rows(pause_state: str, width: int) -> list[tuple[str, int]]:
+    """The line above the status or plan while Claude is pausing or paused; none otherwise."""
+    if not pause_state:
+        return []
+    text = "Pausing after the current tool call · Ctrl+G or /resume cancels" if pause_state == "pausing" else "Paused · Ctrl+G or /resume to carry on"
+    return [(" " * LABEL_GUTTER_WIDTH + text, curses.color_pair(CURRENT) | curses.A_BOLD), ("─" * width, curses.A_DIM)]
+
+
+def toggle_pause(pause_file: Path, line: InputLine, typed: str) -> None:
+    """Asks Claude to pause, or, when it is pausing or paused, cancels that and lets it carry on."""
+    paused_file = pause_file.with_suffix(".paused")
+    if paused_file.exists():
+        paused_file.unlink()
+        line.send("The pause is over: carry on with the current step.", typed)
+    elif pause_file.exists():
+        pause_file.unlink()
+    else:
+        pause_file.touch()
+
+
+HELP_TEXT = [
+    "This pane shows the session's status: its goal, what waits on you, and its steps. A line typed here and sent with Enter waits for Claude, who takes it when its turn ends.",
+    "@N names item N, so the request keeps meaning it after the plan changes. Tab answers a question under Waiting on you.",
+    "When Claude writes a plan for review, it shows here in place of the status: ↑↓ pick a line, and what you type is a comment on it. /approve hands the plan back to be implemented.",
+    "Typing / lists the commands. /shortcuts lists the keys.",
+]
+SHORTCUTS_TEXT = [
+    "Enter       send the line, or run a command",
+    "↑ ↓         earlier lines; in a plan, pick a line",
+    "← →         in a plan, fold and unfold the line's section",
+    "← → Ctrl+E  move in the line; Ctrl+W deletes a word",
+    "Tab         next question to answer; Shift+Tab previous",
+    "Ctrl+V      paste an image",
+    "Ctrl+O      open or fold every run of finished steps",
+    "Ctrl+A      approve the plan; /reject rejects it",
+    "Ctrl+T      switch between the plan and the status",
+    "Ctrl+G      pause Claude after its tool call; again to resume",
+    "PgUp PgDn   scroll; so does the mouse wheel",
+    "Esc         hide a box",
+]
+
+
+def text_box_rows(title: str, paragraphs: list[str], width: int) -> list[tuple[str, int]]:
+    """``paragraphs`` in a box ``width`` wide with ``title`` in its border, and a hint to close it."""
+    inner = width - 4
+    title = f"─ {title} "
+    body = []
+    for paragraph in paragraphs:
+        body += [(part, 0) for part in textwrap.wrap(paragraph, inner, subsequent_indent=" " * 12 if "  " in paragraph else "")]
+    body += [("", 0), ("any key closes", curses.A_DIM)]
+    return [
+        ("╭" + title + "─" * (width - 2 - len(title)) + "╮", curses.A_DIM),
+        *((f"│ {text.ljust(inner)} │", attr) for text, attr in body),
+        ("╰" + "─" * (width - 2) + "╯", curses.A_DIM),
+    ]
+
+
+def command_rows(commands: list[tuple[str, str]], choice: int, width: int) -> list[tuple[str, int]]:
+    name_width = max(len(name) for name, _ in commands) + 2
+    return [
+        (f"{'❯' if n == choice else ' '} {name.ljust(name_width)}{description}"[: width].ljust(width), curses.color_pair(ITEM_NUMBER) | curses.A_BOLD if n == choice else curses.A_DIM)
+        for n, (name, description) in enumerate(commands)
+    ]
 
 
 def expand_references(request: str, numbered_items: list[str]) -> str:
@@ -557,12 +765,17 @@ class InputLine:
                 self.cursor += len(placeholder) - (match.end() - match.start())
 
     def queue(self, typed: str, numbered_items: list[str]) -> None:
-        sent = expand_references(expand_images(typed, self.images_dir), numbered_items)
+        self.send(expand_references(expand_images(typed, self.images_dir), numbered_items), typed)
+
+    def send(self, sent: str, typed: str) -> None:
+        """Queues ``sent`` for Claude, keeps ``typed`` in the history and empties the line."""
         for file, text in ((self.inbox, sent), (self.inbox.with_suffix(".history"), typed)):
             with file.open("a") as f:
                 f.write(text + "\n")
         self.history.append(typed)
         self.history_index = len(self.history)
+        self.draft, self.cursor = "", 0
+        self.save_draft()
 
     def press(self, key: str | int, numbered_items: list[str]) -> None:
         before, after = self.draft[: self.cursor], self.draft[self.cursor :]
@@ -723,6 +936,24 @@ def is_heading(row: Row) -> bool:
     return bool(row[0]) and not row[0][0].isspace()
 
 
+def first_unpinned_row(body: list[Row], scroll: int, height: int) -> int:
+    """The index in ``body`` of the first row shown under the pinned ones at ``scroll``."""
+    section = waiting_on_you_span(body)
+    if section and scroll > section[0] and section[1] - section[0] < height // 2:
+        return section[1] + scroll - section[0]
+    return scroll
+
+
+def scroll_to_show(body: list[Row], first: int, last: int, scroll: int, height: int) -> int:
+    """The scroll nearest ``scroll`` that shows the rows from ``first`` to ``last``."""
+    while scroll > 0 and first_unpinned_row(body, scroll, height) > first:
+        scroll -= 1
+    limit = scroll_limit(body, height)
+    while scroll < limit and visible_rows(body, scroll, height)[1] <= last:
+        scroll += 1
+    return scroll
+
+
 def visible_rows(body: list[Row], scroll: int, height: int) -> tuple[list[Row], int]:
     """
     The rows that fit ``height`` at ``scroll``, and the index in ``body`` of the row after the last
@@ -731,14 +962,13 @@ def visible_rows(body: list[Row], scroll: int, height: int) -> tuple[list[Row], 
     Pinned rows come before a dotted line and cover none of the rows after them.
     """
     section = waiting_on_you_span(body)
-    pinned: list[Row] = []
-    first = scroll
-    if section and scroll > section[0] and section[1] - section[0] < height // 2:
-        pinned = body[section[0] : section[1]]
-        first = section[1] + scroll - section[0]
+    first = first_unpinned_row(body, scroll, height)
+    pinned: list[Row] = body[section[0] : section[1]] if section and first != scroll else []
     heading_area = body[section[1] if pinned else 0 : first]
     headings = [row for row in heading_area if is_heading(row) and row[1] & curses.A_COLOR != curses.color_pair(WAITING)]
-    pinned += [row._replace(attr=row.attr | curses.A_UNDERLINE) for row in headings[-1:]]
+    # A heading pinned right above another one would say nothing about the rows under it.
+    if first < len(body) and not is_heading(body[first]):
+        pinned += [row._replace(attr=row.attr | curses.A_UNDERLINE) for row in headings[-1:]]
     if pinned:
         pinned.append(Row("┄" * 200, curses.A_DIM))
     shown = (pinned + body[first:])[:height]
@@ -766,13 +996,18 @@ def draw_margin_note(screen: curses.window, y: int, margin_note: str, attr: int)
 
 
 def draw(
-    screen: curses.window, body: list[Row], bottom: list[tuple], scroll: int
+    screen: curses.window, body: list[Row], bottom: list[tuple], scroll: int, header_rows: list[tuple[str, int]] = ()
 ) -> list[Row]:
-    """The status from row ``scroll`` above the fixed input area, with the rows visible_rows pins; returns the rows drawn."""
+    """
+    The status from row ``scroll`` between the fixed ``header_rows`` and the fixed input area, with
+    the rows visible_rows pins; returns the rows of ``body`` drawn.
+    """
     height, width = usable_size(screen)
     screen.erase()
-    shown, next_hidden_row = visible_rows(body, scroll, height - len(bottom))
-    for y, (text, attr, label, margin_note) in enumerate(shown):
+    for y, (text, attr) in enumerate(header_rows):
+        screen.addnstr(y, 0, text, width - 1, attr)
+    shown, next_hidden_row = visible_rows(body, scroll, height - len(bottom) - len(header_rows))
+    for y, (text, attr, label, margin_note) in enumerate(shown, len(header_rows)):
         # The indent, and the mark of an underlined line, are drawn without the underline: under a
         # mark from a fallback font it sits at another height than under the text.
         starts_with_request_mark = text.lstrip()[:1] in REQUEST_MARKS
@@ -784,9 +1019,9 @@ def draw(
         draw_margin_note(screen, y, margin_note, curses.A_DIM)
     # The scroll arrows give way to a label that fills the gutter.
     if scroll and len(shown[0][2]) < LABEL_GUTTER_WIDTH - 1:
-        screen.addstr(0, 0, "↑", curses.A_DIM)
+        screen.addstr(len(header_rows), 0, "↑", curses.A_DIM)
     if next_hidden_row < len(body) and len(shown[-1][2]) < LABEL_GUTTER_WIDTH - 1:
-        screen.addstr(len(shown) - 1, 0, "↓", curses.A_DIM)
+        screen.addstr(len(header_rows) + len(shown) - 1, 0, "↓", curses.A_DIM)
     for y, (text, attr, *margin_note) in enumerate(bottom, height - len(bottom)):
         screen.addnstr(y, 0, text, width - 1, attr)
         draw_margin_note(screen, y, "".join(margin_note), curses.A_DIM)
@@ -845,12 +1080,23 @@ def main(screen: curses.window) -> None:
     opened_folds: set[str] = set()
     # Escape hides the answer box until the line is edited.
     answer_box_hidden = False
+    plan_text: str | None = None
+    numbered_items: list[str] = []
+    plan_items: list[str] = []
+    plan_heading_of: list[int | None] = []
+    # The plan headings whose sections ← folded, by their text.
+    folded_sections: set[str] = set()
+    plan_shown = plan_was_under_review = scroll_to_selection = False
+    selected = command_choice = 0
+    # The title and paragraphs of the box /help or /shortcuts opened, until a key closes it.
+    text_box: tuple[str, list[str]] | None = None
     while True:
         claude.read()
         if claude.session_id != path.stem:
             path = STATUS_DIR / f"{claude.session_id}.md"
             line, session_title, step_times = InputLine.for_status_file(path), SessionTitle(path.stem), StepTimes.for_status_file(path)
             scroll, status, answer_box = 0, None, None
+            plan_text, plan_shown, plan_was_under_review, selected = None, False, False, 0
         title = session_title.read()
         if title != shown_title:
             sys.stdout.write(f"\x1b]0;{title}\x07")
@@ -864,6 +1110,20 @@ def main(screen: curses.window) -> None:
             status = parse(path.read_text()) if mtime else None
             if status:
                 step_times.record(status, time.time())
+        plan_file = path.with_suffix(".plan")
+        decided_plan_files = [file for file in (path.with_suffix(".plan.approved"), path.with_suffix(".plan.rejected")) if file.exists()]
+        plan_under_review = plan_file.exists()
+        # A plan Claude has just written for review is shown in place of the status.
+        if plan_under_review and not plan_was_under_review:
+            plan_shown, selected, scroll_to_selection = True, 0, True
+        plan_was_under_review = plan_under_review
+        # Without a plan under review, the last one approved or rejected; deciding a plan touches its file.
+        shown_plan_file = plan_file if plan_under_review else max(decided_plan_files, key=lambda file: file.stat().st_mtime, default=plan_file)
+        plan_exists = shown_plan_file.exists()
+        if not plan_shown:
+            plan_text = None
+        elif not numbered or plan_text is None:
+            plan_text = shown_plan_file.read_text() if plan_exists else NO_PLAN_TEXT
         queued = line.inbox.read_text().splitlines() if line.inbox.exists() else []
         # Requests delivered to Claude stay shown until it rewrites the status after them.
         delivered_file = path.with_suffix(".delivered")
@@ -882,12 +1142,40 @@ def main(screen: curses.window) -> None:
                 continue
             for item, words in words_by_item(request).items():
                 request_lines_by_item.setdefault(item, []).append((f"{mark} {words}", attr, margin_note))
-        lines, numbered_items, fold_key_by_line = render(status, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, opened_folds, step_times.durations(status, time.time()), picked_options) if status else ([], [], {})
+        # An @N of plan lines in the draft selects them, and the draft goes under the first.
+        mentioned = mentioned_plan_lines(line.draft, len(numbered_items) - len(plan_items) + 1, len(plan_items)) if plan_text is not None else []
+        selected = mentioned[0] if mentioned else selected
+        plan_items = []
+        if plan_text is not None:
+            questions_only = Status(waiting_on_you=status.waiting_on_you if status else [])
+            lines, numbered_items, fold_key_by_line = render(questions_only, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, picked_options=picked_options)
+            plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items, numbered, request_lines_by_item, selected, mentioned, folded_sections)
+            lines += plan_rows
+        else:
+            lines, numbered_items, fold_key_by_line = render(status, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, opened_folds, step_times.durations(status, time.time()), picked_options) if status else ([], [], {})
         body = wrapped(lines, width - LABEL_GUTTER_WIDTH)
+        # The comment being typed goes under the selected line, in place of the placeholder render_plan left there.
+        draft_at = next((i for i, row in enumerate(body) if row.label == COMMENT_DRAFT_LABEL), None)
+        # A command is no comment on a line, so it is typed in the input line at the bottom.
+        typing_inline = draft_at is not None and not line.draft.startswith("/")
+        if draft_at is not None:
+            draft_indent = len(body[draft_at].margin_note)
+            draft_width = max(width - LABEL_GUTTER_WIDTH - 1 - draft_indent - MARK_WIDTH, 1)
+            comment_rows = [
+                Row(f"{' ' * draft_indent}{' ' if i else '❯'} {line.draft[i : i + draft_width]}", curses.color_pair(QUEUED))
+                for i in range(0, len(line.draft) + 1, draft_width)
+            ] if line.draft and typing_inline else []
+            body[draft_at : draft_at + 1] = comment_rows
+            cursor_row = comment_rows[0] if comment_rows else body[draft_at - 1]
+            cursor_x = LABEL_GUTTER_WIDTH + (draft_indent + MARK_WIDTH + line.cursor % draft_width if comment_rows else draft_indent - 2)
+        # A comment on the plan shows only with the plan, and any other request only with the status.
+        plan_source = plan_text if plan_text is not None else shown_plan_file.read_text() if plan_exists else ""
+        plan_line_texts = {source.strip() for source, _ in split_plan_lines(plan_source)}
         requests_naming_no_shown_item = [
             (as_typed(request, numbered_items), mark, attr, margin_note)
             for request, mark, attr, margin_note in requests
             if not set(words_by_item(request)) & set(numbered_items)
+            and bool(set(words_by_item(request)) & plan_line_texts) == (plan_text is not None)
         ]
         row_width = width - 3
         draft_rows = [line.draft[i : i + row_width] for i in range(0, len(line.draft) + 1, row_width)]
@@ -899,28 +1187,62 @@ def main(screen: curses.window) -> None:
         if bottom:
             bottom.insert(0, ("┄" * (width - 1), curses.A_DIM))
         rule = ("─" * (width - 1), curses.A_DIM)
-        bottom += [rule, (f"❯ {draft_rows[0]}", 0), *((f"  {row}", 0) for row in draft_rows[1:]), rule]
-        body_height = height - len(bottom) - 1
+        bottom += [rule] if typing_inline else [rule, (f"❯ {draft_rows[0]}", 0), *((f"  {row}", 0) for row in draft_rows[1:]), rule]
+        pause_file = path.with_suffix(".pause")
+        # A turn that ended with no tool call to stop after is paused all the same.
+        if claude.state == "idle" and pause_file.exists():
+            pause_file.replace(path.with_suffix(".paused"))
+        pause_state = "pausing" if pause_file.exists() else "paused" if path.with_suffix(".paused").exists() else ""
+        header_rows = pause_rows(pause_state, width - 1)
+        if plan_text is not None:
+            # The pause's line goes above the plan's, under one rule.
+            header_rows = header_rows[:1] + plan_status_rows(plan_text, plan_under_review, shown_plan_file, len(open_questions), requests, plan_items, width - 1)
+        body_height = height - len(bottom) - 1 - len(header_rows)
         scroll = max(0, min(scroll, scroll_limit(body, body_height)))
-        footer = f"updated {format_age(time.time() - mtime)} ago" if mtime else f"waiting for {path}"
+        if draft_at is not None and scroll_to_selection:
+            scroll = scroll_to_show(body, draft_at - 1, draft_at - 1 + len(comment_rows), scroll, body_height)
+        scroll_to_selection = False
+        if plan_text is not None:
+            footer = ""
+        else:
+            footer = f"updated {format_age(time.time() - mtime)} ago" if mtime else f"waiting for {path}"
         if claude.state in CLAUDE_STATE_WORDS:
             footer += f" · Claude is {CLAUDE_STATE_WORDS[claude.state]}"
         if queued:
             footer += f" · {len(queued)} not yet seen by Claude"
+        commands = [c for c in slash_commands(plan_under_review, plan_text is not None, pause_state) if c[0].startswith(line.draft)] if COMMAND_PREFIX_PATTERN.match(line.draft) else []
+        command_choice = min(command_choice, max(len(commands) - 1, 0))
         if not answer_box_hidden:
             answer_box = answer_box_at_cursor(line, numbered_items, open_questions, answer_box)
-        if answer_box:
+        if commands:
+            footer = "↑↓ choose · Tab completes · Enter runs"
+        elif answer_box:
             footer = "↑↓ choose an answer · " * bool(answer_box.options) + "Enter sends · Esc hides"
         elif numbered and mtime:
             footer += " · not updating while the input has @"
+        elif plan_text is not None:
+            footer += " · ↑↓ pick, type to comment · ←→ fold · Ctrl+T status"
         elif status:
-            footer += " · Tab to answer" * bool(open_questions) + " · type @ to refer to an item by number"
-        bottom.append((f"  {footer}", curses.A_DIM))
-        shown = draw(screen, body, bottom, scroll)
-        screen.move(height - 2 - len(draft_rows) + line.cursor // row_width, 2 + line.cursor % row_width)
+            footer += " · Tab to answer" * bool(open_questions) + " · Ctrl+T plan" * plan_exists + " · type @ to refer to an item by number"
+        bottom.append((f"  {footer[3:] if footer.startswith(' · ') else footer}", curses.A_DIM))
+        shown = draw(screen, body, bottom, scroll, header_rows)
         if answer_box:
             draw_answer_box(screen, answer_box.rows(width - 1), height - len(bottom))
+        if text_box:
+            draw_answer_box(screen, text_box_rows(*text_box, width - 1), height - len(bottom))
+        if commands:
+            for y, (text, attr) in enumerate(command_rows(commands, command_choice, width - 1), height - len(bottom) - len(commands)):
+                screen.addstr(y, 0, text, attr)
+        # The selected line shows where a comment goes; the cursor shows only once one is typed.
+        try:
+            curses.curs_set(0 if typing_inline and not comment_rows else 1)
+        except curses.error:
+            pass
+        if not typing_inline:
             screen.move(height - 2 - len(draft_rows) + line.cursor // row_width, 2 + line.cursor % row_width)
+        elif any(row is cursor_row for row in shown):
+            y = len(header_rows) + next(y for y, row in enumerate(shown) if row is cursor_row)
+            screen.move(y + (line.cursor // draft_width if comment_rows else 0), cursor_x)
         # Every key that has already arrived is handled before the next redraw,
         # so a paste is drawn in one redraw, not one key at a time.
         screen.timeout(500)
@@ -929,20 +1251,73 @@ def main(screen: curses.window) -> None:
                 key = screen.get_wch()
             except curses.error:
                 break
-            if key in ("\x1b", curses.KEY_MOUSE):
+            if text_box and key not in ("\x1b", curses.KEY_MOUSE):
+                text_box = None
+            elif key in ("\x1b", curses.KEY_MOUSE):
                 # Newer terminfo maps the SGR mouse prefix "\x1b[<" to KEY_MOUSE.
                 report = read_mouse_report(screen, "[<" if key == curses.KEY_MOUSE else "")
+                if report is None:
+                    text_box = None
                 if report is None and answer_box:
                     answer_box, answer_box_hidden = None, True
                 rows, clicked_row = parse_mouse_report(report or "")
+                clicked_row = None if clicked_row is None else clicked_row - len(header_rows)
                 scroll += rows
-                clicked_text = shown[clicked_row][0].strip() if clicked_row is not None and clicked_row < len(shown) else ""
+                clicked_text = shown[clicked_row][0].strip() if clicked_row is not None and 0 <= clicked_row < len(shown) else ""
                 # A row that a long step wraps onto is the start of that step's line only on its first row.
                 fold_key = next((key for line, key in fold_key_by_line.items() if clicked_text and line.startswith(clicked_text)), None)
                 if fold_key:
                     opened_folds ^= {fold_key}
             elif key == "\x0f":
                 opened_folds = set() if set(fold_key_by_line.values()) <= opened_folds else opened_folds | set(fold_key_by_line.values())
+            elif commands and key in (curses.KEY_UP, curses.KEY_DOWN):
+                command_choice = min(max(command_choice + (1 if key == curses.KEY_DOWN else -1), 0), len(commands) - 1)
+            elif commands and key == "\t":
+                line.draft = commands[command_choice][0] + " "
+                line.cursor = len(line.draft)
+                line.save_draft()
+            elif key in ("\r", "\n", curses.KEY_ENTER) and (
+                command := commands[command_choice][0] if commands else next((name for name, _ in slash_commands(plan_under_review, plan_text is not None, pause_state) if line.draft.split(" ")[0] == name), None)
+            ):
+                note = line.draft.partition(" ")[2].strip()
+                if command in ("/pause", "/resume"):
+                    toggle_pause(pause_file, line, command)
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
+                elif command in ("/help", "/shortcuts"):
+                    text_box = ("Help", HELP_TEXT) if command == "/help" else ("Shortcuts", SHORTCUTS_TEXT)
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
+                elif command in ("/approve", "/reject"):
+                    decision = "approved" if command == "/approve" else "rejected"
+                    decided_plan_file = plan_file.with_suffix(f".plan.{decision}")
+                    plan_file.replace(decided_plan_file)
+                    decided_plan_file.touch()
+                    sent_note = expand_references(expand_images(note, line.images_dir), numbered_items)
+                    order = "implement it" if decision == "approved" else "don't implement it"
+                    line.send(f"The plan is {decision}: {order}. It is now in {decided_plan_file}." + f" {sent_note}" * bool(note), line.draft.strip())
+                    plan_shown = False
+                else:
+                    plan_shown, scroll_to_selection = not plan_shown, True
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
+            elif key == "\x01" and plan_under_review:
+                line.draft, line.cursor = "/approve", len("/approve")
+                line.save_draft()
+                command_choice = 0
+            elif key == "\x07":
+                toggle_pause(pause_file, line, "/pause" if not pause_state else "/resume")
+            elif key == "\x14":
+                plan_shown, scroll_to_selection, scroll = plan_text is None, True, 0
+            elif plan_items and not line.draft and key == curses.KEY_LEFT and plan_heading_of[selected] is not None:
+                selected = plan_heading_of[selected]
+                folded_sections.add(plan_items[selected])
+                scroll_to_selection = True
+            elif plan_items and not line.draft and key == curses.KEY_RIGHT:
+                folded_sections.discard(plan_items[selected])
+            elif plan_items and not answer_box and key in (curses.KEY_UP, curses.KEY_DOWN):
+                selected = min(max(selected + (1 if key == curses.KEY_DOWN else -1), 0), len(plan_items) - 1)
+                scroll_to_selection = True
             elif key == curses.KEY_PPAGE:
                 scroll -= body_height // 2
             elif key == curses.KEY_NPAGE:
@@ -960,7 +1335,12 @@ def main(screen: curses.window) -> None:
                 answer_box = answer_box_at_cursor(line, numbered_items, open_questions, answer_box)
             else:
                 draft = line.draft
+                if plan_items and key in ("\r", "\n", curses.KEY_ENTER) and line.draft.strip() and not REFERENCE_PATTERN.search(line.draft):
+                    # A comment goes to Claude as an @N of the selected line.
+                    reference = f"@{len(numbered_items) - len(plan_items) + selected + 1} "
+                    line.draft, line.cursor = reference + line.draft, line.cursor + len(reference)
                 line.press(key, numbered_items)
+                scroll_to_selection = scroll_to_selection or bool(plan_items)
                 answer_box_hidden = answer_box_hidden and line.draft == draft
                 if not answer_box_hidden:
                     answer_box = answer_box_at_cursor(line, numbered_items, open_questions, answer_box)

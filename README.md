@@ -38,6 +38,36 @@ Then ask the agent to "watch the status" and open the pane beside it, for exampl
 the Claude running in another pane of its tab, or else of its Rex session (of several, the one whose
 status was written last); otherwise it follows the most recently updated status file.
 
+## Plan mode
+
+Ask the agent for a plan to review and it writes one, ADR-like, to
+`~/.claude/status/<session id>.plan`. The pane shows it as Markdown in place of the status, under
+any questions that wait on you. ↑/↓ select a line, and ←/→ fold and unfold the section it is in; start typing and you write a comment on it, just
+under it. An `@N` of plan lines in the comment selects them all instead. Enter queues the comment like
+any request, with the line's text, and it stays under the line until the agent answers by revising the
+plan or asking you something. The agent can ask under Waiting on you or as `- [ ]` items in the plan's
+`## Open questions` section. A line above the plan counts the unanswered questions of both kinds and
+the open comments, and says how to approve.
+
+`/reject` saves the plan as `<session id>.plan.rejected` and tells the agent not to implement it.
+Type `/approve`, or press Ctrl+A and Enter, to approve the plan: words after the command go to the
+agent with the approval. The pane renames the plan to `<session id>.plan.approved`, tells the agent
+to implement it and shows the status again. `/plan` and `/status`, or Ctrl+T, switch between the plan and
+the status, even before there is a plan. Typing `/` lists the commands that apply, as in Claude Code: ↑/↓ choose, Tab completes, Enter
+runs. `/help` and `/shortcuts`, in the status view too, show what the pane does and its keys in a box
+that any key closes.
+
+## Requests during a turn, and a pause
+
+With the `status-pane-inbox` plugin, a request typed while the agent works reaches it with the result
+of its next tool call, not only when the turn ends, and the chat shows it under that tool call's
+result. A long tool call, such as a test suite, still holds it until the call ends.
+
+Ctrl+G or `/pause` asks the agent to stop after the tool call it is running, and the pane's top line
+says so; the line turns to `Paused` once it has stopped. Ask what you like meanwhile, then Ctrl+G or
+`/resume` lets it carry on with the current step. Before it has stopped, the same key cancels the
+pause.
+
 ## Usage with Rex
 
 In [Rex](https://www.superlogical.com/rex), `rex/claude-with-status.lua` defines an action
