@@ -17,7 +17,8 @@ export const register: Register = on => {
     const { origin } = e.props
     if (origin.kind !== 'plugin' || origin.name !== INBOX_PLUGIN_NAME) return next(e)
     const request = e.props.text.replace(`${INBOX_PROMPT_HEADER}\n`, '')
-    const itemLines = [...request.matchAll(ITEM_TEXT)].map(([, reference, itemText]) => `${reference} ${itemText}`)
+    // The status file's bold markers would show as raw asterisks.
+    const itemLines = [...request.matchAll(ITEM_TEXT)].map(([, reference, itemText]) => `${reference} ${itemText.replaceAll('**', '')}`)
     const text = request.replace(ITEM_TEXT, '$1').replace(IMAGE_PATH, '$1')
     const row = await next({ ...e, props: { ...e.props, text } })
     if (itemLines.length === 0) return row
@@ -26,10 +27,12 @@ export const register: Register = on => {
       <Box flexDirection="column">
         {row}
         {itemLines.map(item => (
-          <Text key={item} dimColor wrap="wrap">
-            {'  ↳ '}
-            {item}
-          </Text>
+          <Box key={item} paddingLeft={2} flexDirection="row">
+            <Text dimColor>↳ </Text>
+            <Text dimColor wrap="wrap">
+              {item}
+            </Text>
+          </Box>
         ))}
       </Box>
     )
