@@ -4,7 +4,8 @@ Show a Claude session's live status (~/.claude/status/<session id>.md), redrawn 
 Claude rewrites it. Without a session id, follows the most recently updated status.
 When /clear or /resume moves the Claude process to another session, the pane switches to
 that session's status. The pane's title follows the session's, read from its transcript, and the
-footer says whether Claude is working, waiting for an answer or idle.
+footer says whether Claude is working, waiting on a dialog such as a permission prompt, or
+idle.
 
 The file has a `# Goal`, a `# Waiting on you` list and a `# Steps` checklist whose items
 are `- [x]` done, `- [>]` in progress, `- [~]` paused (the current step while the session is

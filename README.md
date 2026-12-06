@@ -72,9 +72,9 @@ for the end-of-turn check and for waking an idle session with a request.
   `~/.claude/status/<session id>.md` and folds finished steps into one line. When `/clear` or
   `/resume` moves the running Claude Code to another session, the viewer shows that session's
   status instead. It gives its pane the session's title, the one Claude Code generates or
-  `/rename` sets, and its footer says whether Claude is working, waiting for an answer or idle,
-  so a line you queued during a long turn doesn't look lost. It scrolls with the mouse wheel and
-  PgUp/PgDn. A line you type is appended
+  `/rename` sets, and its footer says whether Claude is working, waiting on a dialog such as a
+  permission prompt, or idle, so a line you queued during a long turn doesn't look lost. It
+  scrolls with the mouse wheel and PgUp/PgDn. A line you type is appended
   to `<session id>.inbox`; ←/→ move the cursor within the line and Ctrl+E to its end, ↑/↓
   bring back earlier lines, and a half-typed line survives closing the pane. Typing `@` labels
   the questions under Waiting on you and the steps on screen `@1`, `@2`… in blue, and holds the
