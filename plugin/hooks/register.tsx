@@ -74,17 +74,37 @@ function progressLine(status: string): string {
   return `${done}/${topLevel.length} ◼ ${currentSteps.join(' › ') || 'no step in progress'}`
 }
 
+type EditOutput = { originalFile?: string; oldString: string; newString: string; replaceAll?: boolean }
+
+// The file as an edit left it: the tool's output carries the file before the edit, not after.
+function editedFile(output: EditOutput): string | undefined {
+  if (output.originalFile == null) return undefined
+  return output.replaceAll
+    ? output.originalFile.split(output.oldString).join(output.newString)
+    : output.originalFile.replace(output.oldString, () => output.newString)
+}
+
 export const register: Register = on => {
   // A status update shows as one tool-like line with the progress and the current step, not the whole diff; ctrl+o still shows all.
-  on('ui.render', { component: 'ToolUse', props: { tool: 'Write' } }, ($, e, next) => {
-    const input = e.props.input as { file_path?: string; content?: string }
-    if (e.props.isExpanded || e.props.isErrored || !STATUS_FILE.test(input.file_path ?? '')) return next(e)
-    const { Text } = $.ui.resolve(e)
-    return (
-      <Text wrap="truncate-end">
-        ● <Text bold>Status</Text> <Text dimColor>{progressLine(input.content ?? '')}</Text>
-      </Text>
-    )
+  for (const tool of ['Write', 'Edit'] as const) {
+    on('ui.render', { component: 'ToolUse', props: { tool } }, ($, e, next) => {
+      const input = e.props.input as { file_path?: string; content?: string }
+      if (e.props.isExpanded || e.props.isErrored || !STATUS_FILE.test(input.file_path ?? '')) return next(e)
+      // An edit's progress is known only once it has run.
+      const status = tool === 'Write' ? input.content ?? '' : e.props.output && editedFile(e.props.output as EditOutput)
+      const { Text } = $.ui.resolve(e)
+      return (
+        <Text wrap="truncate-end">
+          ● <Text bold>Status</Text>{status === undefined ? '' : <Text dimColor> {progressLine(status)}</Text>}
+        </Text>
+      )
+    })
+  }
+  on('ui.render', { component: 'ToolResult', props: { tool: 'Edit' } }, ($, e, next) => {
+    const output = e.props.output as { filePath?: string } | undefined
+    if (e.props.isExpanded || e.props.isErrored || !STATUS_FILE.test(output?.filePath ?? '')) return next(e)
+    const { Box } = $.ui.resolve(e)
+    return <Box />
   })
   on('ui.render', { component: 'ToolResult', props: { tool: 'Write' } }, ($, e, next) => {
     const output = e.props.output as { filePath?: string } | undefined

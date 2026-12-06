@@ -34,3 +34,16 @@ test('a status write hides its diff', async $ => {
   expect(await ui.find({ type: 'Text' })).toBeUndefined()
   await ui.unmount()
 })
+
+test('a status edit shows one line with the progress after the edit', async $ => {
+  const props = { tool_use_id: 't2', tool: 'Edit', isRunning: false, isErrored: false, isInterrupted: false, isExpanded: false }
+  const file_path = '/Users/u/.claude/status/abc.md'
+  const input = { file_path, old_string: '- [ ] Ship', new_string: '- [x] Ship' }
+  const output = { filePath: file_path, oldString: '- [ ] Ship', newString: '- [x] Ship', originalFile: STATUS, replaceAll: false }
+  const ui = await $.ui.mount({ plugin: 'status-pane-inbox', surface: 'terminal', component: 'ToolUse', props: { ...props, input, output } } as const)
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('● Status 2/3 ◼ Build it › Write the code')
+  await ui.unmount()
+  const result = await $.ui.mount({ plugin: 'status-pane-inbox', surface: 'terminal', component: 'ToolResult', props: { tool_use_id: 't2', tool: 'Edit', output, isErrored: false } } as const)
+  expect(await result.find({ type: 'Text' })).toBeUndefined()
+  await result.unmount()
+})
