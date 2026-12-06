@@ -2,9 +2,9 @@
 """
 Stop hook: in a session with a live status file (~/.claude/status/<session id>.md), a turn
 that did work beyond reading may not end until that file has been rewritten after the turn's
-last non-reading tool call, while the user has requests queued in <session id>.inbox (the hook hands them over and
-empties the inbox), or without status-pane-inbox-wait running in the background to wake the session
-at the next one. Sessions without the file are not gated.
+last non-reading tool call, or without status-pane-inbox-wait or the status-pane-inbox plugin
+running to deliver what the user queues in <session id>.inbox. With neither running, it also
+hands over the requests already queued and empties the inbox. Sessions without the file are not gated.
 """
 
 from __future__ import annotations
@@ -104,14 +104,17 @@ def block_reasons(hook_input: dict, path: Path) -> list[str]:
             + "\nRead the file and rewrite it whole with Write, so each step agrees with its "
             "substeps and at most one top-level step is [>] or [~]."
         )
-    if queued := take_inbox_requests(path.with_suffix(".inbox")):
+    # With a waiter running, queued requests reach Claude after the turn ends, from the plugin as
+    # a prompt drawn as typed. A Stop hook's reason is drawn as a hook error showing the inbox header.
+    waiter_is_running = waiter_running(path)
+    if not waiter_is_running and (queued := take_inbox_requests(path.with_suffix(".inbox"))):
         reasons.append(
             "The user queued these requests in the status pane:\n"
             f"{queued}\n"
             "Turn each into plan changes in the status file: steps added, changed or ticked, or a "
             "question under Waiting on you. Never quote the user or say who asked for a step."
         )
-    if not waiter_running(path):
+    if not waiter_is_running:
         reasons.append(
             f"Nothing will wake this session when the user queues a request. Run "
             f"`~/.claude/bin/{WAITER} {hook_input.get('session_id')}` with Bash and "

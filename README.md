@@ -92,8 +92,10 @@ for the end-of-turn check and for waking an idle session with a request.
 - `hooks/status-gate.py` is a Stop hook. Once a session has a status file, the hook blocks the
   end of a turn when:
   - the turn did more than read files and the status file wasn't rewritten after the turn's last non-reading tool call;
-  - the inbox holds requests, which the hook then hands to the agent and removes from the inbox;
-  - nothing will deliver later requests (neither the plugin nor `status-pane-inbox-wait` is running);
+  - nothing will deliver requests (neither the plugin nor `status-pane-inbox-wait` is running);
+    any already in the inbox the hook then hands to the agent itself and removes from the inbox.
+    With either running, the hook leaves them to it; the plugin's show in the chat as typed, not
+    as a Stop hook error;
   - the steps contradict themselves: more than one top-level step is `[>]` or `[~]`, a step
     isn't `[x]` although all its substeps are, or a step is `[x]` while a substep is still
     `[>]` or `[~]`. The viewer
