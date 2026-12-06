@@ -341,6 +341,23 @@ def test_a_request_naming_items_shows_its_words_under_each_of_them(home: Path) -
         pane.close()
 
 
+def test_an_item_that_mentions_an_image_is_quoted_as_written(home: Path) -> None:
+    status_file(home).write_text("# Goal\nG\n\n# Waiting on you\n- Paste: you should see [Image #1]\n\n# Steps\n- [>] S\n")
+    images = status_file(home).with_suffix(".images")
+    images.mkdir()
+    (images / "1.png").write_bytes(b"png")
+    pane = Pane(home)
+    try:
+        pane.type("@1 done")
+        pane.press("Enter")
+        assert status_file(home).with_suffix(".inbox").read_text() == '@1 ("Paste: you should see [Image #1]") done\n'
+        rows = pane.wait_for(lambda text: "▸ done" in text).split("\n")
+        item = next(i for i, row in enumerate(rows) if "• Paste" in row)
+        assert "▸ done" in rows[item + 1]
+    finally:
+        pane.close()
+
+
 def test_a_question_with_options_is_set_apart_from_the_next(home: Path) -> None:
     status_file(home).write_text(OPTIONS_STATUS)
     pane = Pane(home)

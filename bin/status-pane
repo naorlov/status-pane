@@ -379,7 +379,7 @@ class InputLine:
         before, after = self.draft[: self.cursor], self.draft[self.cursor :]
         if key in ("\r", "\n", curses.KEY_ENTER) and self.draft.strip():
             typed = self.draft.strip()
-            sent = expand_images(expand_references(typed, numbered_items), self.images_dir)
+            sent = expand_references(expand_images(typed, self.images_dir), numbered_items)
             for file, text in ((self.inbox, sent), (self.inbox.with_suffix(".history"), typed)):
                 with file.open("a") as f:
                     f.write(text + "\n")
