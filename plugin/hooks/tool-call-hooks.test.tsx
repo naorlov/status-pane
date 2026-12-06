@@ -71,3 +71,13 @@ test('a pause asked for in the pane ends the turn after the running call and mar
   expect(files.has(`${PREFIX}.pause`)).toBe(false)
   expect(files.has(`${PREFIX}.paused`)).toBe(true)
 })
+
+test("a subagent's tool call leaves the requests and the pause for the main Claude", async ($, on) => {
+  const files = new Map([[`${PREFIX}.md`, '# Goal\nG\n'], [`${PREFIX}.inbox`, `${REQUEST}\n`], [`${PREFIX}.pause`, '']])
+  sessionWithFiles(on, files)
+  const ran = await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'reviewer' })
+  expect(ran.context ?? []).toEqual([])
+  expect(ran.isEnd).not.toBe(true)
+  expect(files.get(`${PREFIX}.inbox`)).toBe(`${REQUEST}\n`)
+  expect(files.has(`${PREFIX}.pause`)).toBe(true)
+})

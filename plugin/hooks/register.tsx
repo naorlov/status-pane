@@ -124,7 +124,8 @@ export const register: Register = on => {
   // Requests queued while Claude works reach it with the next tool result, not when the turn ends.
   on('tool.call', async ($, e, next) => {
     const ran = await next(e)
-    if (ran.deny !== undefined || ran.isError) return ran
+    // A subagent's call has an agentId; requests are for the main Claude, who would never see them there.
+    if (ran.deny !== undefined || ran.isError || e.agentId) return ran
     const prefix = await statusFilePrefix($)
     const requests = prefix ? await takeInbox($, prefix) : ''
     if (!requests) return ran
@@ -137,7 +138,7 @@ export const register: Register = on => {
     // Typed as one tool so a single overload applies; the hook reads nothing of the tool's own.
     on('tool.run', { tool: tool as 'Bash' }, async ($, e, next) => {
       const ran = await next(e)
-      if (ran.deny !== undefined || ran.isError) return ran
+      if (ran.deny !== undefined || ran.isError || e.agentId) return ran
       const prefix = await statusFilePrefix($)
       if (!prefix || !(await $.fs.rename(`${prefix}.pause`, `${prefix}.paused`).then(() => true, () => false))) return ran
       return { ...ran, isEnd: true }
