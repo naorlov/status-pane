@@ -56,7 +56,31 @@ async function deliverInbox($: EngineInterface, home: string, claudePidBySession
   return 'delivered'
 }
 
+const STATUS_FILE = /\/\.claude\/status\/[^/]+\.md$/
+const CURRENT_STEP = /^(\s*)- \[[>~]\] (.*)$/
+
+function currentStep(status: string): string {
+  const steps = status.split('\n').flatMap(line => {
+    const match = CURRENT_STEP.exec(line)
+    return match ? [match[2]] : []
+  })
+  return steps.join(' › ') || 'no step in progress'
+}
+
 export const register: Register = on => {
+  // A status update shows as one line naming the current step, not the whole diff; ctrl+o still shows all.
+  on('ui.render', { component: 'ToolUse', props: { tool: 'Write' } }, ($, e, next) => {
+    const input = e.props.input as { file_path?: string; content?: string }
+    if (e.props.isExpanded || e.props.isErrored || !STATUS_FILE.test(input.file_path ?? '')) return next(e)
+    const { Text } = $.ui.resolve(e)
+    return <Text dimColor>Status: {currentStep(input.content ?? '')}</Text>
+  })
+  on('ui.render', { component: 'ToolResult', props: { tool: 'Write' } }, ($, e, next) => {
+    const output = e.props.output as { filePath?: string } | undefined
+    if (e.props.isExpanded || e.props.isErrored || !STATUS_FILE.test(output?.filePath ?? '')) return next(e)
+    const { Box } = $.ui.resolve(e)
+    return <Box />
+  })
   // After Esc, the engine drops plugin prompts until the user's next turn starts, so don't retry before then.
   let promptsBlockedUntilNextTurn = false
   let turnsStarted = 0

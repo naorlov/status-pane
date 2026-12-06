@@ -1,1 +1,1 @@
-{ "name": "status-pane-inbox", "version": "0.1.1", "description": "Hands what the user types in the status pane to the session as a prompt, waking it when idle" }
+{ "name": "status-pane-inbox", "version": "0.2.0", "description": "Hands what the user types in the status pane to the session as a prompt, waking it when idle, and draws status-file writes as one line" }

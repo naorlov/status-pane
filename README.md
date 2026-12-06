@@ -92,7 +92,9 @@ for the end-of-turn check and for waking an idle session with a request.
     `[>]` or `[~]`. The viewer
     marks such steps with a red `!`.
 - `plugin/` is the `status-pane-inbox` plugin. It hands what you type in the pane to the
-  session as a prompt the moment the session is idle.
+  session as a prompt the moment the session is idle. It also draws each write of a status file
+  in the chat as one line naming the current step, `Status: Build it › Write the code`, in
+  place of the diff; ctrl+o shows the full row.
 - `bin/status-pane-inbox-wait <session id>` does the same without the plugin: it exits as soon as the
   inbox has something in it, printing the requests. Run as a background command, its exit
   wakes the session.
@@ -104,6 +106,12 @@ keys, wheel turns, clicks and drags, and checks the screen. It needs tmux:
 
 ```sh
 uv run --no-project --with pytest pytest tests
+```
+
+`plugin/hooks/*.test.tsx` test the plugin's drawing:
+
+```sh
+claude plugin test plugin
 ```
 
 ## Status file
