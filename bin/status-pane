@@ -63,6 +63,7 @@ IMAGE_FILE_PATH_PATTERN = re.compile(r"(?:file://)?(/\S+\.(?:png|jpe?g|webp|gif|
 CLAUDE_STATE_WORDS = {"busy": "working", "waiting": "waiting for your answer", "idle": "idle"}
 # The room an @N label takes before an item's mark, kept blank while items are unlabelled.
 LABEL_SLOT = "   "
+HEADING_PATTERN = re.compile(rf"\S|[ @\d]{{{len(LABEL_SLOT)}}} \S")
 MARKS = {"x": "✓", ">": "▶", "~": "▷", " ": "○"}
 CURRENT_STEP_STATES = {">", "~"}
 CURRENT, WAITING, QUEUED, CONTRADICTED, ITEM_NUMBER = 1, 2, 3, 4, 5
@@ -555,28 +556,64 @@ def draw_answer_box(screen: curses.window, rows: list[tuple[str, int]], bottom_r
         screen.addstr(y, 1 + len(text) - 1, text[-1], curses.A_DIM)
 
 
+def waiting_on_you_span(body: list[tuple[str, int, str]]) -> tuple[int, int] | None:
+    """Where the Waiting on you rows are in ``body``, with the requests drawn under its last item."""
+    asks = [i for i, row in enumerate(body) if row[1] & curses.A_COLOR == curses.color_pair(WAITING)]
+    if not asks:
+        return None
+    end = asks[-1] + 1
+    while end < len(body) and body[end][1] & curses.A_COLOR == curses.color_pair(QUEUED):
+        end += 1
+    return asks[0], end
+
+
+def is_heading(row: tuple[str, int, str]) -> bool:
+    """A line that starts unindented, or a top-level item: one whose mark comes right after the label slot."""
+    return bool(HEADING_PATTERN.match(row[0]))
+
+
+def visible_rows(body: list[tuple[str, int, str]], scroll: int, height: int) -> tuple[list[tuple[str, int, str]], int]:
+    """
+    The rows that fit ``height`` at ``scroll``, and the index in ``body`` of the row after the last
+    one shown. Once Waiting on you reaches the top, it stays there whole, if it fits in half the
+    height, and the rest scrolls under it; the last heading scrolled past stays above the rest too.
+    Pinned rows come before a dotted line and cover none of the rows after them.
+    """
+    section = waiting_on_you_span(body)
+    pinned: list[tuple[str, int, str]] = []
+    first = scroll
+    if section and scroll > section[0] and section[1] - section[0] < height // 2:
+        pinned = body[section[0] : section[1]]
+        first = section[1] + scroll - section[0]
+    heading_area = body[section[1] if pinned else 0 : first]
+    headings = [row for row in heading_area if is_heading(row) and row[1] & curses.A_COLOR != curses.color_pair(WAITING)]
+    pinned += [(text, attr | curses.A_UNDERLINE, label) for text, attr, label in headings[-1:]]
+    if pinned:
+        pinned.append(("┄" * 200, curses.A_DIM, ""))
+    shown = (pinned + body[first:])[:height]
+    return shown, first + len(shown) - len(pinned)
+
+
+def scroll_limit(body: list[tuple[str, int, str]], height: int) -> int:
+    """The scroll that brings the last row into view."""
+    scroll = max(len(body) - height, 0)
+    while visible_rows(body, scroll, height)[1] < len(body):
+        scroll += 1
+    return scroll
+
+
 def draw(screen: curses.window, body: list[tuple[str, int, str]], bottom: list[tuple[str, int]], scroll: int) -> None:
-    """
-    The status from row ``scroll`` above the fixed input area. What waits on the user, and the
-    last heading scrolled past (a line that starts unindented), stay pinned over the first rows.
-    """
+    """The status from row ``scroll`` above the fixed input area, with the rows visible_rows pins."""
     height, width = screen.getmaxyx()
     screen.erase()
-    above = body[:scroll]
-    asks = [row for row in above if row[1] & curses.A_COLOR == curses.color_pair(WAITING)]
-    headings = [row for row in above if row[0] and not row[0][0].isspace()]
-    pinned = asks + [(t, a | curses.A_UNDERLINE, label) for t, a, label in headings[-1:] if (t, a, label) not in asks]
-    if pinned:
-        pinned.append(("┄" * (width - 3), curses.A_DIM, ""))
-    shown = body[scroll : scroll + height - len(bottom)]
-    shown[: len(pinned)] = pinned
+    shown, next_hidden_row = visible_rows(body, scroll, height - len(bottom))
     for y, (text, attr, label) in enumerate(shown):
         screen.addnstr(y, 2, text, width - 3, attr)
         if label:
             screen.chgat(y, 2 + len(text) - len(text.lstrip()), len(label), curses.color_pair(ITEM_NUMBER))
     if scroll:
         screen.addstr(0, 0, "↑", curses.A_DIM)
-    if scroll + len(shown) < len(body):
+    if next_hidden_row < len(body):
         screen.addstr(len(shown) - 1, 0, "↓", curses.A_DIM)
     for y, (text, attr) in enumerate(bottom, height - len(bottom)):
         screen.addnstr(y, 0, text, width - 1, attr)
@@ -675,7 +712,7 @@ def main(screen: curses.window) -> None:
         rule = ("─" * (width - 1), curses.A_DIM)
         bottom += [rule, (f"❯ {draft_rows[0]}", 0), *((f"  {row}", 0) for row in draft_rows[1:]), rule]
         body_height = height - len(bottom) - 1
-        scroll = max(0, min(scroll, len(body) - body_height))
+        scroll = max(0, min(scroll, scroll_limit(body, body_height)))
         footer = f"updated {format_age(time.time() - mtime)} ago" if mtime else f"waiting for {path}"
         if claude.state in CLAUDE_STATE_WORDS:
             footer += f" · Claude is {CLAUDE_STATE_WORDS[claude.state]}"

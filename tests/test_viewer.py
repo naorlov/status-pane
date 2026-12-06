@@ -108,13 +108,30 @@ def last_step(pane: Pane) -> int:
 
 
 def test_wheel_down_and_up_scroll_three_rows(pane: Pane) -> None:
-    bottom = last_step(pane)
+    top = last_step(pane)
     pane.type(WHEEL_DOWN)
     assert pane.rows()[0].startswith("↑")
+    bottom = last_step(pane)
+    pane.type(WHEEL_DOWN)
     assert last_step(pane) == bottom + 3
     pane.type(WHEEL_UP)
     assert last_step(pane) == bottom
+    pane.type(WHEEL_UP)
+    assert last_step(pane) == top
     assert not pane.rows()[0].startswith("↑")
+
+
+def test_scrolling_shows_every_row_of_a_long_waiting_on_you_option(home: Path) -> None:
+    long_option = " ".join(f"word{n}" for n in range(80))
+    status_file(home).write_text(f"# Goal\nG\n\n# Waiting on you\n- Pick one:\n  - {long_option}\n  - second\n\n# Steps\n- [>] S\n" + "".join(f"- [ ] Step {n}\n" for n in range(30)))
+    pane = Pane(home)
+    try:
+        for _ in range(8):
+            shown = sorted(int(word[4:]) for row in pane.rows() for word in row.split() if word.startswith("word"))
+            assert shown == list(range(shown[0], shown[-1] + 1)) if shown else True, pane.text()
+            pane.type(WHEEL_DOWN)
+    finally:
+        pane.close()
 
 
 def test_page_keys_scroll_half_a_screen(pane: Pane) -> None:
