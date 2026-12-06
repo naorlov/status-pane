@@ -61,6 +61,13 @@ class Pane:
     def input_line(self) -> str:
         return next(row for row in self.rows() if row.startswith("❯")).rstrip()
 
+    def cursor(self) -> tuple[int, int]:
+        x, y = self.tmux("display-message", "-p", "#{cursor_x} #{cursor_y}").split()
+        return int(x), int(y)
+
+    def text_with_styles(self) -> str:
+        return self.tmux("capture-pane", "-p", "-e")
+
     def title(self) -> str:
         return self.tmux("display-message", "-p", "#{pane_title}").strip()
 
@@ -242,3 +249,71 @@ def test_the_pane_and_its_inbox_switch_to_the_new_session_after_clear(home: Path
         assert cleared.with_suffix(".inbox").read_text() == "to the new session\n"
     finally:
         pane.close()
+
+
+def test_left_and_right_move_the_cursor_and_edits_happen_at_it(pane: Pane) -> None:
+    pane.type("hllo big wrld")
+    pane.press("Left", "Left", "Left")
+    pane.type("o")
+    assert pane.input_line() == "❯ hllo big world"
+    assert pane.cursor()[0] == len("❯ hllo big wo")
+    pane.press(*["Left"] * 20, "Right")
+    pane.type("e")
+    assert pane.input_line() == "❯ hello big world"
+    pane.press(*["Right"] * 8, "BSpace", "C-w")
+    assert pane.input_line() == "❯ hello world"
+    assert pane.cursor()[0] == len("❯ hello ")
+    pane.press("C-e")
+    assert pane.cursor()[0] == len("❯ hello world")
+
+
+def test_the_cursor_moves_back_onto_an_earlier_row_of_a_wrapped_line(pane: Pane) -> None:
+    pane.type("a" * (WIDTH + 10))
+    first_row = next(y for y, row in enumerate(pane.rows()) if row.startswith("❯"))
+    pane.press(*["Left"] * 20)
+    assert pane.cursor() == (len("❯ ") + WIDTH + 10 - 20, first_row)
+
+
+def test_typing_an_at_sign_numbers_the_questions_and_steps_until_it_is_deleted(home: Path) -> None:
+    write_steps(home, 2, waiting="Pick a colour")
+    pane = Pane(home)
+    try:
+        pane.type("@")
+        pane.wait_for(lambda text: "@1 • Pick a colour" in text and "@2 ▶ Step 0" in text and "@4 ○ Step 2" in text)
+        assert "\x1b[34m@1" in pane.text_with_styles()
+        pane.press("BSpace")
+        pane.wait_for(lambda text: "• Pick a colour" in text and "@1" not in text and "@2" not in text)
+    finally:
+        pane.close()
+
+
+def test_a_sent_at_number_is_followed_by_its_items_text(home: Path) -> None:
+    write_steps(home, 2, waiting="Pick a colour")
+    pane = Pane(home)
+    try:
+        pane.type("@1 red, then @3, not @9")
+        pane.press("Enter")
+        inbox = status_file(home).with_suffix(".inbox")
+        assert inbox.read_text() == '@1 ("Pick a colour") red, then @3 ("Step 1"), not @9\n'
+        assert inbox.with_suffix(".history").read_text() == "@1 red, then @3, not @9\n"
+    finally:
+        pane.close()
+
+
+def test_the_status_stops_updating_while_the_line_has_an_at_sign(pane: Pane, home: Path) -> None:
+    pane.type("@")
+    status_file(home).write_text("# Goal\nChanged goal\n\n# Steps\n- [>] Only step\n")
+    time.sleep(1.5)
+    assert "Changed goal" not in pane.text()
+    assert "not updating while the input has @" in pane.text()
+    pane.press("BSpace")
+    pane.wait_for(lambda text: "Changed goal" in text and "not updating" not in text)
+
+
+def test_the_footer_says_whether_claude_is_working_or_idle(pane: Pane, home: Path) -> None:
+    record = home / ".claude" / "sessions" / "123.json"
+    record.parent.mkdir()
+    record.write_text('{"pid":123,"sessionId":"test","status":"busy"}')
+    pane.wait_for(lambda text: "Claude is working" in text)
+    record.write_text('{"pid":123,"sessionId":"test","status":"idle"}')
+    pane.wait_for(lambda text: "Claude is idle" in text)

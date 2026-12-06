@@ -3,15 +3,18 @@
 Show a Claude session's live status (~/.claude/status/<session id>.md), redrawn whenever
 Claude rewrites it. Without a session id, follows the most recently updated status.
 When /clear or /resume moves the Claude process to another session, the pane switches to
-that session's status. The pane's title follows the session's, read from its transcript.
+that session's status. The pane's title follows the session's, read from its transcript, and the
+footer says whether Claude is working, waiting for an answer or idle.
 
 The file has a `# Goal`, a `# Waiting on you` list and a `# Steps` checklist whose items
 are `- [x]` done, `- [>]` in progress, `- [~]` paused (the current step while the session is
 idle) or `- [ ]` to do, with substeps indented under them.
 Finished steps fold into one line, except the last; only the current step (`[>]` or `[~]`) shows its substeps.
 The mouse wheel, PgUp and PgDn scroll it. What the user types below it is queued in <session id>.inbox for
-Claude to pick up (Ctrl+W deletes a word; up and down recall earlier requests, kept in
-<session id>.history).
+Claude to pick up (left and right move the cursor, Ctrl+E to the end, Ctrl+W deletes a word; up
+and down recall earlier requests, kept in <session id>.history). While the line contains @, the
+status stops updating and the Waiting on you questions and the steps shown are labelled @1, @2…
+in blue; each @N in a queued request is followed by item N's text.
 """
 
 from __future__ import annotations
@@ -31,9 +34,11 @@ PROJECTS_DIR = Path.home() / ".claude" / "projects"
 SESSIONS_DIR = Path.home() / ".claude" / "sessions"
 CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
 STEP_PATTERN = re.compile(r"^(\s*)- \[([x>~ ])\] (.*)$")
+REFERENCE_PATTERN = re.compile(r"@(\d+)")
+CLAUDE_STATE_WORDS = {"busy": "working", "waiting": "waiting for your answer", "idle": "idle"}
 MARKS = {"x": "✓", ">": "▶", "~": "▷", " ": "○"}
 CURRENT_STEP_STATES = {">", "~"}
-CURRENT, WAITING, QUEUED, CONTRADICTED = 1, 2, 3, 4
+CURRENT, WAITING, QUEUED, CONTRADICTED, ITEM_NUMBER = 1, 2, 3, 4, 5
 MOUSE_REPORTS_ON, MOUSE_REPORTS_OFF = "\x1b[?1000h\x1b[?1006h", "\x1b[?1000l\x1b[?1006l"
 
 
@@ -89,33 +94,37 @@ class SessionTitle:
         return CONTROL_CHARACTERS.sub("", self.custom_title or self.generated_title)
 
 
-def read_session_id(process_record: Path) -> str | None:
+def read_process_record(process_record: Path) -> dict:
     try:
-        return json.loads(process_record.read_text()).get("sessionId")
+        return json.loads(process_record.read_text())
     except (OSError, ValueError):
-        return None
+        return {}
 
 
 @dataclass
 class ClaudeProcess:
     """
-    Tracks which session a Claude Code process is on; /clear and /resume switch it to another one.
-    Claude Code keeps each running process's session in ~/.claude/sessions/<pid>.json (undocumented)
-    and deletes the file on exit.
+    Tracks which session a Claude Code process is on, which /clear and /resume switch, and whether
+    it is busy, waiting on a dialog, or idle. Claude Code keeps each running process's record in
+    ~/.claude/sessions/<pid>.json (undocumented) and deletes the file on exit.
     """
 
     session_id: str
     process_record: Path | None = None
+    state: str = ""
 
-    def current_session_id(self) -> str:
+    def read(self) -> None:
         if self.process_record is None:
-            self.process_record = next((f for f in SESSIONS_DIR.glob("*.json") if read_session_id(f) == self.session_id), None)
+            self.process_record = next(
+                (f for f in SESSIONS_DIR.glob("*.json") if read_process_record(f).get("sessionId") == self.session_id), None
+            )
         elif not self.process_record.exists():
-            self.process_record = None
+            self.process_record, self.state = None, ""
         else:
-            # A file caught mid-write reads as None.
-            self.session_id = read_session_id(self.process_record) or self.session_id
-        return self.session_id
+            # A file caught mid-write reads as empty.
+            record = read_process_record(self.process_record)
+            self.session_id = record.get("sessionId") or self.session_id
+            self.state = record.get("status") or self.state
 
 
 def status_path() -> Path:
@@ -166,37 +175,61 @@ def step_line(step: Step, indent: str = "", contradicted: bool = False) -> tuple
     return f"{indent}{MARKS[step.state]} {step.text}", style[step.state]
 
 
-def render(status: Status, width: int) -> list[tuple[str, int]]:
-    """The status as lines with their curses attributes, before wrapping."""
-    lines = [(" ".join(status.goal), curses.A_BOLD), ("", 0)]
+def render(status: Status, width: int, numbered: bool = False) -> tuple[list[tuple[str, int, str]], list[str]]:
+    """
+    The status as lines with their curses attributes and labels, before wrapping, and the texts of the
+    asks and steps shown, in screen order: what @1, @2… refer to. ``numbered`` labels their lines @1, @2….
+    """
+    numbered_items: list[str] = []
+
+    def number_item(line: tuple[str, int], item: str) -> tuple[str, int, str]:
+        numbered_items.append(item)
+        return (*line, f"@{len(numbered_items)}" if numbered else "")
+
+    lines = [(" ".join(status.goal), curses.A_BOLD, ""), ("", 0, "")]
     if status.waiting_on_you:
-        lines.append(("? WAITING ON YOU", curses.color_pair(WAITING) | curses.A_BOLD))
+        lines.append(("? WAITING ON YOU", curses.color_pair(WAITING) | curses.A_BOLD, ""))
         lines += [
-            (f"    ◦ {item.lstrip()}" if item[:1].isspace() else f"  • {item}", curses.color_pair(WAITING))
+            number_item((f"    ◦ {item.lstrip()}" if item[:1].isspace() else f"  • {item}", curses.color_pair(WAITING)), item.strip())
             for item in status.waiting_on_you
         ]
-        lines.append(("", 0))
+        lines.append(("", 0, ""))
     finished_count = 0
     while finished_count < len(status.steps) and status.steps[finished_count].state == "x":
         finished_count += 1
     if finished_count > 1:
         folded = " · ".join(s.text for s in status.steps[: finished_count - 1])
         summary = f"✓ {finished_count - 1} done: {folded}"
-        lines.append((summary[: width - 1] + ("…" if len(summary) >= width else ""), curses.A_DIM))
+        lines.append((summary[: width - 1] + ("…" if len(summary) >= width else ""), curses.A_DIM, ""))
     several_current = sum(step.state in CURRENT_STEP_STATES for step in status.steps) > 1
     for step in status.steps[max(finished_count - 1, 0) :]:
-        lines.append(step_line(step, contradicted=bool(step_contradiction(step)) or (several_current and step.state in CURRENT_STEP_STATES)))
+        contradicted = bool(step_contradiction(step)) or (several_current and step.state in CURRENT_STEP_STATES)
+        lines.append(number_item(step_line(step, contradicted=contradicted), step.text))
         if step.state in CURRENT_STEP_STATES:
-            lines += [step_line(sub, "    ") for sub in step.substeps]
-    return lines
+            lines += [number_item(step_line(sub, "    "), sub.text) for sub in step.substeps]
+    return lines, numbered_items
 
 
-def wrapped(lines: list[tuple[str, int]], width: int) -> list[tuple[str, int]]:
+def expand_references(request: str, numbered_items: list[str]) -> str:
+    """Follows each @N in the request with the text of item N, so it keeps its meaning after the status changes."""
+
+    def expanded(match: re.Match) -> str:
+        number = int(match[1])
+        return f'{match[0]} ("{numbered_items[number - 1]}")' if 0 < number <= len(numbered_items) else match[0]
+
+    return REFERENCE_PATTERN.sub(expanded, request)
+
+
+def wrapped(lines: list[tuple[str, int, str]], width: int) -> list[tuple[str, int, str]]:
+    """The lines as rows that fit ``width``; a line's label goes before its mark, on its first row."""
     rows = []
-    for text, attr in lines:
-        indent = " " * (len(text) - len(text.lstrip()) + 2)
+    for text, attr, label in lines:
+        body = text.lstrip()
+        if label:
+            text = f"{text[: len(text) - len(body)]}{label} {body}"
+        indent = " " * (len(text) - len(body) + 2)
         parts = textwrap.wrap(text, width - 1, subsequent_indent=indent) or [""]
-        rows += [(part, attr) for part in parts]
+        rows += [(part, attr, label if i == 0 else "") for i, part in enumerate(parts)]
     return rows
 
 
@@ -212,13 +245,14 @@ def format_age(seconds: float) -> str:
 class InputLine:
     """
     What the user is typing. Enter queues it in the inbox for Claude; up and down walk back
-    through what was queued in this session before.
+    through what was queued in this session before; left and right move the cursor.
     """
 
     inbox: Path
     history: list[str]
     draft: str = ""
     history_index: int = 0
+    cursor: int = 0
 
     @classmethod
     def for_status_file(cls, status_file: Path) -> InputLine:
@@ -226,27 +260,38 @@ class InputLine:
         history = history_file.read_text().splitlines() if history_file.exists() else []
         draft_file = status_file.with_suffix(".draft")
         draft = draft_file.read_text() if draft_file.exists() else ""
-        return cls(status_file.with_suffix(".inbox"), history, draft, history_index=len(history))
+        return cls(status_file.with_suffix(".inbox"), history, draft, history_index=len(history), cursor=len(draft))
 
-    def press(self, key: str | int) -> None:
+    def press(self, key: str | int, numbered_items: list[str]) -> None:
+        before, after = self.draft[: self.cursor], self.draft[self.cursor :]
         if key in ("\r", "\n", curses.KEY_ENTER) and self.draft.strip():
-            for file in (self.inbox, self.inbox.with_suffix(".history")):
+            typed = self.draft.strip()
+            for file, text in ((self.inbox, expand_references(typed, numbered_items)), (self.inbox.with_suffix(".history"), typed)):
                 with file.open("a") as f:
-                    f.write(self.draft.strip() + "\n")
-            self.history.append(self.draft.strip())
-            self.draft, self.history_index = "", len(self.history)
+                    f.write(text + "\n")
+            self.history.append(typed)
+            self.draft, self.cursor, self.history_index = "", 0, len(self.history)
         elif key == curses.KEY_UP and self.history_index > 0:
             self.history_index -= 1
             self.draft = self.history[self.history_index]
+            self.cursor = len(self.draft)
         elif key == curses.KEY_DOWN and self.history_index < len(self.history):
             self.history_index += 1
             self.draft = self.history[self.history_index] if self.history_index < len(self.history) else ""
+            self.cursor = len(self.draft)
+        elif key == curses.KEY_LEFT:
+            self.cursor = max(self.cursor - 1, 0)
+        elif key == curses.KEY_RIGHT:
+            self.cursor = min(self.cursor + 1, len(self.draft))
+        elif key == "\x05":
+            self.cursor = len(self.draft)
         elif key in ("\x7f", "\b", curses.KEY_BACKSPACE):
-            self.draft = self.draft[:-1]
+            self.draft, self.cursor = before[:-1] + after, len(before[:-1])
         elif key == "\x17":
-            self.draft = self.draft.rstrip()[: self.draft.rstrip().rfind(" ") + 1]
+            kept = before.rstrip()[: before.rstrip().rfind(" ") + 1]
+            self.draft, self.cursor = kept + after, len(kept)
         elif isinstance(key, str) and key.isprintable():
-            self.draft += key
+            self.draft, self.cursor = before + key + after, self.cursor + len(key)
         # Saved on every key, since closing the pane kills the viewer without a chance to save.
         draft_file = self.inbox.with_suffix(".draft")
         if self.draft:
@@ -255,7 +300,7 @@ class InputLine:
             draft_file.unlink(missing_ok=True)
 
 
-def draw(screen: curses.window, body: list[tuple[str, int]], bottom: list[tuple[str, int]], scroll: int) -> None:
+def draw(screen: curses.window, body: list[tuple[str, int, str]], bottom: list[tuple[str, int]], scroll: int) -> None:
     """
     The status from row ``scroll`` above the fixed input area. What waits on the user, and the
     last heading scrolled past (a line that starts unindented), stay pinned over the first rows.
@@ -265,13 +310,15 @@ def draw(screen: curses.window, body: list[tuple[str, int]], bottom: list[tuple[
     above = body[:scroll]
     asks = [row for row in above if row[1] & curses.A_COLOR == curses.color_pair(WAITING)]
     headings = [row for row in above if row[0] and not row[0][0].isspace()]
-    pinned = asks + [(t, a | curses.A_UNDERLINE) for t, a in headings[-1:] if (t, a) not in asks]
+    pinned = asks + [(t, a | curses.A_UNDERLINE, label) for t, a, label in headings[-1:] if (t, a, label) not in asks]
     if pinned:
-        pinned.append(("┄" * (width - 3), curses.A_DIM))
+        pinned.append(("┄" * (width - 3), curses.A_DIM, ""))
     shown = body[scroll : scroll + height - len(bottom)]
     shown[: len(pinned)] = pinned
-    for y, (text, attr) in enumerate(shown):
+    for y, (text, attr, label) in enumerate(shown):
         screen.addnstr(y, 2, text, width - 3, attr)
+        if label:
+            screen.chgat(y, 2 + len(text) - len(text.lstrip()), len(label), curses.color_pair(ITEM_NUMBER))
     if scroll:
         screen.addstr(0, 0, "↑", curses.A_DIM)
     if scroll + len(shown) < len(body):
@@ -301,7 +348,7 @@ def wheel_rows(screen: curses.window, prefix: str = "") -> int:
 
 def main(screen: curses.window) -> None:
     curses.use_default_colors()
-    colors = ((CURRENT, curses.COLOR_YELLOW), (WAITING, curses.COLOR_MAGENTA), (QUEUED, curses.COLOR_CYAN), (CONTRADICTED, curses.COLOR_RED))
+    colors = ((CURRENT, curses.COLOR_YELLOW), (WAITING, curses.COLOR_MAGENTA), (QUEUED, curses.COLOR_CYAN), (CONTRADICTED, curses.COLOR_RED), (ITEM_NUMBER, curses.COLOR_BLUE))
     for pair, color in colors:
         curses.init_pair(pair, color, -1)
     screen.timeout(500)
@@ -314,19 +361,26 @@ def main(screen: curses.window) -> None:
     line, session_title = InputLine.for_status_file(path), SessionTitle(path.stem)
     shown_title = ""
     scroll = 0
+    status: Status | None = None
     while True:
-        if claude.current_session_id() != path.stem:
+        claude.read()
+        if claude.session_id != path.stem:
             path = STATUS_DIR / f"{claude.session_id}.md"
             line, session_title = InputLine.for_status_file(path), SessionTitle(path.stem)
-            scroll = 0
+            scroll, status = 0, None
         title = session_title.read()
         if title != shown_title:
             sys.stdout.write(f"\x1b]0;{title}\x07")
             sys.stdout.flush()
             shown_title = title
         height, width = screen.getmaxyx()
-        mtime = path.stat().st_mtime if path.exists() else None
-        body = wrapped(render(parse(path.read_text()), width - 2), width - 2) if mtime else []
+        numbered = "@" in line.draft
+        # While the input line contains @, the status stops updating so the @N labels don't move.
+        if not numbered or status is None:
+            mtime = path.stat().st_mtime if path.exists() else None
+            status = parse(path.read_text()) if mtime else None
+        lines, numbered_items = render(status, width - 2, numbered) if status else ([], [])
+        body = wrapped(lines, width - 2)
         queued = line.inbox.read_text().splitlines() if line.inbox.exists() else []
         # Requests delivered to Claude stay shown until it rewrites the status after them.
         delivered_file = path.with_suffix(".delivered")
@@ -351,9 +405,13 @@ def main(screen: curses.window) -> None:
         body_height = height - len(bottom) - 1
         scroll = max(0, min(scroll, len(body) - body_height))
         footer = f"updated {format_age(time.time() - mtime)} ago" if mtime else f"waiting for {path}"
+        if claude.state in CLAUDE_STATE_WORDS:
+            footer += f" · Claude is {CLAUDE_STATE_WORDS[claude.state]}"
+        if numbered and mtime:
+            footer += " · not updating while the input has @"
         bottom.append((f"  {footer}", curses.A_DIM))
         draw(screen, body, bottom, scroll)
-        screen.move(height - 3, min(2 + len(draft_rows[-1]), width - 1))
+        screen.move(height - 2 - len(draft_rows) + line.cursor // row_width, 2 + line.cursor % row_width)
         try:
             key = screen.get_wch()
         except curses.error:
@@ -368,7 +426,7 @@ def main(screen: curses.window) -> None:
         elif key == curses.KEY_NPAGE:
             scroll += body_height // 2
         else:
-            line.press(key)
+            line.press(key, numbered_items)
 
 
 if __name__ == "__main__":
