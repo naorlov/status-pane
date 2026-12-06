@@ -66,6 +66,8 @@ IMAGE_FILE_PATH_PATTERN = re.compile(r"(?:file://)?(/\S+\.(?:png|jpe?g|webp|gif|
 CLAUDE_STATE_WORDS = {"busy": "working", "waiting": "waiting for your answer", "idle": "idle"}
 # Columns at the pane's left edge for an item's @N label, kept blank while items are unlabelled.
 LABEL_GUTTER_WIDTH = 4
+# Columns kept empty at the pane's right edge.
+RIGHT_MARGIN_WIDTH = 3
 MARKS = {"x": "✓", ">": "▶", "~": "▷", " ": "○"}
 CURRENT_STEP_STATES = {">", "~"}
 CURRENT, WAITING, QUEUED, CONTRADICTED, ITEM_NUMBER = 1, 2, 3, 4, 5
@@ -569,9 +571,9 @@ def draw_answer_box(screen: curses.window, rows: list[tuple[str, int]], bottom_r
     """The box's rows standing on ``bottom_row``."""
     top = max(bottom_row - len(rows), 0)
     for y, (text, attr) in enumerate(rows[: bottom_row - top], top):
-        screen.addstr(y, 1, text[0], curses.A_DIM)
-        screen.addstr(y, 2, text[1:-1], attr)
-        screen.addstr(y, 1 + len(text) - 1, text[-1], curses.A_DIM)
+        screen.addstr(y, 0, text[0], curses.A_DIM)
+        screen.addstr(y, 1, text[1:-1], attr)
+        screen.addstr(y, len(text) - 1, text[-1], curses.A_DIM)
 
 
 def waiting_on_you_span(body: list[tuple[str, int, str]]) -> tuple[int, int] | None:
@@ -620,11 +622,17 @@ def scroll_limit(body: list[tuple[str, int, str]], height: int) -> int:
     return scroll
 
 
+def usable_size(screen: curses.window) -> tuple[int, int]:
+    """The pane's height, and its width less RIGHT_MARGIN_WIDTH; the drawing code already leaves the last column unwritten."""
+    height, width = screen.getmaxyx()
+    return height, width - (RIGHT_MARGIN_WIDTH - 1)
+
+
 def draw(
     screen: curses.window, body: list[tuple[str, int, str]], bottom: list[tuple[str, int]], scroll: int
 ) -> list[tuple[str, int, str]]:
     """The status from row ``scroll`` above the fixed input area, with the rows visible_rows pins; returns the rows drawn."""
-    height, width = screen.getmaxyx()
+    height, width = usable_size(screen)
     screen.erase()
     shown, next_hidden_row = visible_rows(body, scroll, height - len(bottom))
     for y, (text, attr, label) in enumerate(shown):
@@ -704,7 +712,7 @@ def main(screen: curses.window) -> None:
             sys.stdout.write(f"\x1b]0;{title}\x07")
             sys.stdout.flush()
             shown_title = title
-        height, width = screen.getmaxyx()
+        height, width = usable_size(screen)
         numbered = "@" in line.draft
         # While the input line contains @, the status stops updating so the @N labels don't move.
         if not numbered or status is None:
@@ -758,7 +766,7 @@ def main(screen: curses.window) -> None:
         shown = draw(screen, body, bottom, scroll)
         screen.move(height - 2 - len(draft_rows) + line.cursor // row_width, 2 + line.cursor % row_width)
         if answer_box:
-            draw_answer_box(screen, answer_box.rows(width - 2), height - len(bottom))
+            draw_answer_box(screen, answer_box.rows(width - 1), height - len(bottom))
             screen.move(height - 2 - len(draft_rows) + line.cursor // row_width, 2 + line.cursor % row_width)
         # Every key that has already arrived is handled before the next redraw,
         # so a paste is drawn in one redraw, not one key at a time.
