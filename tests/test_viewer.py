@@ -290,6 +290,19 @@ def test_typing_an_at_sign_numbers_the_questions_and_steps_until_it_is_deleted(h
         pane.close()
 
 
+def test_typing_an_at_sign_does_not_move_the_items_text(home: Path) -> None:
+    write_steps(home, 2, waiting="Pick a colour")
+    pane = Pane(home)
+    try:
+        columns = lambda: [row.find(text) for text in ("Pick a colour", "Step 0") for row in pane.rows() if text in row]
+        before = columns()
+        pane.type("@")
+        pane.wait_for(lambda text: "@1 • Pick a colour" in text)
+        assert columns() == before
+    finally:
+        pane.close()
+
+
 def test_a_sent_at_number_is_followed_by_its_items_text(home: Path) -> None:
     write_steps(home, 2, waiting="Pick a colour")
     pane = Pane(home)

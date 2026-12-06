@@ -61,6 +61,8 @@ CLIPBOARD_IMAGE_TYPES = ("png", "jpeg", "jpg", "webp", "gif", "bmp")
 # Terminals such as Rex paste an image as the path of a file they saved it to.
 IMAGE_FILE_PATH_PATTERN = re.compile(r"(?:file://)?(/\S+\.(?:png|jpe?g|webp|gif|bmp))(?=\s|$)", re.IGNORECASE)
 CLAUDE_STATE_WORDS = {"busy": "working", "waiting": "waiting for your answer", "idle": "idle"}
+# The room an @N label takes before an item's mark, kept blank while items are unlabelled.
+LABEL_SLOT = "   "
 MARKS = {"x": "✓", ">": "▶", "~": "▷", " ": "○"}
 CURRENT_STEP_STATES = {">", "~"}
 CURRENT, WAITING, QUEUED, CONTRADICTED, ITEM_NUMBER = 1, 2, 3, 4, 5
@@ -230,8 +232,8 @@ def render(
 
     def add_item(line: tuple[str, int], item: str) -> None:
         numbered_items.append(item)
-        lines.append((*line, f"@{len(numbered_items)}" if numbered else ""))
-        indent = " " * (len(line[0]) - len(line[0].lstrip()) + 2)
+        lines.append((*line, f"@{len(numbered_items)}" if numbered else LABEL_SLOT))
+        indent = " " * (len(line[0]) - len(line[0].lstrip()) + len(LABEL_SLOT) + 3)
         lines.extend((f"{indent}{text}", attr, "") for text, attr in (request_lines_by_item or {}).get(item, []))
 
     if status.waiting_on_you:
@@ -252,7 +254,8 @@ def render(
     if finished_count > 1:
         folded = " · ".join(s.text for s in status.steps[: finished_count - 1])
         summary = f"✓ {finished_count - 1} done: {folded}"
-        lines.append((summary[: width - 1] + ("…" if len(summary) >= width else ""), curses.A_DIM, ""))
+        room = width - len(LABEL_SLOT) - 2
+        lines.append((summary[:room] + ("…" if len(summary) > room else ""), curses.A_DIM, LABEL_SLOT))
     several_current = sum(step.state in CURRENT_STEP_STATES for step in status.steps) > 1
     for step in status.steps[max(finished_count - 1, 0) :]:
         contradicted = bool(step_contradiction(step)) or (several_current and step.state in CURRENT_STEP_STATES)
@@ -330,15 +333,18 @@ def clipboard_image() -> tuple[bytes, str] | None:
 
 
 def wrapped(lines: list[tuple[str, int, str]], width: int) -> list[tuple[str, int, str]]:
-    """The lines as rows that fit ``width``; a line's label goes before its mark, on its first row."""
+    """
+    The lines as rows that fit ``width``; a line's label goes before its mark, on its first row,
+    right-aligned in a slot that is there unlabelled too, so labelling doesn't move the text.
+    """
     rows = []
     for text, attr, label in lines:
         body = text.lstrip()
         if label:
-            text = f"{text[: len(text) - len(body)]}{label} {body}"
+            text = f"{text[: len(text) - len(body)]}{label.rjust(len(LABEL_SLOT))} {body}"
         indent = " " * (len(text) - len(body) + 2)
         parts = textwrap.wrap(text, width - 1, subsequent_indent=indent) or [""]
-        rows += [(part, attr, label if i == 0 else "") for i, part in enumerate(parts)]
+        rows += [(part, attr, label.strip() if i == 0 else "") for i, part in enumerate(parts)]
     return rows
 
 
