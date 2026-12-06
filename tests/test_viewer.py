@@ -341,6 +341,16 @@ def test_a_request_naming_items_shows_its_words_under_each_of_them(home: Path) -
         pane.close()
 
 
+def test_a_request_naming_an_item_no_longer_shown_keeps_the_quoted_item_text(home: Path) -> None:
+    status_file(home).write_text(OPTIONS_STATUS)
+    status_file(home).with_suffix(".inbox").write_text('@1 ("Which colour?") red, see [Image #1] (/tmp/1.png)\n')
+    pane = Pane(home)
+    try:
+        pane.wait_for(lambda text: '▸ @1 ("Which colour?") red, see [Image #1]' in text)
+    finally:
+        pane.close()
+
+
 def test_an_item_that_mentions_an_image_is_quoted_as_written(home: Path) -> None:
     status_file(home).write_text("# Goal\nG\n\n# Waiting on you\n- Paste: you should see [Image #1]\n\n# Steps\n- [>] S\n")
     images = status_file(home).with_suffix(".images")

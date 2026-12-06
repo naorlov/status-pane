@@ -38,6 +38,7 @@ import textwrap
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Collection
 
 STATUS_DIR = Path.home() / ".claude" / "status"
 PROJECTS_DIR = Path.home() / ".claude" / "projects"
@@ -280,9 +281,16 @@ def words_by_item(request: str) -> dict[str, str]:
     return by_item
 
 
-def as_typed(request: str) -> str:
-    """The request without what expand_references and expand_images added to it for Claude."""
-    return EXPANDED_IMAGE_PATTERN.sub(r"\1", EXPANDED_REFERENCE_PATTERN.sub(r"\1", request))
+def as_typed(request: str, shown_items: Collection[str] | None = None) -> str:
+    """
+    The request without what expand_references and expand_images added to it for Claude. Given
+    ``shown_items``, a reference to an item not among them keeps its quoted text, which is all
+    that still says what it meant.
+    """
+    def unexpand_reference(match: re.Match[str]) -> str:
+        return match[0] if shown_items is not None and match[2] not in shown_items else match[1]
+
+    return EXPANDED_IMAGE_PATTERN.sub(r"\1", EXPANDED_REFERENCE_PATTERN.sub(unexpand_reference, request))
 
 
 def clipboard_image() -> tuple[bytes, str] | None:
@@ -515,7 +523,7 @@ def main(screen: curses.window) -> None:
         lines, numbered_items = render(status, width - 2, numbered, request_lines_by_item) if status else ([], [])
         body = wrapped(lines, width - 2)
         requests_naming_no_shown_item = [
-            (as_typed(request), mark, attr)
+            (as_typed(request, numbered_items), mark, attr)
             for request, mark, attr in requests
             if not set(words_by_item(request)) & set(numbered_items)
         ]

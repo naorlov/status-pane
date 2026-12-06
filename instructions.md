@@ -13,7 +13,9 @@ the file is rewritten after the turn's last tool call (reading files doesn't cou
 user types in the pane is queued in `<session id>.inbox`; the status-pane-inbox plugin,
 status-pane-inbox-wait or the status-gate hook hands it to you and empties the inbox, so turn each
 item into plan changes (steps added, changed or ticked, or a question under Waiting on you),
-never quoting the user or saying who asked for a step.
+never quoting the user or saying who asked for a step. An `@N` in a request is followed by the
+quoted text of the item it named in the pane, which may show an older plan than the file's; go
+by that text, not by what item N is now, even if the item has since changed or gone.
 Without the plugin, keep `~/.claude/bin/status-pane-inbox-wait <session id>` running with Bash
 `run_in_background` to be woken by a request queued after your turn ends; the hook asks for
 it when it's needed. The inbox is for what the user types in the pane; to ask another session

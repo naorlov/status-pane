@@ -81,7 +81,8 @@ for the end-of-turn check and for waking an idle session with a request.
   and the steps on screen `@1`, `@2`… in blue, and holds the status still until the `@` is sent
   or deleted, so the labels don't move. `@3` in a line you send reaches Claude followed by item
   3's text, so it still means that item after the status changes, and until Claude answers,
-  the pane shows what you said about it in cyan under item 3. Ctrl+V pastes the clipboard's
+  the pane shows what you said about it in cyan under item 3. If the item has left the plan by
+  then, the line shows below the plan with the item's text quoted. Ctrl+V pastes the clipboard's
   image as `[Image #1]`, saved as `<session id>.images/1.png`, and the sent line carries the
   file's path so Claude can read it. The viewer reads the clipboard the same way Claude Code
   does: `osascript` on macOS, `wl-paste` on Wayland or `xclip` on X11. A terminal that pastes an
