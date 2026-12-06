@@ -303,6 +303,15 @@ def test_a_sent_at_number_is_followed_by_its_items_text(home: Path) -> None:
         pane.close()
 
 
+def test_a_waiting_on_you_item_keeps_its_continuation_lines(home: Path) -> None:
+    status_file(home).write_text("# Goal\nG\n\n# Waiting on you\n- Pick one:\n  (a) red\n  (b) blue\n\n# Steps\n- [>] S\n")
+    pane = Pane(home)
+    try:
+        pane.wait_for(lambda text: "• Pick one: (a) red (b) blue" in text)
+    finally:
+        pane.close()
+
+
 def test_the_footer_suggests_at_when_a_status_is_shown(pane: Pane) -> None:
     pane.wait_for(lambda text: "type @ to refer to an item by number" in text)
 

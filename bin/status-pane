@@ -159,6 +159,9 @@ def parse(text: str) -> Status:
         elif section == "waiting on you" and line.lstrip().startswith("- "):
             indent = "  " if line[0].isspace() else ""
             status.waiting_on_you.append(indent + line.lstrip()[2:])
+        elif section == "waiting on you" and line.strip() and status.waiting_on_you:
+            # A line that is not an item, such as an indented option, continues the item above.
+            status.waiting_on_you[-1] += " " + line.strip()
         elif section == "goal" and line.strip():
             status.goal.append(line.strip())
     return status
