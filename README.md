@@ -42,7 +42,8 @@ status was written last); otherwise it follows the most recently updated status 
 
 Ctrl+R or `/select` turns on selection in the status view: ↑/↓ move a highlight over the questions,
 options, steps and folded runs of finished steps, and typing writes a comment right under the selected
-item, sent as its `@N`. Enter with nothing typed picks a selected option, or opens the answer box on a
+item, sent as its `@N`. A line of only `@N` moves the selection to that item and leaves the line
+empty for the comment. Enter with nothing typed picks a selected option, or opens the answer box on a
 question; → opens a folded run and ← folds it again. Esc or Ctrl+R turns selection off, and ↑/↓ recall
 earlier requests again. Set `STATUS_PANE_SELECTION=on` in the environment to start every pane with
 selection on.

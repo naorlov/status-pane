@@ -1408,7 +1408,18 @@ def main(screen: curses.window) -> None:
                     # A comment goes to Claude as an @N of the selected line.
                     reference = f"@{selected_number} "
                     line.draft, line.cursor = reference + line.draft, line.cursor + len(reference)
-                line.press(key, numbered_items)
+                jump = re.fullmatch(r"@(\d+)", line.draft) if selecting and plan_text is None else None
+                if not (jump and key in ("\r", "\n", curses.KEY_ENTER, " ")):
+                    line.press(key, numbered_items)
+                    jump = re.fullmatch(r"@(\d+)", line.draft) if selecting and plan_text is None else None
+                    # Wait for more digits while some item's number could still start with these.
+                    if jump and int(jump[1]) * 10 <= len(numbered_items):
+                        jump = None
+                if jump and 0 < int(jump[1]) <= len(numbered_items):
+                    # With selection on, a line of only @N moves the selection there, leaving the line for the comment.
+                    selected_key = numbered_items[int(jump[1]) - 1]
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
                 scroll_to_selection = scroll_to_selection or bool(plan_items) or selecting
                 answer_box_hidden = answer_box_hidden and line.draft == draft
                 if not answer_box_hidden:

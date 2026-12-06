@@ -1029,3 +1029,17 @@ def test_the_selection_stays_on_its_item_when_the_status_changes(home: Path) -> 
         assert any("E" in row and "New" not in row for row in highlighted_rows(pane))
     finally:
         pane.close()
+
+
+def test_with_selection_on_a_typed_reference_moves_the_selection_and_leaves_the_line_empty(home: Path) -> None:
+    pane = selecting_pane(home)
+    try:
+        pane.type("@6")
+        pane.wait_for(lambda text: any("D1" in row for row in highlighted_rows(pane)))
+        assert "@6" not in pane.text()
+        pane.type("why?")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "▶ why?" in text)
+        assert status_file(home).with_suffix(".inbox").read_text() == '@6 ("D1") why?\n'
+    finally:
+        pane.close()
