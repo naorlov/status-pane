@@ -253,7 +253,7 @@ def render(
             previous_options = options
             add_item((f"• {question}", curses.color_pair(WAITING) | curses.A_BOLD), question)
             for option in options:
-                add_item((f"    ◦ {option}", curses.color_pair(WAITING)), f"{question} › {option}")
+                add_item((f"   ◦ {option}", curses.color_pair(WAITING)), f"{question} › {option}")
         lines.append(("", 0, ""))
     several_current = sum(step.state in CURRENT_STEP_STATES for step in status.steps) > 1
 
@@ -284,7 +284,7 @@ def render(
                 contradicted = bool(step_contradiction(step)) or (several_current and step.state in CURRENT_STEP_STATES)
                 add_item(step_line(step, contradicted=contradicted), step.text)
                 if step.state in CURRENT_STEP_STATES:
-                    add_steps(step.substeps, "    ", 3)
+                    add_steps(step.substeps, "   ", 3)
             index += 1
 
     add_steps(status.steps, "", 2)
