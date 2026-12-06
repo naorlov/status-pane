@@ -16,7 +16,8 @@ Claude to pick up (left and right move the cursor, Ctrl+E to the end, Ctrl+W del
 and down recall earlier requests, kept in <session id>.history). The footer suggests typing @ to
 refer to an item by number. While the line contains @, the status stops updating and the Waiting
 on you questions and the steps shown are labelled @1, @2… in blue; each @N in a queued request is
-followed by item N's text.
+followed by item N's text. Ctrl+V pastes the clipboard's image as [Image #N], saved as
+<session id>.images/N.png, and a queued request carries that path after it.
 """
 
 from __future__ import annotations
@@ -25,7 +26,9 @@ import curses
 import json
 import locale
 import re
+import subprocess
 import sys
+import termios
 import textwrap
 import time
 from dataclasses import dataclass, field
@@ -37,6 +40,17 @@ SESSIONS_DIR = Path.home() / ".claude" / "sessions"
 CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
 STEP_PATTERN = re.compile(r"^(\s*)- \[([x>~ ])\] (.*)$")
 REFERENCE_PATTERN = re.compile(r"@(\d+)")
+IMAGE_PATTERN = re.compile(r"\[Image #(\d+)\]")
+# AppleScript reads the clipboard as PNG and writes it to the path passed as its argument.
+SAVE_CLIPBOARD_IMAGE_COMMAND = [
+    "osascript",
+    "-e", "on run argv",
+    "-e", "set png to the clipboard as «class PNGf»",
+    "-e", "set f to open for access POSIX file (item 1 of argv) with write permission",
+    "-e", "write png to f",
+    "-e", "close access f",
+    "-e", "end run",
+]
 CLAUDE_STATE_WORDS = {"busy": "working", "waiting": "waiting for your answer", "idle": "idle"}
 MARKS = {"x": "✓", ">": "▶", "~": "▷", " ": "○"}
 CURRENT_STEP_STATES = {">", "~"}
@@ -222,6 +236,16 @@ def expand_references(request: str, numbered_items: list[str]) -> str:
     return REFERENCE_PATTERN.sub(expanded, request)
 
 
+def expand_images(request: str, images_dir: Path) -> str:
+    """Follows each [Image #N] that was pasted with the path of its file, which Claude can read."""
+
+    def expanded(match: re.Match) -> str:
+        image = images_dir / f"{match[1]}.png"
+        return f"{match[0]} ({image})" if image.exists() else match[0]
+
+    return IMAGE_PATTERN.sub(expanded, request)
+
+
 def wrapped(lines: list[tuple[str, int, str]], width: int) -> list[tuple[str, int, str]]:
     """The lines as rows that fit ``width``; a line's label goes before its mark, on its first row."""
     rows = []
@@ -264,11 +288,27 @@ class InputLine:
         draft = draft_file.read_text() if draft_file.exists() else ""
         return cls(status_file.with_suffix(".inbox"), history, draft, history_index=len(history), cursor=len(draft))
 
+    @property
+    def images_dir(self) -> Path:
+        return self.inbox.with_suffix(".images")
+
+    def paste_image(self) -> str:
+        """Saves the clipboard's image as the next <session id>.images/N.png; empty when it holds none."""
+        self.images_dir.mkdir(exist_ok=True)
+        number = len(list(self.images_dir.glob("*.png"))) + 1
+        image = self.images_dir / f"{number}.png"
+        saved = subprocess.run([*SAVE_CLIPBOARD_IMAGE_COMMAND, str(image)], capture_output=True).returncode == 0
+        if saved and image.exists() and image.stat().st_size:
+            return f"[Image #{number}]"
+        image.unlink(missing_ok=True)
+        return ""
+
     def press(self, key: str | int, numbered_items: list[str]) -> None:
         before, after = self.draft[: self.cursor], self.draft[self.cursor :]
         if key in ("\r", "\n", curses.KEY_ENTER) and self.draft.strip():
             typed = self.draft.strip()
-            for file, text in ((self.inbox, expand_references(typed, numbered_items)), (self.inbox.with_suffix(".history"), typed)):
+            sent = expand_images(expand_references(typed, numbered_items), self.images_dir)
+            for file, text in ((self.inbox, sent), (self.inbox.with_suffix(".history"), typed)):
                 with file.open("a") as f:
                     f.write(text + "\n")
             self.history.append(typed)
@@ -285,6 +325,8 @@ class InputLine:
             self.cursor = max(self.cursor - 1, 0)
         elif key == curses.KEY_RIGHT:
             self.cursor = min(self.cursor + 1, len(self.draft))
+        elif key == "\x16" and (image := self.paste_image()):
+            self.draft, self.cursor = before + image + after, self.cursor + len(image)
         elif key == "\x05":
             self.cursor = len(self.draft)
         elif key in ("\x7f", "\b", curses.KEY_BACKSPACE):
@@ -354,6 +396,10 @@ def main(screen: curses.window) -> None:
     for pair, color in colors:
         curses.init_pair(pair, color, -1)
     screen.timeout(500)
+    # The terminal driver takes Ctrl+V as "type the next key literally"; without that, it reaches the viewer.
+    attributes = termios.tcgetattr(sys.stdin)
+    attributes[3] &= ~termios.IEXTEN
+    termios.tcsetattr(sys.stdin, termios.TCSANOW, attributes)
     # The terminal reports the wheel itself, as the curses some Pythons link cannot; without
     # reports it turns wheel turns into arrows, which walk the input's history.
     sys.stdout.write(MOUSE_REPORTS_ON)

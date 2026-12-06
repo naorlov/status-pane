@@ -80,8 +80,10 @@ for the end-of-turn check and for waking an idle session with a request.
   `type @ to refer to an item by number`; typing `@` labels the questions under Waiting on you
   and the steps on screen `@1`, `@2`… in blue, and holds the status still until the `@` is sent
   or deleted, so the labels don't move. `@3` in a line you send reaches Claude followed by item
-  3's text, so it still means that item after the status changes. The viewer takes the mouse to
-  read the wheel, so hold Shift while dragging to select and copy text, as in most terminals.
+  3's text, so it still means that item after the status changes. Ctrl+V pastes the clipboard's
+  image as `[Image #1]`, saved as `<session id>.images/1.png`, and the sent line carries the
+  file's path so Claude can read it. The viewer takes the mouse to read the wheel, so hold Shift
+  while dragging to select and copy text, as in most terminals.
 - `hooks/status-gate.py` is a Stop hook. Once a session has a status file, the hook blocks the
   end of a turn when:
   - the turn did more than read files and the status file wasn't rewritten after the turn's last non-reading tool call;

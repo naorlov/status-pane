@@ -26,7 +26,8 @@ DRAG = "\x1b[<32;11;5M\x1b[<32;12;6M"
 class Pane:
     def __init__(self, home: Path) -> None:
         self.socket = f"status-pane-test-{uuid.uuid4().hex[:8]}"
-        command = f"env HOME={shlex.quote(str(home))} TERM=xterm-256color {shlex.quote(sys.executable)} {shlex.quote(str(VIEWER))} {SESSION}"
+        # Commands in the test's $HOME/bin, such as a fake osascript, come before the real ones.
+        command = f"env HOME={shlex.quote(str(home))} PATH={shlex.quote(str(home / 'bin'))}:\"$PATH\" TERM=xterm-256color {shlex.quote(sys.executable)} {shlex.quote(str(VIEWER))} {SESSION}"
         self.tmux("new-session", "-d", "-x", str(WIDTH), "-y", str(HEIGHT), command)
         self.wait_for(lambda text: "updated" in text)
 
@@ -321,3 +322,42 @@ def test_the_footer_says_whether_claude_is_working_or_idle(pane: Pane, home: Pat
     pane.wait_for(lambda text: "Claude is working" in text)
     record.write_text('{"pid":123,"sessionId":"test","status":"idle"}')
     pane.wait_for(lambda text: "Claude is idle" in text)
+
+
+def fake_clipboard(home: Path, image: bytes | None) -> None:
+    """An osascript that writes ``image`` to the path it is given, or fails as with no image on the clipboard."""
+    osascript = home / "bin" / "osascript"
+    osascript.parent.mkdir(exist_ok=True)
+    (home / "clipboard.png").write_bytes(image or b"")
+    body = f'cp {shlex.quote(str(home / "clipboard.png"))} "${{@: -1}}"' if image else "exit 1"
+    osascript.write_text(f"#!/bin/sh\n{body}\n")
+    osascript.chmod(0o755)
+
+
+def test_ctrl_v_pastes_the_clipboard_image_and_sends_its_path(home: Path) -> None:
+    write_steps(home, 2)
+    fake_clipboard(home, b"\x89PNG fake")
+    pane = Pane(home)
+    try:
+        pane.type("look at ")
+        pane.press("C-v")
+        assert pane.input_line() == "❯ look at [Image #1]"
+        pane.press("C-v")
+        pane.press("Enter")
+        images = status_file(home).with_suffix(".images")
+        assert (images / "2.png").read_bytes() == b"\x89PNG fake"
+        inbox = status_file(home).with_suffix(".inbox")
+        assert inbox.read_text() == f"look at [Image #1] ({images / '1.png'})[Image #2] ({images / '2.png'})\n"
+    finally:
+        pane.close()
+
+
+def test_ctrl_v_without_an_image_on_the_clipboard_types_nothing(home: Path) -> None:
+    write_steps(home, 2)
+    fake_clipboard(home, None)
+    pane = Pane(home)
+    try:
+        pane.press("C-v")
+        assert pane.input_line() == "❯"
+    finally:
+        pane.close()
