@@ -13,6 +13,18 @@ mkdir -p ~/.claude/bin ~/.claude/hooks ~/.claude/status
 ln -sf "$dir/bin/status-pane" "$dir/bin/status-pane-inbox-wait" ~/.claude/bin/
 ln -sf "$dir/hooks/status-gate.py" ~/.claude/hooks/
 
+# Also on PATH, so `status-pane` runs from anywhere: the first of these that is on PATH and
+# writable, never with sudo.
+bin_dir=
+for candidate in /usr/local/bin "$HOME/.local/bin" "$HOME/bin"; do
+    case ":$PATH:" in *":$candidate:"*) [ -w "$candidate" ] && bin_dir=$candidate && break ;; esac
+done
+if [ -n "$bin_dir" ]; then
+    ln -sf "$dir/bin/status-pane" "$dir/bin/status-pane-inbox-wait" "$bin_dir/"
+else
+    echo "No writable directory on PATH among /usr/local/bin, ~/.local/bin and ~/bin; run status-pane as ~/.claude/bin/status-pane, or add ~/.claude/bin to PATH."
+fi
+
 python3 - <<'EOF'
 import json
 from pathlib import Path
@@ -43,4 +55,4 @@ else
     echo "Claude Code not found; install the plugins later with: claude plugin install status-pane-inbox@status-pane status-pane-request-view@status-pane"
 fi
 
-echo "status-pane installed. Ask the agent to watch the status, then run: ~/.claude/bin/status-pane"
+echo "status-pane installed. Ask the agent to watch the status, then run: status-pane"

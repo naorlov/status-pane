@@ -25,7 +25,8 @@ curl -fsSL https://raw.githubusercontent.com/naorlov/status-pane/main/install.sh
 ```
 
 The script clones the repo to `~/.local/share/status-pane` (set `STATUS_PANE_DIR` to change
-that), links the viewer and hook into `~/.claude`, registers the hook in
+that), links the viewer and hook into `~/.claude` and the viewer into the first writable one of
+`/usr/local/bin`, `~/.local/bin` and `~/bin` on your PATH (never with sudo), registers the hook in
 `~/.claude/settings.json`, imports [`instructions.md`](instructions.md) into
 `~/.claude/CLAUDE.md` with an `@` line, so updating the clone updates the instructions
 without reinstalling, and installs the `status-pane-inbox` and `status-pane-request-view` plugins. Running it again updates
