@@ -1299,6 +1299,7 @@ SHORTCUTS_TEXT = [
     "Ctrl+R      switch the tab between selecting lines and typing requests",
     "Ctrl+↑↓     earlier requests, in either mode; ↑↓ too while typing; /history lists them",
     "Ctrl+F      Changes: the file list, and back to the diff; ← and → too",
+    "Ctrl+B      show or hide the list beside a diff or a plan; a click on ◀ or its divider too",
     "Ctrl+N/P    Changes: the next or previous file",
     "Shift+↑↓    Changes: the previous or next hunk, on into the next file",
     "Ctrl+Y      Changes: mark the hunk reviewed in a file's diff; the file, directory or commit elsewhere",
@@ -2352,7 +2353,8 @@ def main(screen: curses.window) -> None:
         if list_covers_body:
             scroll = 0
         shown = draw(screen, [] if list_covers_body else body, bottom, scroll, header_rows, colour_counts=changes_shown, left=left)
-        if (changes_shown and shown_file and not opened_change or plan_list_available) and not left and not list_covers_body:
+        list_arrow_shown = bool((changes_shown and shown_file and not opened_change or plan_list_available) and not left and not list_covers_body)
+        if list_arrow_shown:
             # The file list, or the list of plans, is out of sight: an arrow in the corner says ← brings it.
             screen.addstr(len(header_rows), 0, "◀", curses.A_DIM)
         # What the list's rows as drawn stand for, from its first shown, so a click can pick a file or directory.
@@ -2454,7 +2456,10 @@ def main(screen: curses.window) -> None:
                     plan_shown, changes_shown = clicked_tab == "Plan", clicked_tab == "Changes"
                     selected, scroll, scroll_to_selection, opened_change, plan_list_shown = 0, 0, True, None, False
                 clicked_row = None if clicked_row is None else clicked_row - len(header_rows)
-                if clicked_row is not None and shown_plan_rows and clicked_column < left:
+                if clicked_row is not None and (list_arrow_shown and clicked_row == 0 and clicked_column == 0 or left and clicked_row >= 0 and clicked_column == left - 1):
+                    # The ◀ shows the list beside, and its divider hides it, as Ctrl+B does.
+                    split_view, list_focused, plan_list_focused, clicked_row = not left, False, False, None
+                elif clicked_row is not None and shown_plan_rows and clicked_column < left:
                     if 0 <= clicked_row < len(shown_plan_rows):
                         chosen_plan, plan_list_focused, selected, scroll, scroll_to_selection = shown_plan_rows[clicked_row], True, 0, 0, True
                     clicked_row = None
@@ -2651,6 +2656,8 @@ def main(screen: curses.window) -> None:
                     selected, scroll_to_selection, hunk_to_top = hunks_ahead[0] if forward else hunks_ahead[-1], True, True
                 elif shown_file and not opened_change and 0 <= (following := file_keys.index(current_file) + (1 if forward else -1)) < len(file_keys):
                     current_file, current_directory, pending_hunk_index, scroll, hunk_to_top = file_keys[following], None, 0 if forward else -1, 0, True
+            elif (changes_shown or plan_shown) and key == "\x02":
+                split_view, list_focused, plan_list_focused = not left, False, False
             elif changes_shown and key == "\x13":
                 changes_scope = SCOPES[(SCOPES.index(changes_scope) + 1) % len(SCOPES)]
                 current_file, list_focused, opened_change, selected, scroll, scroll_to_selection = None, False, None, 0, 0, True

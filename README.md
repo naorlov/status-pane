@@ -100,8 +100,9 @@ uncommitted work together. It shows the first file you haven't reviewed.
 - Ctrl+F switches to the file list and back. The list is a directory tree, a chain of directories
   with nothing else in them on one row, and Ctrl+N goes through it in order. ↑↓ pick a file, Enter shows its diff, typing comments on
   the file. ← goes to the list too, and → back to the diff. From 120 columns the list stays on the left beside the diff, and Ctrl+F moves the focus
-  between them; `STATUS_PANE_DIFF=wide`, `narrow` or a width overrides where that starts, and `/split` turns the
-  list beside the diff on or off in a running pane.
+  between them; `STATUS_PANE_DIFF=wide`, `narrow` or a width overrides where that starts, and `/split`, Ctrl+B or a
+  click on the ◀ or the list's divider turns the list beside the diff, or the plan, on or off in a
+  running pane.
 - In Since review, Ctrl+Y in a file's diff marks the hunk under the selection reviewed: it leaves the
   diff and the next hunk is selected, and the last one marks the file. Elsewhere, Ctrl+Y marks the
   file reviewed as it is on disk and moves to the next one not yet reviewed. In the

@@ -1522,6 +1522,11 @@ def test_a_wide_pane_shows_the_file_list_beside_the_diff(home: Path) -> None:
         notes_row = next(i for i, row in enumerate(pane.rows()) if "notes.md · new" in row)
         pane.tmux("send-keys", "-l", click_row(notes_row))
         pane.wait_for(lambda text: "+notes" in text and "+three" not in text)
+        pane.press("C-b")
+        rows = pane.wait_for(lambda text: "notes.md · new" not in text).split("\n")
+        hint_row = next(i for i, row in enumerate(rows) if row.startswith("◀"))
+        pane.tmux("send-keys", "-l", f"\x1b[<0;1;{hint_row + 1}M\x1b[<0;1;{hint_row + 1}m")
+        pane.wait_for(lambda text: "notes.md · new" in text)
     finally:
         pane.close()
 
