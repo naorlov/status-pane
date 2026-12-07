@@ -211,11 +211,11 @@ class RepoChanges:
     uncommitted: list[ChangedFile]
     commits: list[Commit]
     # Every file changed since the session's start, or since its review, diffed from ``base`` of each.
-    since_review: list["ReviewedFile"] = field(default_factory=list)
+    files_since_review: list["ChangesTabFile"] = field(default_factory=list)
 
 
 @dataclass
-class ReviewedFile:
+class ChangesTabFile:
     """A file of the Changes tab: its counts, and what its diff starts from."""
 
     root: Path
@@ -230,8 +230,8 @@ class ReviewedFile:
     ever_reviewed: bool = False
 
 
-SCOPES = ("review", "uncommitted", "commits")
-SCOPE_TITLES = {"review": "Since review", "uncommitted": "Uncommitted", "commits": "Commits"}
+SCOPES = ("since_review", "uncommitted", "commits")
+SCOPE_TITLES = {"since_review": "Since review", "uncommitted": "Uncommitted", "commits": "Commits"}
 
 
 def reviewed_versions(status_file: Path) -> dict[str, str]:
@@ -249,12 +249,12 @@ def mark_reviewed(status_file: Path, versions: dict[tuple[Path, str], str]) -> N
     status_file.with_suffix(".reviewed").write_text(json.dumps(reviewed, indent=1))
 
 
-def blob_on_disk(root: Path, path: str) -> str:
+def store_blob_on_disk(root: Path, path: str) -> str:
     """The blob of the file as it is on disk, stored so a later diff can start from it; "" if it is gone."""
     return git(root, "hash-object", "-w", "--", path).strip() if (root / path).is_file() else ""
 
 
-def file_diff(file: ReviewedFile, scope: str) -> str:
+def file_diff(file: ChangesTabFile, scope: str) -> str:
     """The file's diff: against HEAD for the uncommitted scope, else from its base to what is on disk."""
     root, path = file.root, file.path
     if scope == "uncommitted" and file.added != "new":
@@ -262,7 +262,7 @@ def file_diff(file: ReviewedFile, scope: str) -> str:
     if not file.base or file.added == "new":
         return git(root, "diff", "--no-index", "/dev/null", path)
     if git(root, "cat-file", "-t", file.base).strip() == "blob":
-        current = blob_on_disk(root, path)
+        current = store_blob_on_disk(root, path)
         return git(root, "diff", file.base, current) if current else ""
     return git(root, "diff", file.base, "--", path)
 
@@ -298,7 +298,7 @@ class SessionChanges:
     # Counts the reads, so what is drawn from them is redone only after a new one.
     generation: int = 0
 
-    def since_review(self, root: Path, start: str, uncommitted: list[ChangedFile], reviewed: dict[str, str]) -> list[ReviewedFile]:
+    def read_files_since_review(self, root: Path, start: str, uncommitted: list[ChangedFile], reviewed: dict[str, str]) -> list[ChangesTabFile]:
         """The repo's files changed since the session's start, each diffed from its last reviewed version if it has one."""
         changed = numstat_files(git(root, "diff", "--numstat", start)) if start else []
         changed += [file for file in uncommitted if file.added == "new" and file.path not in {known.path for known in changed}]
@@ -306,14 +306,14 @@ class SessionChanges:
         for file in changed:
             blob = reviewed.get(f"{root}\t{file.path}")
             if blob is None or git(root, "cat-file", "-t", blob).strip() != "blob":
-                files.append(ReviewedFile(root, file.path, file.added, file.removed, "" if file.added == "new" else start))
+                files.append(ChangesTabFile(root, file.path, file.added, file.removed, "" if file.added == "new" else start))
                 continue
-            current = blob_on_disk(root, file.path)
+            current = store_blob_on_disk(root, file.path)
             if current == blob:
-                files.append(ReviewedFile(root, file.path, "0", "0", blob, reviewed=True, ever_reviewed=True))
+                files.append(ChangesTabFile(root, file.path, "0", "0", blob, reviewed=True, ever_reviewed=True))
                 continue
             numstat = git(root, "diff", "--numstat", blob, current).split("\t") if current else ["0", "?"]
-            files.append(ReviewedFile(root, file.path, numstat[0], numstat[1] if len(numstat) > 1 else "0", blob, ever_reviewed=True))
+            files.append(ChangesTabFile(root, file.path, numstat[0], numstat[1] if len(numstat) > 1 else "0", blob, ever_reviewed=True))
         return files
 
     def refresh(self, status_file: Path) -> None:
@@ -395,7 +395,7 @@ class SessionChanges:
                 header, _, files = entry.partition("\n")
                 commit_hash, _, subject = header.partition("\t")
                 commits.append(Commit(commit_hash, subject, numstat_files(files)))
-            repos.append(RepoChanges(root, uncommitted, commits, self.since_review(root, start, uncommitted, reviewed_versions(status_file))))
+            repos.append(RepoChanges(root, uncommitted, commits, self.read_files_since_review(root, start, uncommitted, reviewed_versions(status_file))))
         self.repos, self.has_read = repos, True
         self.generation += 1
         return self.repos
@@ -897,7 +897,7 @@ def add_hunks(lines: list[str], change_lines: ChangeLines, rows: list[str], path
         lines.extend(["```", ""])
 
 
-def file_diff_document(file: ReviewedFile, diff: str, shown_path) -> tuple[str, ChangeLines]:
+def file_diff_document(file: ChangesTabFile, diff: str, shown_path) -> tuple[str, ChangeLines]:
     """One file's diff as Markdown for render_plan: its path as the title, then its hunks."""
     reference = f"@file {shown_path(file.root / file.path)}"
     title = f"# {file.path}"
@@ -925,7 +925,7 @@ def change_reference_of(request: str, references: Collection[str]) -> str | None
 
 
 def changes_status_rows(
-    scope: str, files: list[ReviewedFile], repo_count: int, comment_count: int, width: int, opened: tuple[Path, str] | None = None
+    scope: str, files: list[ChangesTabFile], repo_count: int, comment_count: int, width: int, opened: tuple[Path, str] | None = None
 ) -> list[tuple[str, int]]:
     """The line above the changes, or an opened commit: what is shown, how many comments Claude hasn't answered, how to leave."""
     if opened:
@@ -941,7 +941,7 @@ def changes_status_rows(
     return [(" " * LABEL_GUTTER_WIDTH + " · ".join(parts), curses.A_BOLD), ("─" * width, curses.A_DIM)]
 
 
-def file_list_rows(files: list[ReviewedFile], current: tuple[Path, str] | None, focused: bool, width: int) -> tuple[list[tuple[str, int]], int]:
+def file_list_rows(files: list[ChangesTabFile], current: tuple[Path, str] | None, focused: bool, width: int) -> tuple[list[tuple[str, int]], int]:
     """
     The Changes tab's list of files: ● on one changed since its review, ✓ on one reviewed as it is,
     each with its counts; under a heading per repo when there are several. The current file is
@@ -1037,8 +1037,8 @@ def slash_commands(
     found += [("/edit", "Take back the last request Claude hasn't read yet, to edit it")] if queued else []
     found += [("/review-in-status", "Show comments on the changes in the status too, or stop")] if not plan_shown and not changes_shown else []
     found.append(("/centre", "Scroll the selected line to the edge, as before" if centred_scrolling else "Keep the selected line in the middle as the text scrolls"))
-    following = NOTIFY_LEVELS[(NOTIFY_LEVELS.index(notify_level) + 1) % len(NOTIFY_LEVELS)]
-    found.append(("/notify", {"questions": "Notify on questions only", "all": "Also notify when Claude stops with steps left", "off": "Stop notifying"}[following]))
+    next_notify_level = NOTIFY_LEVELS[(NOTIFY_LEVELS.index(notify_level) + 1) % len(NOTIFY_LEVELS)]
+    found.append(("/notify", {"questions": "Notify on questions only", "all": "Also notify when Claude stops with steps left", "off": "Stop notifying"}[next_notify_level]))
     if not plan_shown and not changes_shown:
         found.append(("/select", "Stop selecting items" if selecting else "Select items with ↑↓ to comment on"))
     return found + [pause, ("/history", "Pick one of the last requests to send again"), ("/help", "What the pane does"), ("/shortcuts", "The keys"), ("/dev-update", "Restart the pane on its current code, keeping what it shows")]
@@ -1063,7 +1063,7 @@ def notify(message: str) -> None:
         subprocess.Popen(["osascript", "-e", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def nudges(previous: Status | None, status: Status | None, plan_newly_under_review: bool, turn_ended: bool, level: str) -> list[str]:
+def notifications_to_send(previous: Status | None, status: Status | None, plan_newly_under_review: bool, turn_ended: bool, level: str) -> list[str]:
     """
     What to tell the user about, at ``level``: new questions under Waiting on you and a plan newly
     written for review; with "all", also a turn that ended with steps left. None on the first read.
@@ -1365,7 +1365,7 @@ class InputLine:
         self.draft, self.cursor = "", 0
         self.save_draft()
 
-    def take_back(self, numbered_items: list[str]) -> bool:
+    def unqueue_last_request(self, numbered_items: list[str]) -> bool:
         """
         Takes the last request queued, which Claude hasn't read yet, out of the inbox and back onto the
         line to edit. A reference to an item still shown gets that item's number now; one to an item
@@ -1803,7 +1803,7 @@ def main(screen: curses.window) -> None:
     opened_change: tuple[Path, str] | None = None
     list_selected = 0
     # The Changes tab: which changes it shows, the file whose diff is shown, and whether its file list has the focus.
-    changes_scope, current_file, list_focused = "review", None, False
+    changes_scope, current_file, list_focused = "since_review", None, False
     file_diffs: dict[tuple, tuple[str, ChangeLines]] = {}
     # A line to select once the document it is in is drawn: the file a commit was opened at.
     select_line: str | None = None
@@ -1857,7 +1857,7 @@ def main(screen: curses.window) -> None:
             chosen_plan, plan_list_shown = None, False
         if not numbered:
             turn_ended = notified_state == "busy" and claude.state == "idle"
-            for message in nudges(notified_status, status, plan_under_review and not plan_was_under_review and notified_status is not None, turn_ended, notify_level):
+            for message in notifications_to_send(notified_status, status, plan_under_review and not plan_was_under_review and notified_status is not None, turn_ended, notify_level):
                 notify(message)
             notified_status, notified_state = status or notified_status, claude.state or notified_state
         plan_was_under_review = plan_under_review
@@ -1874,14 +1874,14 @@ def main(screen: curses.window) -> None:
         if changes_shown or not session_changes.has_read:
             session_changes.refresh(path)
         repos = session_changes.repos
-        files_in_scope: list[ReviewedFile] = []
+        files_in_scope: list[ChangesTabFile] = []
         file_keys: list[tuple[Path, str]] = []
         shown_file = None
         if changes_shown and changes_scope != "commits":
             files_in_scope = [
                 file
                 for repo in repos
-                for file in (repo.since_review if changes_scope == "review" else [ReviewedFile(repo.root, f.path, f.added, f.removed, "HEAD") for f in repo.uncommitted])
+                for file in (repo.files_since_review if changes_scope == "since_review" else [ChangesTabFile(repo.root, f.path, f.added, f.removed, "HEAD") for f in repo.uncommitted])
             ]
             file_keys = [(file.root, file.path) for file in files_in_scope]
             if current_file not in file_keys:
@@ -1899,7 +1899,7 @@ def main(screen: curses.window) -> None:
                 plan_text, change_lines = "Reading the session's changes…", {}
             elif changes_scope != "commits":
                 if shown_file is None:
-                    plan_text, change_lines = ("Nothing changed since the session started." if changes_scope == "review" else "Nothing uncommitted."), {}
+                    plan_text, change_lines = ("Nothing changed since the session started." if changes_scope == "since_review" else "Nothing uncommitted."), {}
                 else:
                     # Read again only after the changes are; a file's diff is one git call.
                     diff_key = (changes_scope, current_file, session_changes.generation)
@@ -2215,7 +2215,7 @@ def main(screen: curses.window) -> None:
                 note = line.draft.partition(" ")[2].strip()
                 if command == "/edit":
                     line.draft, line.cursor = "", 0
-                    line.take_back(numbered_items)
+                    line.unqueue_last_request(numbered_items)
                 elif command == "/dev-update":
                     line.draft, line.cursor = "", 0
                     line.save_draft()
@@ -2242,7 +2242,7 @@ def main(screen: curses.window) -> None:
                     line.save_draft()
                 elif command == "/review-all":
                     # Every file in the list, as it is on disk now.
-                    blobs = {(file.root, file.path): blob_on_disk(file.root, file.path) for file in files_in_scope}
+                    blobs = {(file.root, file.path): store_blob_on_disk(file.root, file.path) for file in files_in_scope}
                     mark_reviewed(path, {key: blob for key, blob in blobs.items() if blob})
                     session_changes.read_at = 0
                     line.draft, line.cursor = "", 0
@@ -2311,7 +2311,7 @@ def main(screen: curses.window) -> None:
             elif changes_shown and key == "\x19":
                 if shown_file and not opened_change:
                     # The file as it is on disk becomes its last review, and the next file not yet reviewed is shown.
-                    if blob := blob_on_disk(shown_file.root, shown_file.path):
+                    if blob := store_blob_on_disk(shown_file.root, shown_file.path):
                         mark_reviewed(path, {current_file: blob})
                         shown_file.base, shown_file.added, shown_file.removed, shown_file.reviewed, shown_file.ever_reviewed = blob, "0", "0", True, True
                     index = file_keys.index(current_file)
@@ -2349,7 +2349,7 @@ def main(screen: curses.window) -> None:
                     answer_box = answer_box_at_cursor(line, numbered_items, open_questions, answer_box)
                 elif " › " in selected_key:
                     line.queue(reference, numbered_items)
-            elif key == curses.KEY_UP and not line.draft and queued and not selecting and not answer_box and line.take_back(numbered_items):
+            elif key == curses.KEY_UP and not line.draft and queued and not selecting and not answer_box and line.unqueue_last_request(numbered_items):
                 # Up on an empty line takes back the last request Claude hasn't read yet, before it walks the history.
                 pass
             elif selecting and plan_list_shown and plan_shown and 0 < selected <= len(plan_files) and not line.draft.strip() and key in ("\r", "\n", curses.KEY_ENTER):

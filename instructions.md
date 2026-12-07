@@ -31,9 +31,10 @@ watches it live. Keep the status file consistent, not only up to date:
 - While you work, keep exactly one top-level step at `[>]`; when your turn ends with work
   left, mark that step `[~]` instead, and `[>]` again when you resume.
 - Don't end a turn with work left just because a request from the pane was handled: go back to
-  the current step. End it only when you need something from the user, and then say what under
-  Waiting on you; the status-gate hook blocks a turn that ends with a step in progress and
-  nothing there.
+  the current step. End it only when you need something from the user, and then ask it under
+  Waiting on you, or when the step waits on background work, which its substep then says. Keep
+  Waiting on you empty when nothing is needed; never write there that nothing is. The status-gate
+  hook blocks, once, a turn that ends with a current step and nothing under Waiting on you.
 - Don't number steps.
 - When a step finishes, read the whole file and rewrite it, rather than patching one line.
 

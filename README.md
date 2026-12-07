@@ -99,7 +99,7 @@ uncommitted work together. It shows the first file you haven't reviewed.
 - Ctrl+Y marks the file reviewed as it is on disk and moves to the next one not yet reviewed. In the
   list it shows ✓, and ● once it changes again, when its diff shows only what changed since.
 - `/review-all` marks every file in the list reviewed.
-- Ctrl+S, or `/scope review`, `/scope uncommitted`, `/scope commits`, shows instead the uncommitted
+- Ctrl+S, or `/scope since_review`, `/scope uncommitted`, `/scope commits`, shows instead the uncommitted
   changes against HEAD, or the session's commits. Enter on a commit opens it: the message, then each
   file and hunk; Ctrl+Y on a commit marks each file it touched reviewed as it was in it.
 

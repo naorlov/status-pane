@@ -105,13 +105,14 @@ def block_reasons(hook_input: dict, path: Path) -> list[str]:
             "substeps and at most one top-level step is [>] or [~]."
         )
     status = viewer.parse(path.read_text())
-    paused = [step.text for step in status.steps if step.state in viewer.CURRENT_STEP_STATES]
-    if paused and not status.waiting_on_you:
+    current_steps = [step.text for step in status.steps if step.state in viewer.CURRENT_STEP_STATES]
+    if current_steps and not status.waiting_on_you:
         reasons.append(
-            f"The live status file {path} has a step in progress, `{paused[0]}`, and nothing under "
-            "Waiting on you, so nothing explains why the turn is ending. Carry on with the step; if "
-            "you can't, put what you need from the user under Waiting on you, as a question with its "
-            "options."
+            f"The live status file {path} has a current step, `{current_steps[0]}`, and no question "
+            "under Waiting on you, so nothing explains why the turn is ending. Carry on with the step. "
+            "If you need something from the user, ask it under Waiting on you, as a question with its "
+            "options; if the step waits on background work, say so in its substep and finish. Never "
+            "write under Waiting on you that nothing is needed."
         )
     # Taken here even with a waiter running: the plugin delivers only once the session goes idle,
     # which a run of back-to-back turns can put off for long. The chat draws a Stop hook's reason
