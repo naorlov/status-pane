@@ -65,6 +65,7 @@ import subprocess
 import sys
 import termios
 import textwrap
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -235,6 +236,15 @@ class SessionChanges:
     root_of_directory: dict[Path, Path | None] = field(default_factory=dict)
     read_at: float = 0
     repos: list[RepoChanges] = field(default_factory=list)
+    # Whether a read has finished, so an empty list means no changes rather than none read yet.
+    has_read: bool = False
+    reader: threading.Thread | None = None
+
+    def refresh(self, status_file: Path) -> None:
+        """Starts reading the changes again in the background, at most once a second; ``repos`` holds the last read."""
+        if (self.reader is None or not self.reader.is_alive()) and time.time() - self.read_at >= 1:
+            self.reader = threading.Thread(target=self.read, args=(status_file, time.time()), daemon=True)
+            self.reader.start()
 
     def read_transcript(self) -> None:
         if self.transcript is None:
@@ -296,7 +306,7 @@ class SessionChanges:
                 start = git(root, "rev-parse", "--verify", "-q", f"HEAD@{{{when}}}").strip() or git(root, "rev-parse", "HEAD").strip()
                 starts[str(root)] = start
                 repos_file.write_text(json.dumps(starts, indent=1))
-        self.repos = []
+        repos = []
         for root in sorted(first_touch_by_root):
             uncommitted = numstat_files(git(root, "diff", "--numstat", "HEAD"))
             # Of the untracked files, only the session's own: others are often build output or scratch files.
@@ -309,7 +319,8 @@ class SessionChanges:
                 header, _, files = entry.partition("\n")
                 commit_hash, _, subject = header.partition("\t")
                 commits.append(Commit(commit_hash, subject, numstat_files(files)))
-            self.repos.append(RepoChanges(root, uncommitted, commits))
+            repos.append(RepoChanges(root, uncommitted, commits))
+        self.repos, self.has_read = repos, True
         return self.repos
 
     def shown_path(self, path: Path) -> str:
@@ -578,6 +589,7 @@ def render_plan(
     mentioned: Collection[int] = (),
     folded_sections: Collection[str] = (),
     item_rows: list[int] | None = None,
+    plain_subheadings: bool = False,
 ) -> tuple[list[Row], list[str], list[int | None], int]:
     """
     The plan as lines; the text of each line that can be selected, which are also added to
@@ -586,7 +598,8 @@ def render_plan(
     the ``selected`` line, a placeholder labelled COMMENT_DRAFT_LABEL for the comment being typed. The
     lines at the ``mentioned`` indexes are highlighted like the selected one. A heading in
     ``folded_sections`` hides its section, up to the next heading of its level or above. ``item_rows``,
-    if given, gets the index in the lines of each line that can be selected.
+    if given, gets the index in the lines of each line that can be selected. With ``plain_subheadings``,
+    headings below the top level are drawn in regular weight, two columns in, under their top heading.
     """
     visible: list[tuple[str, bool, bool]] = []
     folded_level = None
@@ -607,6 +620,8 @@ def render_plan(
                 lines.append(Row("", 0))
             continue
         shown, attr = style_plan_line(source, in_code)
+        if plain_subheadings and is_plan_heading and not source.startswith("# "):
+            shown, attr = "  " + shown, 0
         item = source.strip()
         numbered_items.append(item)
         indent = " " * (len(shown) - len(shown.lstrip()) + 2)
@@ -707,9 +722,9 @@ def changes_document(repos: list[RepoChanges], shown_path) -> tuple[str, ChangeL
 
     def add_files(heading: str, prefix: str, root: Path, files: list[ChangedFile], opens: str) -> None:
         for file in files:
-            item = f"- {file.path} ·{GLUE}{counts(file)}"
+            item = f"  - {file.path} ·{GLUE}{counts(file)}"
             lines.append(item)
-            add_change_line(change_lines, heading, item, ChangeLine(f"{prefix}{shown_path(root / file.path)}", root, opens, file.path))
+            add_change_line(change_lines, heading, item.strip(), ChangeLine(f"{prefix}{shown_path(root / file.path)}", root, opens, file.path))
         lines.append("")
 
     for repo in repos:
@@ -1621,7 +1636,10 @@ def main(screen: curses.window) -> None:
             plan_text = None
         elif not numbered or plan_text is None:
             plan_text = shown_plan_file.read_text() if plan_exists else NO_PLAN_TEXT
-        repos = session_changes.read(path, time.time()) if changes_shown else []
+        # Read in the background, so a slow git never holds up a key; the first read starts with the pane.
+        if changes_shown or not session_changes.has_read:
+            session_changes.refresh(path)
+        repos = session_changes.repos
         if changes_shown:
             if opened_change:
                 # A commit's diff never changes; the uncommitted one is read again at most once a second.
@@ -1630,6 +1648,8 @@ def main(screen: curses.window) -> None:
                     document = diff_document(*opened_change, session_changes.shown_path)
                     diffs[opened_change] = (time.time(), document)
                 plan_text, change_lines = document
+            elif not session_changes.has_read:
+                plan_text, change_lines = "Reading the session's changes…", {}
             else:
                 plan_text, change_lines = changes_document(repos, session_changes.shown_path)
                 commit_headings = {heading for heading, item, _ in change_lines if heading == item and heading.startswith("## ") and ": uncommitted · " not in heading}
@@ -1674,15 +1694,15 @@ def main(screen: curses.window) -> None:
         if plan_text is not None:
             questions_only = Status(waiting_on_you=status.waiting_on_you if status else [])
             lines, numbered_items, fold_key_by_line, _ = render(questions_only, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, picked_options=picked_options)
-            plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items, numbered, request_lines_by_item, selected, mentioned, folded_sections, item_rows=(plan_item_rows := []))
+            plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items, numbered, request_lines_by_item, selected, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change)
             if select_line in plan_items:
                 selected, select_line, selected_plan_line, scroll_to_selection = plan_items.index(select_line), None, None, True
-                plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected, mentioned, folded_sections, item_rows=(plan_item_rows := []))
+                plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change)
             if selected_plan_line is not None and plan_items[selected] != selected_plan_line and (moved_to := plan_line_moved_to(selected_plan_line, selected, plan_items)) is not None:
                 # Claude rewrote the plan: the selection, and the comment being typed under it, stay on their line.
                 selected, scroll_to_selection = moved_to, True
                 # Drawn again; its lines are in numbered_items already.
-                plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected, mentioned, folded_sections, item_rows=(plan_item_rows := []))
+                plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change)
             # Which selectable line each line of the plan is, by its index in lines, for a click to select it.
             item_of_line = {len(lines) + row: item for item, row in enumerate(plan_item_rows)}
             lines += plan_rows
