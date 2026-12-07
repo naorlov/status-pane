@@ -179,7 +179,8 @@ it to the agent, which writes a plan for review from it; the draft is kept as th
 `<session id>.plan.thoughts`, and moves with the plan when it is decided. Ctrl+G or `/thoughts` shows a
 plan's thoughts in its place, and again goes back. `/discard` deletes the draft; `/stash` moves it to
 `plan-drafts/<n>.md` in the project's directory under `~/.claude/projects`, where every session of the
-project lists it.
+project lists it. On a plan under review made from a draft, `/stash` stashes its thoughts the same way and
+withdraws the plan: it is kept as `<session id>.plan.<n>.rejected`, and the agent is told not to implement it.
 
 The top line holds three tabs, Status, Plan and Changes, the one shown underlined, each with how many
 things wait in it: questions in the status, open questions in the plan, comments on the changes.

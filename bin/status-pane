@@ -1797,6 +1797,7 @@ def slash_commands(
     found = drafts if plan_draft_shown else []
     found += [("/thoughts", "Show the thoughts the plan was made from, or the plan again")] if has_thoughts else []
     found += [("/approve", "Approve the plan and have Claude implement it"), ("/reject", "Reject the plan and tell Claude not to implement it")] if plan_under_review and not changes_shown else []
+    found += [("/stash", "Keep the thoughts the plan was made from for a later session, and withdraw the plan")] if plan_under_review and has_thoughts and not changes_shown else []
     found += [("/status", "Switch to the status")] if plan_shown or changes_shown else []
     found += [] if plan_shown else [("/plan", "Switch to the plan")]
     found.append(("/new-plan", "Open a new draft to write thoughts for a plan in"))
@@ -3371,15 +3372,23 @@ def main(screen: curses.window) -> None:
                     line.draft, line.cursor = "", 0
                     line.save_draft()
                 elif command == "/stash":
+                    # A draft, or the thoughts of the plan under review, which is withdrawn.
+                    file_to_stash = shown_plan_file if plan_draft_shown else thoughts_file(plan_file)
                     if project_dir is None:
                         text_box = ("Can't stash the draft", ["The session's project directory in ~/.claude/projects isn't known yet."])
-                    elif shown_plan_file.exists():
+                    elif file_to_stash.exists():
                         stash = project_dir / STASH_DIRECTORY
                         stashed = next_draft_file(stash / ".last", lambda n: stash / f"{n}.md")
                         stash.mkdir(parents=True, exist_ok=True)
-                        shown_plan_file.replace(stashed)
+                        file_to_stash.replace(stashed)
                         (stash / ".last").write_text(f"{draft_number(stashed)}\n")
                         chosen_plan = stashed
+                        if not plan_draft_shown:
+                            # Kept as rejected, as every decided plan is kept.
+                            rejected_plan_file = next(file for n in itertools.count(1) if not (file := plan_file.with_suffix(f".plan.{n}.rejected")).exists())
+                            plan_file.replace(rejected_plan_file)
+                            rejected_plan_file.touch()
+                            line.send(f"The plan is withdrawn: don't implement it. It is now in {rejected_plan_file}, and the thoughts it was made from are stashed in {stashed} for a later session.", line.draft.strip())
                     line.draft, line.cursor = "", 0
                     line.save_draft()
                 elif command == "/thoughts":

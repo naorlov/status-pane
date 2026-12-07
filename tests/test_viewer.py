@@ -1220,6 +1220,30 @@ def test_stash_moves_a_draft_to_the_project_and_lists_it_under_stashed(home: Pat
         pane.close()
 
 
+def test_stash_on_a_plan_under_review_stashes_its_thoughts_and_withdraws_the_plan(home: Path) -> None:
+    write_steps(home, 2)
+    status = status_file(home)
+    transcript = home / ".claude" / "projects" / "p" / f"{SESSION}.jsonl"
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text("")
+    status.with_suffix(".plan.thoughts").write_text("An idea\n")
+    pane = Pane(home)
+    try:
+        status.with_suffix(".plan").write_text(PLAN)
+        pane.wait_for(lambda text: "Under review · Plan" in text)
+        pane.type("/stash")
+        pane.press("Enter")
+        stashed = transcript.parent / "plan-drafts" / "1.md"
+        inbox = status.with_suffix(".inbox")
+        pane.wait_for(lambda text: inbox.exists())
+        withdrawn = status.with_suffix(".plan.1.rejected")
+        assert inbox.read_text() == f"The plan is withdrawn: don't implement it. It is now in {withdrawn}, and the thoughts it was made from are stashed in {stashed} for a later session.\n"
+        assert stashed.read_text() == "An idea\n" and withdrawn.read_text() == PLAN
+        assert not status.with_suffix(".plan").exists() and not status.with_suffix(".plan.thoughts").exists()
+    finally:
+        pane.close()
+
+
 def test_a_plan_paragraph_wrapped_over_lines_shows_as_one_line(home: Path) -> None:
     write_steps(home, 2)
     pane = Pane(home)
