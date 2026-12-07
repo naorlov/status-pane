@@ -69,6 +69,15 @@ starts: `questions` (the default), `all` or `off`.
 
 A pane exits when its terminal closes, even where the hangup signal is ignored.
 
+## Changes view
+
+`/changes` or Ctrl+D shows what the session changed, for every repo it wrote or edited a file in:
+each repo's uncommitted files with their +/− counts, then the commits made since the session first
+touched it, folded, newest first. Select a line and type to comment: on a file the comment goes to
+Claude as `@file <path> …`, on a commit as `@commit <hash> …`, on a file in a commit as
+`@commit <hash> <path> …`, and it shows under the line until Claude has it and moves on. Ctrl+D again
+returns to the status.
+
 ## Plan mode
 
 Ask the agent for a plan to review and it writes one, ADR-like, to

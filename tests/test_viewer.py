@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
+import json
 import os
 import pty
 import re
@@ -1189,5 +1190,58 @@ def test_dev_update_restarts_the_viewer_on_new_code_and_keeps_what_it_showed(hom
         rows = pane.rows()
         comment = next(i for i, row in enumerate(rows) if "❯ x" in row)
         assert "Keep the plan apart from the status." in rows[comment - 1]
+    finally:
+        pane.close()
+
+
+def session_with_changes(home: Path) -> tuple[Path, str]:
+    """A repo with a commit from before the session, one made in it, an edit and a new file; the session's transcript."""
+    repo = home / "repo"
+    repo.mkdir()
+
+    def run(*args: str) -> str:
+        return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args], capture_output=True, text=True, check=True).stdout
+
+    run("init", "-q")
+    (repo / "parser.py").write_text("one\n")
+    run("add", ".")
+    run("commit", "-q", "-m", "Before the session")
+    start = run("rev-parse", "HEAD").strip()
+    (repo / "parser.py").write_text("one\ntwo\n")
+    run("commit", "-q", "-am", "Add the parser")
+    session_commit = run("rev-parse", "--short", "HEAD").strip()
+    (repo / "parser.py").write_text("one\ntwo\nthree\n")
+    (repo / "notes.md").write_text("notes\n")
+    status_file(home).with_suffix(".repos").write_text(json.dumps({str(repo): start}))
+    edits = [{"type": "tool_use", "name": "Edit", "input": {"file_path": str(repo / "parser.py")}}, {"type": "tool_use", "name": "Write", "input": {"file_path": str(repo / "notes.md")}}]
+    transcript = home / ".claude" / "projects" / "p" / f"{SESSION}.jsonl"
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text(json.dumps({"cwd": str(repo), "timestamp": "2026-12-07T10:00:00Z", "message": {"content": edits}}) + "\n")
+    return repo, session_commit
+
+
+def test_the_changes_view_lists_the_sessions_commits_and_uncommitted_files_and_sends_comments_on_them(home: Path) -> None:
+    write_steps(home, 2)
+    _, session_commit = session_with_changes(home)
+    pane = Pane(home)
+    try:
+        pane.press("C-d")
+        text = pane.wait_for(lambda text: "Changes in 1 repo" in text)
+        assert "repo: uncommitted · 2 files" in text and "parser.py · +1 −0" in text and "notes.md · new" in text
+        assert f"{session_commit} Add the parser" in text and "Before the session" not in text
+        pane.press("Down", "Down")
+        pane.type("why three?")
+        pane.press("Enter")
+        rows = pane.wait_for(lambda text: "▶ why three?" in text).split("\n")
+        sent = next(i for i, row in enumerate(rows) if "▶ why three?" in row)
+        assert "parser.py · +1 −0" in rows[sent - 1]
+        pane.press("Down", "Down")
+        pane.type("split it")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "▶ split it" in text)
+        assert status_file(home).with_suffix(".inbox").read_text() == f"@file parser.py why three?\n@commit {session_commit} split it\n"
+        pane.press("C-d")
+        text = pane.wait_for(lambda text: "Changes in" not in text)
+        assert "why three?" not in text
     finally:
         pane.close()

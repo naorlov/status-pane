@@ -47,3 +47,8 @@ it is about. Answer it by editing the plan, or with a question. Ask either under
 as a `- [ ]` item in the plan's `## Open questions` section, ticked `- [x]` once settled; the pane
 counts the unticked ones. Don't implement until a request says the plan is approved: the pane has
 then moved it to `<session id>.plan.approved`, and the user can reopen it there.
+
+The user can also review your changes in the pane. A request that starts `@file <path>`,
+`@commit <hash>`, `@commit <hash> <path>`, `@uncommitted <repo>` or `@repo <repo>` is a review
+comment on that file, commit, file in a commit, set of uncommitted changes or repo; act on it as on
+any other request.

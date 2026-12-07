@@ -39,7 +39,8 @@ typed under it and queued as an @N of that line. A line above the plan says whet
 review, how many questions wait on the user, counting the unchecked `- [ ]` items of the plan's Open
 questions section, how many comments are open, and how to approve. /approve, or Ctrl+A and Enter, renames the plan to
 <session id>.plan.approved, tells Claude to implement it and shows the status again; /plan, /status
-or Ctrl+T switch between the plan and the status. An @N of plan lines in the comment selects them,
+or Ctrl+T switch between the plan and the status, and /changes or Ctrl+D show the files and commits
+the session changed, to comment on as on a plan. An @N of plan lines in the comment selects them,
 and a command is typed at the bottom. Typing / lists the commands.
 
 Ctrl+R or /select turns on selection in the status view, as in a plan: up and down select an item,
@@ -96,7 +97,9 @@ MARK_WIDTH = 2
 REQUEST_MARKS = ("▶", "▷")
 MARKS = {"x": "✓", ">": "▶", "~": "▷", " ": "○"}
 CURRENT_STEP_STATES = {">", "~"}
-CURRENT, WAITING, QUEUED, CONTRADICTED, ITEM_NUMBER = 1, 2, 3, 4, 5
+CURRENT, WAITING, QUEUED, CONTRADICTED, ITEM_NUMBER, ADDED = 1, 2, 3, 4, 5, 6
+# The +/− counts at the end of a line of the changes view, drawn green and red.
+CHANGE_COUNTS_PATTERN = re.compile(r" · (\+\d+) (−\d+)$")
 MOUSE_REPORTS_ON, MOUSE_REPORTS_OFF = "\x1b[?1000h\x1b[?1006h", "\x1b[?1000l\x1b[?1006l"
 FENCE_PATTERN = re.compile(r"^\s*(```|~~~)")
 HEADING_PATTERN = re.compile(r"^(#{1,6})\s+(.*)$")
@@ -173,7 +176,7 @@ class SessionTitle:
 
 EDITING_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 # A request about the session's changes begins with one of these, then what it names.
-CHANGE_REFERENCE_PATTERN = re.compile(r"@(file|commit|uncommitted|repo) (\S+)(?: (\S+))?")
+CHANGE_REFERENCE_PATTERN = re.compile(r"@(file|commit|uncommitted|repo) ")
 
 
 def git(root: Path, *args: str) -> str:
@@ -657,6 +660,62 @@ def plan_status_rows(
     return [(" " * LABEL_GUTTER_WIDTH + " · ".join(parts), curses.A_BOLD), ("─" * width, curses.A_DIM)]
 
 
+NO_CHANGES_TEXT = "No changes in this session yet: Claude has not written or edited a file in a git repo."
+
+
+def counts(file: ChangedFile) -> str:
+    return "new" if file.added == "new" else "binary" if file.added == "-" else f"+{file.added} −{file.removed}"
+
+
+def changes_document(repos: list[RepoChanges], shown_path) -> tuple[str, dict[tuple[str, str], str]]:
+    """
+    The session's changes as Markdown, for render_plan: a heading for each repo, then its
+    uncommitted files and its commits, each a heading over its files. With it, the reference a
+    comment on each line is sent with, by its heading's text and its own.
+    """
+    if not repos:
+        return NO_CHANGES_TEXT, {}
+    lines: list[str] = []
+    references: dict[tuple[str, str], str] = {}
+
+    def add_files(heading: str, prefix: str, root: Path, files: list[ChangedFile]) -> None:
+        for file in files:
+            item = f"- {file.path} · {counts(file)}"
+            lines.append(item)
+            references[(heading, item)] = f"{prefix}{shown_path(root / file.path)}"
+        lines.append("")
+
+    for repo in repos:
+        where = str(repo.root).replace(str(Path.home()), "~", 1)
+        heading = f"# {repo.root.name} · {where}"
+        lines += [heading, ""]
+        references[(heading, heading)] = f"@repo {where}"
+        if repo.uncommitted:
+            heading = f"## {repo.root.name}: uncommitted · {len(repo.uncommitted)} file{'s' * (len(repo.uncommitted) > 1)}"
+            lines.append(heading)
+            references[(heading, heading)] = f"@uncommitted {where}"
+            add_files(heading, "@file ", repo.root, repo.uncommitted)
+        for commit in repo.commits:
+            heading = f"## {commit.hash} {commit.subject}"
+            lines.append(heading)
+            references[(heading, heading)] = f"@commit {commit.hash}"
+            add_files(heading, f"@commit {commit.hash} ", repo.root, commit.files)
+    return "\n".join(lines), references
+
+
+def change_reference_of(request: str, references: Collection[str]) -> str | None:
+    """The longest of ``references`` the request starts with."""
+    return max((reference for reference in references if request == reference or request.startswith(reference + " ")), key=len, default=None)
+
+
+def changes_status_rows(repo_count: int, comment_count: int, width: int) -> list[tuple[str, int]]:
+    """The line above the changes: how many repos, how many comments Claude hasn't answered, how to leave."""
+    parts = [f"Changes in {repo_count} repo{'s' * (repo_count != 1)}"]
+    parts += [f"{comment_count} open comment{'s' * (comment_count > 1)}"] if comment_count else []
+    parts += ["Ctrl+D back to the status"]
+    return [(" " * LABEL_GUTTER_WIDTH + " · ".join(parts), curses.A_BOLD), ("─" * width, curses.A_DIM)]
+
+
 def plan_open_question_count(text: str) -> int:
     """The unchecked `- [ ]` items under the plan's Open questions heading."""
     count, in_section = 0, False
@@ -668,15 +727,17 @@ def plan_open_question_count(text: str) -> int:
     return count
 
 
-def slash_commands(plan_under_review: bool, plan_shown: bool, pause_state: str, selecting: bool, notify_level: str, centred_scrolling: bool) -> list[tuple[str, str]]:
+def slash_commands(plan_under_review: bool, plan_shown: bool, pause_state: str, selecting: bool, notify_level: str, centred_scrolling: bool, changes_shown: bool = False) -> list[tuple[str, str]]:
     """The slash commands that apply now, with what each does."""
     pause = ("/resume", "Let Claude carry on") if pause_state else ("/pause", "Stop Claude after the tool call it is running")
-    found = [("/approve", "Approve the plan and have Claude implement it"), ("/reject", "Reject the plan and tell Claude not to implement it")] if plan_under_review else []
-    found.append(("/status", "Switch to the status") if plan_shown else ("/plan", "Switch to the plan"))
+    found = [("/approve", "Approve the plan and have Claude implement it"), ("/reject", "Reject the plan and tell Claude not to implement it")] if plan_under_review and not changes_shown else []
+    found += [("/status", "Switch to the status")] if plan_shown or changes_shown else []
+    found += [] if plan_shown else [("/plan", "Switch to the plan")]
+    found += [] if changes_shown else [("/changes", "Switch to the files and commits Claude changed")]
     found.append(("/centre", "Scroll the selected line to the edge, as before" if centred_scrolling else "Keep the selected line in the middle as the text scrolls"))
     following = NOTIFY_LEVELS[(NOTIFY_LEVELS.index(notify_level) + 1) % len(NOTIFY_LEVELS)]
     found.append(("/notify", {"questions": "Notify on questions only", "all": "Also notify when Claude stops with steps left", "off": "Stop notifying"}[following]))
-    if not plan_shown:
+    if not plan_shown and not changes_shown:
         found.append(("/select", "Stop selecting items" if selecting else "Select items with ↑↓ to comment on"))
     return found + [pause, ("/help", "What the pane does"), ("/shortcuts", "The keys"), ("/dev-update", "Restart the pane on its current code, keeping what it shows")]
 
@@ -746,6 +807,7 @@ SHORTCUTS_TEXT = [
     "Ctrl+T      switch between the plan and the status",
     "Ctrl+G      pause Claude after its tool call; again to resume",
     "Ctrl+R      select items in the status with ↑↓ to comment on",
+    "Ctrl+D      the files and commits Claude changed; again for the status",
     "PgUp PgDn   scroll a page, taking the selection along; the wheel scrolls too",
     "Esc         hide a box",
 ]
@@ -1224,11 +1286,12 @@ def draw_margin_note(screen: curses.window, y: int, margin_note: str, attr: int)
 
 
 def draw(
-    screen: curses.window, body: list[Row], bottom: list[tuple], scroll: int, header_rows: list[tuple[str, int]] = ()
+    screen: curses.window, body: list[Row], bottom: list[tuple], scroll: int, header_rows: list[tuple[str, int]] = (), colour_counts: bool = False
 ) -> list[Row]:
     """
     The status from row ``scroll`` between the fixed ``header_rows`` and the fixed input area, with
-    the rows visible_rows pins; returns the rows of ``body`` drawn.
+    the rows visible_rows pins; returns the rows of ``body`` drawn. With ``colour_counts``, a line's
+    closing +/− counts are drawn green and red.
     """
     height, width = usable_size(screen)
     screen.erase()
@@ -1242,6 +1305,11 @@ def draw(
         plain_width = len(text) - len(text.lstrip()) + (MARK_WIDTH if attr & curses.A_UNDERLINE and starts_with_request_mark else 0)
         screen.addnstr(y, LABEL_GUTTER_WIDTH, text[:plain_width], max(width - LABEL_GUTTER_WIDTH - 1, 0), attr & ~curses.A_UNDERLINE)
         screen.addnstr(y, LABEL_GUTTER_WIDTH + plain_width, text[plain_width:], max(width - LABEL_GUTTER_WIDTH - 1 - plain_width, 0), attr)
+        if colour_counts and (counts := CHANGE_COUNTS_PATTERN.search(text)):
+            for group, pair in ((1, ADDED), (2, CONTRADICTED)):
+                x = LABEL_GUTTER_WIDTH + counts.start(group)
+                if x < width - 1:
+                    screen.addnstr(y, x, counts[group], width - 1 - x, attr & ~curses.A_COLOR | curses.color_pair(pair))
         if label:
             screen.addstr(y, 0, label.rjust(LABEL_GUTTER_WIDTH - 1), curses.color_pair(ITEM_NUMBER))
         draw_margin_note(screen, y, margin_note, curses.A_DIM)
@@ -1297,7 +1365,7 @@ class Reload(Exception):
 
 def main(screen: curses.window) -> None:
     curses.use_default_colors()
-    colors = ((CURRENT, curses.COLOR_YELLOW), (WAITING, curses.COLOR_MAGENTA), (QUEUED, curses.COLOR_CYAN), (CONTRADICTED, curses.COLOR_RED), (ITEM_NUMBER, curses.COLOR_BLUE))
+    colors = ((CURRENT, curses.COLOR_YELLOW), (WAITING, curses.COLOR_MAGENTA), (QUEUED, curses.COLOR_CYAN), (CONTRADICTED, curses.COLOR_RED), (ITEM_NUMBER, curses.COLOR_BLUE), (ADDED, curses.COLOR_GREEN))
     for pair, color in colors:
         curses.init_pair(pair, color, -1)
     screen.timeout(500)
@@ -1335,13 +1403,19 @@ def main(screen: curses.window) -> None:
     status_selectable: list[str] = []
     # The plan headings whose sections ← folded, by their text.
     folded_sections: set[str] = set()
-    plan_shown = plan_was_under_review = scroll_to_selection = False
+    plan_shown = plan_was_under_review = scroll_to_selection = changes_shown = False
+    session_changes = SessionChanges(path.stem)
+    # The reference a comment on each line of the changes is sent with, by its heading's text and its own.
+    change_references: dict[tuple[str, str], str] = {}
+    # Commit headings start folded, once each, so a fold opened by hand stays open.
+    seen_change_headings: set[str] = set()
     selected = command_choice = 0
     # The title and paragraphs of the box /help or /shortcuts opened, until a key closes it.
     text_box: tuple[str, list[str]] | None = None
     # What the viewer was showing before it reloaded itself on new code.
     if reloaded := json.loads(os.environ.pop(RELOAD_STATE_VARIABLE, "{}")):
         plan_shown, plan_was_under_review, selected, scroll = reloaded["plan_shown"], reloaded["plan_was_under_review"], reloaded["selected"], reloaded["scroll"]
+        changes_shown, seen_change_headings = reloaded.get("changes_shown", False), set(reloaded.get("seen_change_headings", []))
         selecting, selected_key, centred_scrolling, notify_level = reloaded["selecting"], reloaded["selected_key"], reloaded["centred_scrolling"], reloaded["notify_level"]
         folded_sections, opened_folds = set(reloaded["folded_sections"]), set(reloaded["opened_folds"])
         scroll_to_selection = True
@@ -1357,6 +1431,7 @@ def main(screen: curses.window) -> None:
             line, session_title, step_times = InputLine.for_status_file(path), SessionTitle(path.stem), StepTimes.for_status_file(path)
             scroll, status, answer_box = 0, None, None
             plan_text, plan_shown, plan_was_under_review, selected = None, False, False, 0
+            changes_shown, session_changes, seen_change_headings = False, SessionChanges(path.stem), set()
         title = session_title.read()
         if title != shown_title:
             sys.stdout.write(f"\x1b]0;{title}\x07")
@@ -1375,7 +1450,7 @@ def main(screen: curses.window) -> None:
         plan_under_review = plan_file.exists()
         # A plan Claude has just written for review is shown in place of the status.
         if plan_under_review and not plan_was_under_review:
-            plan_shown, selected, scroll_to_selection = True, 0, True
+            plan_shown, changes_shown, selected, scroll_to_selection = True, False, 0, True
         if not numbered:
             turn_ended = notified_state == "busy" and claude.state == "idle"
             for message in nudges(notified_status, status, plan_under_review and not plan_was_under_review and notified_status is not None, turn_ended, notify_level):
@@ -1389,6 +1464,13 @@ def main(screen: curses.window) -> None:
             plan_text = None
         elif not numbered or plan_text is None:
             plan_text = shown_plan_file.read_text() if plan_exists else NO_PLAN_TEXT
+        repos = session_changes.read(path, time.time()) if changes_shown else []
+        if changes_shown:
+            plan_text, change_references = changes_document(repos, session_changes.shown_path)
+            commit_headings = {heading for heading, item in change_references if heading == item and heading.startswith("## ") and ": uncommitted · " not in heading}
+            folded_sections |= commit_headings - seen_change_headings
+            seen_change_headings |= commit_headings
+        change_items_by_reference = {reference: item for (_, item), reference in change_references.items()} if changes_shown else {}
         queued = line.inbox.read_text().splitlines() if line.inbox.exists() else []
         # Requests delivered to Claude stay shown until it rewrites the status after them.
         delivered_file = path.with_suffix(".delivered")
@@ -1401,7 +1483,15 @@ def main(screen: curses.window) -> None:
         open_questions = questions(status) if status else []
         request_lines_by_item: dict[str, list[tuple[str, int, str]]] = {}
         picked_options: dict[str, tuple[str, str, int, str]] = {}
+        change_comment_count = 0
         for request, mark, attr, margin_note in requests:
+            if CHANGE_REFERENCE_PATTERN.match(request):
+                # A comment on the changes is drawn under the line it names, and only with the changes.
+                if reference := change_reference_of(request, change_items_by_reference):
+                    words = request[len(reference) :].strip() or request
+                    request_lines_by_item.setdefault(change_items_by_reference[reference], []).append((f"{mark} {words}", attr, margin_note))
+                    change_comment_count += 1
+                continue
             if picked := picked_option(request, open_questions):
                 picked_options[picked[0]] = (picked[1], mark, attr, margin_note)
                 continue
@@ -1456,7 +1546,10 @@ def main(screen: curses.window) -> None:
         requests_naming_no_shown_item = [
             (as_typed(request, numbered_items), mark, attr, margin_note)
             for request, mark, attr, margin_note in requests
-            if not set(words_by_item(request)) & set(numbered_items)
+            if (changes_shown and CHANGE_REFERENCE_PATTERN.match(request) and not change_reference_of(request, change_items_by_reference))
+            or not changes_shown
+            and not CHANGE_REFERENCE_PATTERN.match(request)
+            and not set(words_by_item(request)) & set(numbered_items)
             and bool(set(words_by_item(request)) & plan_line_texts) == (plan_text is not None)
         ]
         row_width = width - 3
@@ -1478,7 +1571,11 @@ def main(screen: curses.window) -> None:
         header_rows = pause_rows(pause_state, width - 1)
         if plan_text is not None:
             # The pause's line goes above the plan's, under one rule.
-            header_rows = header_rows[:1] + plan_status_rows(plan_text, plan_under_review, shown_plan_file, len(open_questions), requests, plan_items, width - 1)
+            header_rows = header_rows[:1] + (
+                changes_status_rows(len(repos), change_comment_count, width - 1)
+                if changes_shown
+                else plan_status_rows(plan_text, plan_under_review, shown_plan_file, len(open_questions), requests, plan_items, width - 1)
+            )
         body_height = height - len(bottom) - 1 - len(header_rows)
         scroll = max(0, min(scroll, scroll_limit(body, body_height)))
         if draft_at is not None and scroll_to_selection:
@@ -1494,7 +1591,7 @@ def main(screen: curses.window) -> None:
             footer += f" · Claude is {CLAUDE_STATE_WORDS[claude.state]}"
         if queued:
             footer += f" · {len(queued)} not yet seen by Claude"
-        commands = [c for c in slash_commands(plan_under_review, plan_text is not None, pause_state, selecting, notify_level, centred_scrolling) if c[0].startswith(line.draft)] if COMMAND_PREFIX_PATTERN.match(line.draft) else []
+        commands = [c for c in slash_commands(plan_under_review, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown) if c[0].startswith(line.draft)] if COMMAND_PREFIX_PATTERN.match(line.draft) else []
         command_choice = min(command_choice, max(len(commands) - 1, 0))
         if not answer_box_hidden:
             answer_box = answer_box_at_cursor(line, numbered_items, open_questions, answer_box)
@@ -1512,7 +1609,7 @@ def main(screen: curses.window) -> None:
             else:
                 footer += " · Tab to answer" * bool(open_questions) + " · Ctrl+T plan" * plan_exists + " · type @ to refer to an item by number · Ctrl+R select"
         bottom.append((f"  {footer[3:] if footer.startswith(' · ') else footer}", curses.A_DIM))
-        shown = draw(screen, body, bottom, scroll, header_rows)
+        shown = draw(screen, body, bottom, scroll, header_rows, colour_counts=changes_shown)
         if answer_box:
             draw_answer_box(screen, answer_box.rows(width - 1), height - len(bottom))
         if text_box:
@@ -1566,7 +1663,7 @@ def main(screen: curses.window) -> None:
                 line.cursor = len(line.draft)
                 line.save_draft()
             elif key in ("\r", "\n", curses.KEY_ENTER) and (
-                command := commands[command_choice][0] if commands else next((name for name, _ in slash_commands(plan_under_review, plan_text is not None, pause_state, selecting, notify_level, centred_scrolling) if line.draft.split(" ")[0] == name), None)
+                command := commands[command_choice][0] if commands else next((name for name, _ in slash_commands(plan_under_review, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown) if line.draft.split(" ")[0] == name), None)
             ):
                 note = line.draft.partition(" ")[2].strip()
                 if command == "/dev-update":
@@ -1584,6 +1681,7 @@ def main(screen: curses.window) -> None:
                                 "plan_shown": plan_shown, "plan_was_under_review": plan_was_under_review, "selected": selected, "scroll": scroll,
                                 "selecting": selecting, "selected_key": selected_key, "centred_scrolling": centred_scrolling, "notify_level": notify_level,
                                 "folded_sections": sorted(folded_sections), "opened_folds": sorted(opened_folds),
+                                "changes_shown": changes_shown, "seen_change_headings": sorted(seen_change_headings),
                             }
                         )
                 elif command == "/select":
@@ -1616,10 +1714,11 @@ def main(screen: curses.window) -> None:
                     line.send(f"The plan is {decision}: {order}. It is now in {decided_plan_file}." + f" {sent_note}" * bool(note), line.draft.strip())
                     plan_shown = False
                 else:
-                    plan_shown, scroll_to_selection = not plan_shown, True
+                    plan_shown, changes_shown = command == "/plan", command == "/changes"
+                    scroll_to_selection, selected, scroll = True, 0, 0
                     line.draft, line.cursor = "", 0
                     line.save_draft()
-            elif key == "\x01" and plan_under_review:
+            elif key == "\x01" and plan_under_review and not changes_shown:
                 line.draft, line.cursor = "/approve", len("/approve")
                 line.save_draft()
                 command_choice = 0
@@ -1649,7 +1748,9 @@ def main(screen: curses.window) -> None:
             elif key == "\x07":
                 toggle_pause(pause_file, line, "/pause" if not pause_state else "/resume")
             elif key == "\x14":
-                plan_shown, scroll_to_selection, scroll = plan_text is None, True, 0
+                plan_shown, changes_shown, scroll_to_selection, selected, scroll = not plan_shown, False, True, 0, 0
+            elif key == "\x04":
+                changes_shown, plan_shown, scroll_to_selection, selected, scroll = not changes_shown, False, True, 0, 0
             elif plan_items and not line.draft and key == curses.KEY_LEFT and plan_heading_of[selected] is not None:
                 selected = plan_heading_of[selected]
                 folded_sections.add(plan_items[selected])
@@ -1687,8 +1788,10 @@ def main(screen: curses.window) -> None:
                 draft = line.draft
                 selected_number = len(numbered_items) - len(plan_items) + selected + 1 if plan_items else numbered_items.index(selected_key) + 1 if selecting and selected_key in numbered_items else None
                 if selected_number and key in ("\r", "\n", curses.KEY_ENTER) and line.draft.strip() and not REFERENCE_PATTERN.search(line.draft) and not line.draft.startswith("/"):
-                    # A comment goes to Claude as an @N of the selected line.
-                    reference = f"@{selected_number} "
+                    # A comment goes to Claude as an @N of the selected line; on the changes, as what the line names.
+                    heading = plan_items[plan_heading_of[selected]] if plan_items and plan_heading_of[selected] is not None else ""
+                    change_reference = change_references.get((heading, plan_items[selected])) if changes_shown and plan_items else None
+                    reference = f"{change_reference} " if change_reference else f"@{selected_number} "
                     line.draft, line.cursor = reference + line.draft, line.cursor + len(reference)
                 jump = re.fullmatch(r"@(\d+)", line.draft) if selecting and plan_text is None else None
                 if not (jump and key in ("\r", "\n", curses.KEY_ENTER, " ")):
