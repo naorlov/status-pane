@@ -148,7 +148,7 @@ With selection on (Ctrl+R, `/select`, or `STATUS_PANE_SELECTION=on`), `main()` k
 
 ### Plan mode
 
-While `<id>.plan` exists, or on the Plan tab, the body is the Waiting on you section from `render()` followed by `render_plan()`'s lines in place of the goal and steps:
+While `<id>.plan` exists, or on the Plan tab, the body is `render_plan()`'s lines in place of the goal and steps. The Waiting on you section shows only in the Status tab, but `render()` still numbers its questions first, so an `@N` names the same line in every tab:
 
 - `style_plan_line()` styles one Markdown line at a time: a heading bold at the left edge without its `#`s, list items with `•`, `○` or `✓`, quotes with `│`, code dimmed; everything but headings is two columns in, so `visible_rows()` pins the last heading scrolled past. Code fences are dropped.
 - Each non-blank line is an item after the questions in `numbered_items`, so a comment is an ordinary request: Enter puts `@N` of the selected line before the typed words, and `words_by_item()` draws them under that line.

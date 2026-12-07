@@ -2118,7 +2118,9 @@ def main(screen: curses.window) -> None:
         status_selectable = []
         if plan_text is not None:
             questions_only = Status(waiting_on_you=status.waiting_on_you if status else [])
-            lines, numbered_items, fold_key_by_line, _ = render(questions_only, width - left - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, picked_options=picked_options)
+            # Only the status shows the questions, but they keep their numbers, so an @N names the same line in every tab.
+            _, numbered_items, fold_key_by_line, _ = render(questions_only, width - left - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, picked_options=picked_options)
+            lines = []
             plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items, numbered, request_lines_by_item, selected if selecting else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change)
             if select_line in plan_items:
                 selected, select_line, selected_plan_line, scroll_to_selection = plan_items.index(select_line), None, None, True
