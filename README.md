@@ -95,7 +95,8 @@ uncommitted work together. It shows the first file you haven't reviewed.
 - Ctrl+N and Ctrl+P show the next and previous file.
 - Ctrl+F switches to the file list and back: ↑↓ pick a file, Enter shows its diff, typing comments on
   the file. From 120 columns the list stays on the left beside the diff, and Ctrl+F moves the focus
-  between them; `STATUS_PANE_DIFF=wide`, `narrow` or a width overrides where that starts.
+  between them; `STATUS_PANE_DIFF=wide`, `narrow` or a width overrides where that starts, and `/split` turns the
+  list beside the diff on or off in a running pane.
 - Ctrl+Y marks the file reviewed as it is on disk and moves to the next one not yet reviewed. In the
   list it shows ✓, and ● once it changes again, when its diff shows only what changed since.
 - `/review-all` marks every file in the list reviewed.

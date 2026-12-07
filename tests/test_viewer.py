@@ -1546,3 +1546,20 @@ def test_with_review_in_status_on_comments_on_the_changes_show_under_review_in_t
         assert ':3 ("three") why three?' in rows[place + 1]
     finally:
         pane.close()
+
+
+def test_slash_split_puts_the_file_list_beside_the_diff_and_takes_it_away(home: Path) -> None:
+    write_steps(home, 2)
+    session_with_changes(home)
+    pane = Pane(home)
+    try:
+        pane.press("C-t", "C-t")
+        pane.wait_for(lambda text: "+three" in text and "notes.md · new" not in text)
+        pane.type("/split")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "+three" in text and "notes.md · new" in text)
+        pane.type("/split")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "+three" in text and "notes.md · new" not in text)
+    finally:
+        pane.close()

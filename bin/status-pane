@@ -1033,7 +1033,7 @@ def slash_commands(
     found = [("/approve", "Approve the plan and have Claude implement it"), ("/reject", "Reject the plan and tell Claude not to implement it")] if plan_under_review and not changes_shown else []
     found += [("/status", "Switch to the status")] if plan_shown or changes_shown else []
     found += [] if plan_shown else [("/plan", "Switch to the plan")]
-    found += [("/scope", "Show the changes since review, the uncommitted ones or the commits: /scope commits"), ("/review-all", "Mark every file shown reviewed")] if changes_shown else [("/changes", "Switch to the files and commits Claude changed")]
+    found += [("/scope", "Show the changes since review, the uncommitted ones or the commits: /scope commits"), ("/review-all", "Mark every file shown reviewed"), ("/split", "Show the file list beside the diff, or the diff alone")] if changes_shown else [("/changes", "Switch to the files and commits Claude changed")]
     found += [("/edit", "Take back the last request Claude hasn't read yet, to edit it")] if queued else []
     found += [("/review-in-status", "Show comments on the changes in the status too, or stop")] if not plan_shown and not changes_shown else []
     found.append(("/centre", "Scroll the selected line to the edge, as before" if centred_scrolling else "Keep the selected line in the middle as the text scrolls"))
@@ -1804,6 +1804,8 @@ def main(screen: curses.window) -> None:
     list_selected = 0
     # The Changes tab: which changes it shows, the file whose diff is shown, and whether its file list has the focus.
     changes_scope, current_file, list_focused = "since_review", None, False
+    # The file list beside the diff, as /split last set it; None leaves it to the width and STATUS_PANE_DIFF.
+    split_view: bool | None = None
     file_diffs: dict[tuple, tuple[str, ChangeLines]] = {}
     # A line to select once the document it is in is drawn: the file a commit was opened at.
     select_line: str | None = None
@@ -1945,7 +1947,7 @@ def main(screen: curses.window) -> None:
         tab = "Changes" if changes_shown else "Plan" if plan_shown else "Status"
         list_focused = list_focused and changes_shown and shown_file is not None and not opened_change
         # The file list beside the diff on a wide pane; on a narrow one it takes the place of the diff while it has the focus.
-        left = max(width // 3, min(24, width // 2)) if changes_shown and changes_scope != "commits" and not opened_change and wide_changes_layout(width) else 0
+        left = max(width // 3, min(24, width // 2)) if changes_shown and changes_scope != "commits" and not opened_change and (wide_changes_layout(width) if split_view is None else split_view) else 0
         list_covers_body = list_focused and not left
         selecting = selecting_in[tab] and not list_focused
         # In the status view, an @N in the line being typed selects its item.
@@ -2245,6 +2247,11 @@ def main(screen: curses.window) -> None:
                     blobs = {(file.root, file.path): store_blob_on_disk(file.root, file.path) for file in files_in_scope}
                     mark_reviewed(path, {key: blob for key, blob in blobs.items() if blob})
                     session_changes.read_at = 0
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
+                elif command == "/split":
+                    split_view = not left
+                    list_focused = False
                     line.draft, line.cursor = "", 0
                     line.save_draft()
                 elif command == "/scope":
