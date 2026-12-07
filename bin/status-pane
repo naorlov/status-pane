@@ -1015,7 +1015,7 @@ def slash_commands(
     found = [("/approve", "Approve the plan and have Claude implement it"), ("/reject", "Reject the plan and tell Claude not to implement it")] if plan_under_review and not changes_shown else []
     found += [("/status", "Switch to the status")] if plan_shown or changes_shown else []
     found += [] if plan_shown else [("/plan", "Switch to the plan")]
-    found += [("/scope", "Show the changes since review, the uncommitted ones or the commits: /scope commits")] if changes_shown else [("/changes", "Switch to the files and commits Claude changed")]
+    found += [("/scope", "Show the changes since review, the uncommitted ones or the commits: /scope commits"), ("/review-all", "Mark every file shown reviewed")] if changes_shown else [("/changes", "Switch to the files and commits Claude changed")]
     found += [("/edit", "Take back the last request Claude hasn't read yet, to edit it")] if queued else []
     found.append(("/centre", "Scroll the selected line to the edge, as before" if centred_scrolling else "Keep the selected line in the middle as the text scrolls"))
     following = NOTIFY_LEVELS[(NOTIFY_LEVELS.index(notify_level) + 1) % len(NOTIFY_LEVELS)]
@@ -2179,6 +2179,13 @@ def main(screen: curses.window) -> None:
                 elif command == "/select":
                     selecting_in[tab] = not selecting
                     scroll_to_selection = True
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
+                elif command == "/review-all":
+                    # Every file in the list, as it is on disk now.
+                    blobs = {(file.root, file.path): blob_on_disk(file.root, file.path) for file in files_in_scope}
+                    mark_reviewed(path, {key: blob for key, blob in blobs.items() if blob})
+                    session_changes.read_at = 0
                     line.draft, line.cursor = "", 0
                     line.save_draft()
                 elif command == "/scope":

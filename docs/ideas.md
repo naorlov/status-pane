@@ -23,3 +23,13 @@ the user may not be watching, and nothing in the pane shows it was answered.
 
 - Open: where an answer shows in the pane, under the request it answers, or in an Answers section
   of the status; how long it stays; and how the instructions tell Claude to put it there
+
+## Changes since review, commit by commit
+
+The Changes tab shows each file's total diff since its last review. Some reviews read better as the
+history went: the same files, but one diff per commit made since the review, then the uncommitted
+rest.
+
+- A toggle in the since-review scope between the total diff and per-commit diffs, each commit's part
+  of the file under its subject
+- Cost: small; the commits since the base are already read for the commits scope

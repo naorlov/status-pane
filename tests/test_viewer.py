@@ -1471,3 +1471,18 @@ def test_ctrl_r_switches_a_plan_to_input_mode_where_typing_sends_a_plain_request
         assert highlighted_rows(pane)
     finally:
         pane.close()
+
+
+def test_slash_review_all_marks_every_file_reviewed(home: Path) -> None:
+    write_steps(home, 2)
+    session_with_changes(home)
+    pane = Pane(home)
+    try:
+        pane.press("C-t", "C-t")
+        pane.wait_for(lambda text: "+three" in text)
+        pane.type("/review-all")
+        pane.press("Enter")
+        pane.press("C-f")
+        pane.wait_for(lambda text: "✓ parser.py · reviewed" in text and "✓ notes.md · reviewed" in text)
+    finally:
+        pane.close()
