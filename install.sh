@@ -11,7 +11,7 @@ fi
 
 mkdir -p ~/.claude/bin ~/.claude/hooks ~/.claude/status
 ln -sf "$dir/bin/status-pane" "$dir/bin/status-pane-inbox-wait" ~/.claude/bin/
-ln -sf "$dir/hooks/status-gate.py" ~/.claude/hooks/
+ln -sf "$dir/hooks/status-gate.py" "$dir/hooks/status-start.sh" ~/.claude/hooks/
 
 # Also on PATH, so `status-pane` runs from anywhere: the first of these that is on PATH and
 # writable, never with sudo.
@@ -31,11 +31,11 @@ from pathlib import Path
 
 path = Path.home() / ".claude" / "settings.json"
 settings = json.loads(path.read_text()) if path.exists() else {}
-command = "~/.claude/hooks/status-gate.py"
-stop = settings.setdefault("hooks", {}).setdefault("Stop", [])
-if not any(hook.get("command") == command for group in stop for hook in group.get("hooks", [])):
-    stop.append({"hooks": [{"type": "command", "command": command}]})
-    path.write_text(json.dumps(settings, indent=2) + "\n")
+for event, command in (("Stop", "~/.claude/hooks/status-gate.py"), ("SessionStart", "~/.claude/hooks/status-start.sh")):
+    groups = settings.setdefault("hooks", {}).setdefault(event, [])
+    if not any(hook.get("command") == command for group in groups for hook in group.get("hooks", [])):
+        groups.append({"hooks": [{"type": "command", "command": command}]})
+path.write_text(json.dumps(settings, indent=2) + "\n")
 EOF
 
 # Claude Code reads an @<path> line in CLAUDE.md as an import, so updating the clone updates

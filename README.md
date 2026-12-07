@@ -26,7 +26,7 @@ curl -fsSL https://raw.githubusercontent.com/naorlov/status-pane/main/install.sh
 
 The script clones the repo to `~/.local/share/status-pane` (set `STATUS_PANE_DIR` to change
 that), links the viewer and hook into `~/.claude` and the viewer into the first writable one of
-`/usr/local/bin`, `~/.local/bin` and `~/bin` on your PATH (never with sudo), registers the hook in
+`/usr/local/bin`, `~/.local/bin` and `~/bin` on your PATH (never with sudo), registers the hooks in
 `~/.claude/settings.json`, imports [`instructions.md`](instructions.md) into
 `~/.claude/CLAUDE.md` with an `@` line, so updating the clone updates the instructions
 without reinstalling, and installs the `status-pane-inbox` and `status-pane-request-view` plugins. Running it again updates
@@ -246,6 +246,9 @@ for the end-of-turn check and for waking an idle session with a request.
   option's. When something waits on you, the footer
   also says `Tab to answer`: Tab types `@N` of the first question, and Tab or Shift+Tab right
   after it moves to the next or previous one.
+- `hooks/status-start.sh` is a SessionStart hook. It gives every new interactive session (not
+  `claude -p`, not a resumed one) a starter status file and tells the agent to keep it updated, so you can
+  type requests into the pane before the agent's first reply.
 - `hooks/status-gate.py` is a Stop hook. Once a session has a status file, the hook blocks the
   end of a turn when:
   - the turn did more than read files and the status file wasn't rewritten after the turn's last non-reading tool call;
