@@ -2332,16 +2332,20 @@ def main(screen: curses.window) -> None:
             footer += " · not updating while the input has @"
         elif plan_text is not None or status:
             # At most four keys, those that do something here and now; / lists the rest.
-            if list_focused:
-                keys = ["↑↓ file", "Enter its diff", "Ctrl+Y reviewed", "Esc back"]
+            if tabs_focused:
+                keys = ["←→ tab", "↓ back to its lines"]
+            elif list_focused:
+                keys = ["↑↓ file or folder", "→ diff", "Ctrl+Y reviewed", "Ctrl+B hide list"]
+            elif plan_list_focused:
+                keys = ["↑↓ plan", "→ back to it", "Ctrl+B hide list"]
             elif changes_shown and opened_change:
                 keys = ["↑↓ pick", "type to comment", "Ctrl+Y reviewed", "Esc back"]
             elif changes_shown and changes_scope == "commits":
                 keys = ["↑↓ pick", "Enter opens", "Ctrl+Y reviewed", "Ctrl+S scope"]
             elif changes_shown:
-                keys = ["Shift+↑↓ hunk", "Ctrl+N/P file", "Ctrl+Y reviewed", "Ctrl+S scope"]
+                keys = ["Shift+↑↓ hunk", "Ctrl+Y reviewed" if changes_scope != "since_review" else "Ctrl+Y hunk reviewed", "← files", "Ctrl+S scope"]
             elif plan_text is not None and selecting:
-                keys = ["↑↓ pick", "type to comment", "Ctrl+A approve" if plan_under_review and shown_plan_file == plan_file else "Shift+↑↓ section", "← plans"]
+                keys = ["↑↓ pick", "Shift+↑↓ section", "Ctrl+A approve" if plan_under_review and shown_plan_file == plan_file else "Shift+←→ fold", "← plans" if plan_list_available else "type to comment"]
             elif plan_text is not None:
                 keys = ["typing sends a request", "↑↓ history", "Ctrl+R select"]
             elif selecting:
