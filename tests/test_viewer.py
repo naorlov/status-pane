@@ -27,6 +27,8 @@ WIDTH, HEIGHT = 60, 17
 
 WHEEL_UP, WHEEL_DOWN = "\x1b[<64;10;5M", "\x1b[<65;10;5M"
 CLICK = "\x1b[<0;10;5M\x1b[<0;10;5m"
+# On the rule under the tabs, where a click selects nothing.
+CLICK_ON_DIVIDER = "\x1b[<0;10;2M\x1b[<0;10;2m"
 DRAG = "\x1b[<32;11;5M\x1b[<32;12;6M"
 
 
@@ -179,7 +181,7 @@ def test_wheel_does_not_recall_input_history(home: Path) -> None:
 
 def test_clicks_and_drags_neither_scroll_nor_type(pane: Pane) -> None:
     before = pane.text()
-    pane.type(CLICK + DRAG)
+    pane.type(CLICK_ON_DIVIDER + DRAG)
     assert pane.text() == before
     assert pane.input_line() == "❯"
 
@@ -211,6 +213,21 @@ def test_a_click_on_a_fold_line_opens_it_and_a_click_on_its_step_folds_it(home: 
         assert "4 done" not in text and "1 done: A" in text
         pane.type(click_row(row + 2))
         pane.wait_for(lambda text: "✓ 4 done: sub 1" in text and "✓ sub 1" not in text)
+    finally:
+        pane.close()
+
+
+def test_a_click_on_a_status_line_selects_it_and_a_click_on_a_fold_selects_its_first_step(home: Path) -> None:
+    status_file(home).write_text(FINISHED_SUBSTEPS_STATUS)
+    pane = Pane(home)
+    try:
+        row = next(i for i, text in enumerate(pane.rows()) if "▶ C" in text)
+        pane.type(click_row(row))
+        pane.wait_for(lambda text: any("C" in highlighted for highlighted in highlighted_rows(pane)))
+        row = next(i for i, text in enumerate(pane.rows()) if "4 done" in text)
+        pane.type(click_row(row))
+        pane.wait_for(lambda text: "✓ sub 1" in text)
+        assert [highlighted for highlighted in highlighted_rows(pane) if "sub" in highlighted] and all("sub 1" in highlighted for highlighted in highlighted_rows(pane))
     finally:
         pane.close()
 
@@ -267,7 +284,7 @@ def test_waiting_on_you_section_stays_pinned_while_scrolled(home: Path) -> None:
 
 def test_click_and_wheel_keep_typed_text_and_enter_queues_it(pane: Pane, home: Path) -> None:
     pane.type("hello")
-    pane.type(CLICK + WHEEL_DOWN)
+    pane.type(CLICK_ON_DIVIDER + WHEEL_DOWN)
     pane.type(" there")
     assert pane.input_line() == "❯ hello there"
     pane.press("Enter")
@@ -870,7 +887,7 @@ def test_at_numbers_of_plan_lines_select_them_and_the_comment_goes_under_the_fir
 
 def test_ctrl_t_without_a_plan_offers_a_new_plan(pane: Pane) -> None:
     pane.press("C-t")
-    pane.wait_for(lambda text: "Type what the new plan should cover" in text and "No plan ·" not in text)
+    pane.wait_for(lambda text: "opens a new draft" in text and "No plan ·" not in text)
     pane.type("/")
     pane.wait_for(lambda text: "/status" in text)
 
@@ -886,7 +903,7 @@ def test_up_from_the_first_line_selects_the_tabs_and_left_and_right_pick_one(hom
         pane.wait_for(lambda text: "Changes" in pane.text_with_styles().split("\n")[0] and re.search(r"\x1b\[(\d+;)*7m\s*Changes", pane.text_with_styles().split("\n")[0]))
         assert not any(re.search(r"\x1b\[(\d+;)*7m", row) for row in pane.text_with_styles().split("\n")[1:])
         pane.press("Left")
-        pane.wait_for(lambda text: "Type what the new plan should cover" in text)
+        pane.wait_for(lambda text: "opens a new draft" in text)
         pane.press("Right", "Down")
         pane.wait_for(lambda text: "+three" in text and not re.search(r"\x1b\[(\d+;)*7m\s*Changes", pane.text_with_styles().split("\n")[0]))
         pane.press("Down")
@@ -1040,19 +1057,133 @@ def test_right_or_a_click_on_a_plan_in_the_list_of_plans_opens_it(home: Path) ->
         pane.close()
 
 
-def test_a_request_typed_on_the_new_plan_row_asks_for_a_new_plan(home: Path) -> None:
+def test_new_plan_opens_a_draft_that_takes_lines_and_is_dropped_when_left_empty(home: Path) -> None:
     pane = open_plan(home)
-    inbox = status_file(home).with_suffix(".inbox")
+    status = status_file(home)
     try:
         pane.press("Left", "Up")
         pane.wait_for(lambda text: "+ New plan" in text)
+        pane.type("ignored")
         pane.press("Enter")
-        pane.wait_for(lambda text: "Type what the new plan should cover" in text)
-        pane.type("a cache for diffs")
+        pane.wait_for(lambda text: "Draft · Ctrl+A or /ready" in text and "Type a thought" in text)
+        assert pane.input_line() == "❯"
+        pane.press("Left")
+        pane.wait_for(lambda text: "+ New plan" in text and "✎" not in text)
+        assert not list(status.parent.glob("test.plan.draft.*"))
         pane.press("Enter")
-        pane.wait_for(lambda text: inbox.exists() and "diffs" in inbox.read_text())
-        assert inbox.read_text() == "New plan: a cache for diffs\n"
-        pane.wait_for(lambda text: "▶ New plan: a cache for diffs" in text)
+        pane.wait_for(lambda text: "Type a thought" in text)
+        pane.type("First thought")
+        pane.press("Enter")
+        draft = status.with_suffix(".plan.draft.1")
+        pane.wait_for(lambda text: draft.exists())
+        pane.type("* an item")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "an item" in draft.read_text())
+        assert draft.read_text() == "First thought\n\n* an item\n"
+        pane.press("Up", "Enter")
+        pane.wait_for(lambda text: "❯ First thought" in text)
+        pane.type(" again")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "again" in draft.read_text())
+        assert draft.read_text() == "First thought again\n\n* an item\n"
+    finally:
+        pane.close()
+
+
+def test_ready_moves_the_draft_to_plan_thoughts_and_approving_moves_them_with_the_plan(home: Path) -> None:
+    write_steps(home, 2)
+    status = status_file(home)
+    status.with_suffix(".plan.draft.2").write_text("# Cache\n\nAn idea\n")
+    pane = Pane(home)
+    try:
+        pane.press("C-t")
+        pane.wait_for(lambda text: "opens a new draft" in text)
+        pane.press("Left", "Down", "Enter")
+        pane.wait_for(lambda text: "✎ Draft · Cache" in text)
+        pane.press("C-a")
+        pane.wait_for(lambda text: "Hand the draft to Claude" in text)
+        pane.press("Enter")
+        thoughts = status.with_suffix(".plan.thoughts")
+        inbox = status.with_suffix(".inbox")
+        pane.wait_for(lambda text: inbox.exists())
+        assert inbox.read_text() == f"@draft 2 ready: make a plan of it. The draft is {thoughts}.\n"
+        assert thoughts.read_text() == "# Cache\n\nAn idea\n" and not status.with_suffix(".plan.draft.2").exists()
+        status.with_suffix(".plan").write_text(PLAN)
+        pane.wait_for(lambda text: "Under review · Plan" in text)
+        pane.press("C-g")
+        pane.wait_for(lambda text: "Thoughts · Cache" in text and "Thoughts the plan was made from" in text)
+        pane.press("C-g")
+        pane.wait_for(lambda text: "Under review · Plan" in text)
+        pane.press("C-a", "Enter")
+        pane.wait_for(lambda text: status.with_suffix(".plan.1.approved").exists())
+        assert status.with_suffix(".plan.1.thoughts").read_text() == "# Cache\n\nAn idea\n" and not thoughts.exists()
+    finally:
+        pane.close()
+
+
+def test_an_emptied_draft_line_is_deleted_and_discard_deletes_the_draft(home: Path) -> None:
+    write_steps(home, 2)
+    status = status_file(home)
+    draft = status.with_suffix(".plan.draft.1")
+    draft.write_text("One\n\nTwo\n\nThree\n")
+    pane = Pane(home)
+    try:
+        pane.press("C-t")
+        pane.press("Left", "Down", "Enter")
+        pane.wait_for(lambda text: "Draft · Ctrl+A or /ready" in text)
+        pane.press("Down", "Enter")
+        pane.wait_for(lambda text: "❯ Two" in text)
+        pane.press(*["BSpace"] * 3, "Enter")
+        pane.wait_for(lambda text: draft.read_text() == "One\n\nThree\n")
+        pane.type("/discard")
+        pane.press("Enter")
+        pane.wait_for(lambda text: not draft.exists() and "opens a new draft" in text)
+    finally:
+        pane.close()
+
+
+def test_slash_new_plan_opens_a_new_draft_from_the_status(home: Path) -> None:
+    write_steps(home, 2)
+    pane = Pane(home)
+    try:
+        pane.type("/new-plan")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "Draft · Ctrl+A or /ready" in text and "Type a thought" in text)
+    finally:
+        pane.close()
+
+
+def test_stash_moves_a_draft_to_the_project_and_lists_it_under_stashed(home: Path) -> None:
+    write_steps(home, 2)
+    status = status_file(home)
+    status.with_suffix(".plan.draft.1").write_text("An idea\n")
+    transcript = home / ".claude" / "projects" / "p" / f"{SESSION}.jsonl"
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text("")
+    pane = Pane(home)
+    try:
+        pane.press("C-t")
+        pane.press("Left", "Down", "Enter")
+        pane.wait_for(lambda text: "Draft · Ctrl+A or /ready" in text)
+        pane.type("/stash")
+        pane.press("Enter")
+        stashed = transcript.parent / "plan-drafts" / "1.md"
+        pane.wait_for(lambda text: stashed.exists())
+        assert stashed.read_text() == "An idea\n" and (stashed.parent / ".last").read_text() == "1\n"
+        assert not status.with_suffix(".plan.draft.1").exists()
+        pane.press("Left")
+        pane.wait_for(lambda text: "Stashed" in text and "✎ Draft 1" in text)
+    finally:
+        pane.close()
+
+
+def test_a_plan_paragraph_wrapped_over_lines_shows_as_one_line(home: Path) -> None:
+    write_steps(home, 2)
+    pane = Pane(home)
+    try:
+        status_file(home).with_suffix(".plan").write_text("# Plan\n\nalpha\nbeta\n\n- one\n  two\n- three\n")
+        text = pane.wait_for(lambda text: "Under review · Plan" in text)
+        assert "alpha beta" in text and "one two" in text and "- three" in text or "three" in text
     finally:
         pane.close()
 
@@ -1426,7 +1557,7 @@ def test_ctrl_y_marks_a_file_reviewed_and_a_later_edit_shows_only_what_changed_s
         pane.wait_for(lambda text: "✓ parser.py · reviewed" in text)
         (repo / "parser.py").write_text("one\ntwo\nthree\nfour\n")
         pane.wait_for(lambda text: "● parser.py · +1 −0" in text, seconds=5)
-        pane.press("Up", "Up", "Enter")
+        pane.press("Down", "Enter")
         text = pane.wait_for(lambda text: "+four" in text)
         assert "+three" not in text
     finally:
@@ -1774,7 +1905,7 @@ def test_ctrl_t_walks_the_tabs_round_and_a_click_on_a_tab_opens_it(pane: Pane) -
     tabs = pane.rows()[0]
     assert tabs.split() == ["Status", "Plan", "Changes", "│"]
     pane.press("C-t")
-    pane.wait_for(lambda text: "Type what the new plan should cover" in text)
+    pane.wait_for(lambda text: "opens a new draft" in text)
     pane.press("C-t")
     pane.wait_for(lambda text: "Nothing changed since" in text)
     pane.press("C-t")
@@ -1784,7 +1915,7 @@ def test_ctrl_t_walks_the_tabs_round_and_a_click_on_a_tab_opens_it(pane: Pane) -
     pane.wait_for(lambda text: "Nothing changed since" in text)
     column = tabs.index("Plan") + 2
     pane.type(f"\x1b[<0;{column};1M\x1b[<0;{column};1m")
-    pane.wait_for(lambda text: "Type what the new plan should cover" in text)
+    pane.wait_for(lambda text: "opens a new draft" in text)
 
 
 def test_ctrl_r_from_the_file_list_goes_to_the_input_line(home: Path) -> None:

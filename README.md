@@ -158,10 +158,22 @@ the open comments, and says how to approve.
 Type `/approve`, or press Ctrl+A and Enter, to approve the plan: words after the command go to the
 agent with the approval. The pane renames the plan to `<session id>.plan.<n>.approved`, numbered so
 no decided plan replaces another, tells the agent to implement it and shows the status again. The
-session's plans are listed beside the plan, under a `+ New plan` row, the one under review first, then the
-decided ones, newest first, each name wrapped to show in full; ← moves to the list, and a click, → or Enter opens one. On a
-pane too narrow for the list beside, ← or a click on ◀ shows it in place of the plan. What is typed on
-`+ New plan`, where the Plan tab opens before there is a plan, goes to the agent as `New plan: …`.
+session's plans are listed beside the plan, under a `+ New plan` row and the session's drafts (`✎`), the one
+under review first, then the decided ones, newest first, each name wrapped to show in full, and last, under
+`Stashed`, the drafts stashed in the project; ← moves to the list, and a click, → or Enter opens one. On a
+pane too narrow for the list beside, ← or a click on ◀ shows it in place of the plan. A paragraph or list item
+wrapped over several lines of the file shows, and is selected and quoted, as one line.
+
+Enter or → on `+ New plan`, or `/new-plan` anywhere, opens a draft: a page to write thoughts for a plan
+on before the agent makes one of them. What is typed is added as a line after the selected one, or at the
+end with none selected, and shown as Markdown; Enter on a line with nothing typed puts its source in the
+input to edit, and a line emptied there is deleted. The draft is written to `<session id>.plan.draft.<n>`
+once its first line is, so a draft left empty leaves nothing behind. Ctrl+A and Enter, or `/ready`, hand
+it to the agent, which writes a plan for review from it; the draft is kept as the plan's thoughts, in
+`<session id>.plan.thoughts`, and moves with the plan when it is decided. Ctrl+G or `/thoughts` shows a
+plan's thoughts in its place, and again goes back. `/discard` deletes the draft; `/stash` moves it to
+`plan-drafts/<n>.md` in the project's directory under `~/.claude/projects`, where every session of the
+project lists it.
 
 The top line holds three tabs, Status, Plan and Changes, the one shown underlined, each with how many
 things wait in it: questions in the status, open questions in the plan, comments on the changes.

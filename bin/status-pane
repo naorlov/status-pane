@@ -39,8 +39,11 @@ typed under it and queued as an @N of that line. A line above the plan says whet
 review, how many questions wait on the user, counting the unchecked `- [ ]` items of the plan's Open
 questions section, how many comments are open, and how to approve. /approve, or Ctrl+A and Enter, renames the plan to
 <session id>.plan.<n>.approved, tells Claude to implement it and shows the status again.
-The list of plans starts with + New plan, shown while there is no plan: what is typed there goes to
-Claude as `New plan: …`. The top line
+The list of plans starts with + New plan, shown while there is no plan, which opens a draft: the
+user's thoughts for a plan, one line after another, saved to <session id>.plan.draft.<n>. /ready
+moves it to <session id>.plan.thoughts and asks Claude to make a plan of it; /stash moves it to the
+project's plan-drafts, listed in each of its sessions. Wrapped plan lines are joined as Markdown
+joins them. The top line
 holds three tabs, Status, Plan and Changes, the last showing the files and commits the session changed,
 to comment on as on a plan, where a request typed with no line selected starts with the reference of the
 file, commit or repo shown; Ctrl+T moves to the next, a click or /status, /plan, /changes to one. An @N of plan lines in the comment selects them,
@@ -113,10 +116,12 @@ HEADING_PATTERN = re.compile(r"^(#{1,6})\s+(.*)$")
 LIST_ITEM_PATTERN = re.compile(r"^(\s*)[-*+] (?:\[([ xX])\] )?(.*)$")
 PLAN_OPEN_QUESTION_PATTERN = re.compile(r"^\s*[-*+] \[ \] ")
 COMMAND_PREFIX_PATTERN = re.compile(r"^/\S*$")
-NEW_PLAN_PROMPT = "Type what the new plan should cover; Enter asks Claude to write it for review, and it shows here."
+NEW_PLAN_PROMPT = "Enter or → opens a new draft: write down your thoughts for a plan, then hand them to Claude to make one."
+EMPTY_DRAFT_TEXT = "Type a thought and press Enter to add it. Ctrl+A or /ready hands the draft to Claude, /stash keeps it for a later session, /discard throws it away."
 # Stand-in path for the list of plans' first row, + New plan; it never exists on disk.
 NEW_PLAN_ENTRY = Path("/dev/null/New plan")
-NEW_PLAN_REQUEST_PREFIX = "New plan: "
+# Where a project's stashed drafts are kept, under its directory in ~/.claude/projects.
+STASH_DIRECTORY = "plan-drafts"
 # Stands in the plan's lines for the comment being typed under the selected line.
 COMMENT_DRAFT_LABEL = "\0draft"
 # Begins the selection key of a fold line, followed by its fold key.
@@ -614,7 +619,7 @@ def render(
     durations: dict[str, str] | None = None,
     picked_options: dict[str, tuple[str, str, int, str]] | None = None,
     selected: str | None = None,
-) -> tuple[list[Row], list[str], dict[str, str], list[str]]:
+) -> tuple[list[Row], list[str], dict[str, str], list[str], dict[int, str]]:
     """
     The status as lines with their curses attributes and labels, before wrapping, the texts of the
     asks and steps shown, in screen order: what @1, @2… refer to, and the fold keys, by the text of each line whose click toggles that fold.
@@ -625,17 +630,19 @@ def render(
     ``durations`` there. A question in ``picked_options`` shows only the option a request picked,
     underlined, with the request's mark, colour and margin note. Last come the keys of the lines
     that can be selected, in screen order: an item's text, or FOLD_SELECTION_PREFIX and the fold key
-    of a fold line. The ``selected`` one is highlighted, and an item gets the comment placeholder
-    under it, as in render_plan().
+    of a fold line, then the same keys by the index of their line, for a click to select it. The
+    ``selected`` one is highlighted, and an item gets the comment placeholder under it, as in render_plan().
     """
     fold_key_by_line: dict[str, str] = {}
     numbered_items: list[str] = []
     selectable: list[str] = []
+    selectable_by_line: dict[int, str] = {}
     lines = [Row(" ".join(status.goal), curses.A_BOLD), Row("", 0)] if status.goal else []
 
     def add_item(line: tuple[str, int], item: str, margin_note: str = "") -> None:
         numbered_items.append(item)
         selectable.append(item)
+        selectable_by_line[len(lines)] = item
         text, attr = line
         lines.append(Row(text, attr | curses.A_REVERSE if item == selected else attr, f"@{len(numbered_items)}" if numbered else "", margin_note))
         # Three columns in, where an item's options or substeps would start.
@@ -687,6 +694,7 @@ def render(
                     summary = summary[: room - 1] + "…" if len(summary) > room else summary
                     fold_key_by_line[summary] = folded[0].text
                     selectable.append(FOLD_SELECTION_PREFIX + folded[0].text)
+                    selectable_by_line[len(lines)] = selectable[-1]
                     attr = curses.A_DIM | (curses.A_REVERSE if selectable[-1] == selected else 0)
                     lines.append(Row(indent + summary, attr, margin_note="▶"))
                 index += run - 1
@@ -701,18 +709,103 @@ def render(
             index += 1
 
     add_steps(status.steps, "", 2)
-    return lines, numbered_items, fold_key_by_line, selectable
+    return lines, numbered_items, fold_key_by_line, selectable, selectable_by_line
 
 
-def split_plan_lines(text: str) -> list[tuple[str, bool]]:
-    """The plan's lines without code fences, each with whether it is code; a blank line is empty."""
-    found, in_code = [], False
-    for source in text.splitlines():
+def plan_line_spans(text: str, join_wrapped: bool = True) -> list[tuple[str, bool, int, int]]:
+    """
+    The plan's lines without code fences, each with whether it is code and the range of source lines
+    it came from; a blank line is empty. With ``join_wrapped``, a line continuing a paragraph or a list
+    item, as Markdown reads it, is joined to it.
+    """
+    found: list[tuple[str, bool, int, int]] = []
+    in_code = False
+    for index, source in enumerate(text.splitlines()):
         if FENCE_PATTERN.match(source):
             in_code = not in_code
+            continue
+        source = source.rstrip()
+        previous = found[-1][0] if found and found[-1][3] == index else ""
+        if join_wrapped and not in_code and source.strip() and accepts_continuation(previous) and not found[-1][1] and not starts_block(source):
+            found[-1] = (f"{previous} {source.strip()}", False, found[-1][2], index + 1)
         else:
-            found.append((source.rstrip(), in_code))
+            found.append((source, in_code, index, index + 1))
     return found
+
+
+def starts_block(source: str) -> bool:
+    """Whether a line starts something of its own in Markdown, rather than continuing the paragraph above it."""
+    return bool(HEADING_PATTERN.match(source) or LIST_ITEM_PATTERN.match(source) or source.lstrip().startswith((">", "|")) or GRAPH_ROW_PATTERN.match(source))
+
+
+def accepts_continuation(previous: str) -> bool:
+    """Whether a line after ``previous`` can be part of it: a paragraph's or a list item's text, not a heading, a quote or a table row."""
+    return bool(previous.strip()) and not (HEADING_PATTERN.match(previous) or previous.lstrip().startswith((">", "|")) or GRAPH_ROW_PATTERN.match(previous))
+
+
+def split_plan_lines(text: str, join_wrapped: bool = True) -> list[tuple[str, bool]]:
+    """The plan's lines without code fences, each with whether it is code; a blank line is empty."""
+    return [(source, in_code) for source, in_code, _, _ in plan_line_spans(text, join_wrapped)]
+
+
+def short_plan_quote(item: str) -> str:
+    """How an @N comment quotes a plan line: up to the end of its first sentence, when it has more than one."""
+    first = re.match(r"(.+?[.!?])\s+\S", item)
+    return f"{first[1]} …" if first else item
+
+
+def draft_title(file: Path) -> str:
+    """A draft's first heading, else Draft <n>."""
+    title = plan_title(file) if file.exists() else ""
+    return title if title and title != file.name else f"Draft {draft_number(file)}"
+
+
+def draft_number(file: Path) -> int:
+    return int(re.search(r"(\d+)(?:\.md)?$", file.name)[1])
+
+
+def session_plan_draft_files(status_file: Path) -> list[Path]:
+    """The session's drafts, the last written first."""
+    drafts = [file for file in status_file.parent.glob(f"{status_file.stem}.plan.draft.*") if file.suffix[1:].isdigit()]
+    return sorted(drafts, key=lambda file: file.stat().st_mtime, reverse=True)
+
+
+def stashed_draft_files(project_dir: Path | None) -> list[Path]:
+    """The drafts stashed in the project's store, the last written first."""
+    if project_dir is None:
+        return []
+    drafts = [file for file in (project_dir / STASH_DIRECTORY).glob("*.md") if file.stem.isdigit()]
+    return sorted(drafts, key=lambda file: file.stat().st_mtime, reverse=True)
+
+
+def last_draft_number_file(draft: Path) -> Path:
+    """Where the last number handed out to a draft in ``draft``'s directory is kept, so none is used twice."""
+    return draft.parent / ".last" if draft.suffix == ".md" else draft.with_name(draft.name.split(".plan.draft.")[0] + ".plan.draft.last")
+
+
+def next_draft_file(counter: Path, path_for_number) -> Path:
+    """The next draft's file, ``path_for_number`` of its number, past the last number ``counter`` handed out and any file there is."""
+    try:
+        last = int(counter.read_text().strip() or 0)
+    except (FileNotFoundError, ValueError):
+        last = 0
+    return next(file for n in itertools.count(last + 1) if not (file := path_for_number(n)).exists())
+
+
+def save_plan_draft_lines(draft: Path, lines: list[str]) -> None:
+    """Writes the draft; its first write also uses up its number."""
+    if not draft.exists():
+        draft.parent.mkdir(parents=True, exist_ok=True)
+        last_draft_number_file(draft).write_text(f"{draft_number(draft)}\n")
+    if lines:
+        draft.write_text("\n".join(lines) + "\n")
+    else:
+        draft.unlink(missing_ok=True)
+
+
+def thoughts_file(plan: Path) -> Path:
+    """Where the draft a plan was made from is kept: <session id>.plan.thoughts, or .plan.<n>.thoughts beside a decided plan."""
+    return plan.with_suffix(".thoughts") if plan.suffix in (".approved", ".rejected") else plan.with_name(plan.name + ".thoughts")
 
 
 # Bold and code spans: a row takes one style, so they are drawn without their marks.
@@ -819,7 +912,8 @@ def render_plan(
     """
     visible: list[tuple[str, bool, bool]] = []
     folded_level = None
-    for source, in_code in split_plan_lines(text):
+    # The changes' documents are laid out line by line, so only a plan's lines are joined.
+    for source, in_code in split_plan_lines(text, join_wrapped=not diff_colours):
         heading = None if in_code else HEADING_PATTERN.match(source)
         if folded_level is not None and not (heading and len(heading[1]) <= folded_level):
             continue
@@ -854,7 +948,7 @@ def render_plan(
         if item_rows is not None:
             item_rows.append(len(lines))
         lines.append(Row(shown, attr, f"@{len(numbered_items)}" if numbered else "", "▶" if folded else ""))
-        lines.extend(Row(f"{indent}{words}", request_attr, "", note) for words, request_attr, note in request_lines_by_item.get(item, []))
+        lines.extend(Row(f"{indent}{words}", request_attr, "", note) for words, request_attr, note in request_lines_by_item.get(item) or request_lines_by_item.get(short_plan_quote(item), []))
         if len(selectable) == selected:
             # Its margin note carries the indent the comment is typed at.
             lines.append(Row("", 0, COMMENT_DRAFT_LABEL, indent))
@@ -1380,13 +1474,18 @@ def plan_open_question_count(text: str) -> int:
 
 
 def slash_commands(
-    plan_under_review: bool, plan_shown: bool, pause_state: str, selecting: bool, notify_level: str, centred_scrolling: bool, changes_shown: bool = False, queued: bool = False
+    plan_under_review: bool, plan_shown: bool, pause_state: str, selecting: bool, notify_level: str, centred_scrolling: bool, changes_shown: bool = False, queued: bool = False,
+    plan_draft_shown: bool = False, draft_stashed: bool = False, has_thoughts: bool = False,
 ) -> list[tuple[str, str]]:
     """The slash commands that apply now, with what each does."""
     pause = ("/resume", "Let Claude carry on") if pause_state else ("/pause", "Stop Claude after the tool call it is running")
-    found = [("/approve", "Approve the plan and have Claude implement it"), ("/reject", "Reject the plan and tell Claude not to implement it")] if plan_under_review and not changes_shown else []
+    drafts = [("/ready", "Hand the draft to Claude to make a plan of it")] + [("/stash", "Keep the draft for a later session of this project")] * (not draft_stashed) + [("/discard", "Delete the draft")]
+    found = drafts if plan_draft_shown else []
+    found += [("/thoughts", "Show the thoughts the plan was made from, or the plan again")] if has_thoughts else []
+    found += [("/approve", "Approve the plan and have Claude implement it"), ("/reject", "Reject the plan and tell Claude not to implement it")] if plan_under_review and not changes_shown else []
     found += [("/status", "Switch to the status")] if plan_shown or changes_shown else []
     found += [] if plan_shown else [("/plan", "Switch to the plan")]
+    found.append(("/new-plan", "Open a new draft to write thoughts for a plan in"))
     found += [("/scope", "Show the changes since review, the uncommitted ones or the commits: /scope commits"), ("/review-all", "Mark every file shown reviewed"), ("/split", "Show the file list beside the diff, or the diff alone"), ("/side-by-side", "Show the old lines beside the new, or one under the other")] if changes_shown else [("/changes", "Switch to the files and commits Claude changed")]
     found += [("/edit", "Take back the last request Claude hasn't read yet, to edit it")] if queued else []
     found += [("/review-in-status", "Show comments on the changes in the status too, or stop")] if not plan_shown and not changes_shown else []
@@ -1449,6 +1548,7 @@ HELP_TEXT = [
     "This pane shows the session's status: its goal, what waits on you, and its steps. A line typed here and sent with Enter waits for Claude, who takes it when its turn ends.",
     "@N names item N, so the request keeps meaning it after the plan changes. Tab answers a question under Waiting on you.",
     "When Claude writes a plan for review, it shows here in place of the status: ↑↓ pick a line, and what you type is a comment on it. /approve hands the plan back to be implemented.",
+    "+ New plan in the list of plans, or /new-plan, opens a draft to write your thoughts for a plan in, a line at a time; /ready hands it to Claude to make a plan of.",
     "Typing / lists the commands. /shortcuts lists the keys.",
 ]
 SHORTCUTS_TEXT = [
@@ -1462,7 +1562,8 @@ SHORTCUTS_TEXT = [
     "Shift+←→    fold or open the section of the selected line in a plan or a commit",
     "←           in a plan, the list of plans",
     "Shift+↑↓    the previous or next section in a plan",
-    "Ctrl+A      approve the plan; /reject rejects it",
+    "Ctrl+A      approve the plan; /reject rejects it; in a draft, hand it to Claude",
+    "Ctrl+G      a plan's thoughts, the draft it was made from, and back",
     "Ctrl+T      the next tab: Status, Plan, Changes; or ↑ from the first line, then ←→",
     "Ctrl+R      switch the tab between selecting lines and typing requests",
     "Ctrl+↑↓     earlier requests, in either mode; ↑↓ too while typing; /history lists them",
@@ -1505,12 +1606,12 @@ def command_rows(commands: list[tuple[str, str]], choice: int, width: int) -> li
     ]
 
 
-def expand_references(request: str, numbered_items: list[str]) -> str:
+def expand_references(request: str, numbered_items: list[str], short_quotes: dict[str, str] | None = None) -> str:
     """Follows each @N in the request with the text of item N, so it keeps its meaning after the status changes."""
 
     def expanded(match: re.Match) -> str:
         number = int(match[1])
-        return f'{match[0]} ("{numbered_items[number - 1]}")' if 0 < number <= len(numbered_items) else match[0]
+        return f'{match[0]} ("{(short_quotes or {}).get(numbered_items[number - 1], numbered_items[number - 1])}")' if 0 < number <= len(numbered_items) else match[0]
 
     # An @N already followed by its item's text, as in a request taken back to edit, keeps that text.
     return re.sub(r'@(\d+)(?! \(")', expanded, request)
@@ -1681,6 +1782,8 @@ class InputLine:
     draft: str = ""
     history_index: int = 0
     cursor: int = 0
+    # The shorter text an @N of a long plan line is sent with, by the line's text.
+    short_quotes: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def for_status_file(cls, status_file: Path) -> InputLine:
@@ -1718,7 +1821,7 @@ class InputLine:
                 self.cursor += len(placeholder) - (match.end() - match.start())
 
     def queue(self, typed: str, numbered_items: list[str]) -> None:
-        self.send(expand_references(expand_images(typed, self.images_dir), numbered_items), typed)
+        self.send(expand_references(expand_images(typed, self.images_dir), numbered_items, self.short_quotes), typed)
 
     def send(self, sent: str, typed: str) -> None:
         """Queues ``sent`` for Claude, keeps ``typed`` in the history and empties the line."""
@@ -1750,7 +1853,8 @@ class InputLine:
             self.inbox.unlink(missing_ok=True)
 
         def renumbered(match: re.Match[str]) -> str:
-            return f"@{numbered_items.index(match[2]) + 1}" if match[2] in numbered_items else match[0]
+            full = {quote: item for item, quote in self.short_quotes.items()}.get(match[2], match[2])
+            return f"@{numbered_items.index(full) + 1}" if full in numbered_items else match[0]
 
         self.draft = as_typed(EXPANDED_REFERENCE_PATTERN.sub(renumbered, queued[-1]), [])
         self.cursor = len(self.draft)
@@ -1992,6 +2096,10 @@ def draw_margin_note(screen: curses.window, y: int, margin_note: str, attr: int)
         screen.addstr(y, screen.getmaxyx()[1] - (RIGHT_MARGIN_WIDTH - 1), margin_note.rjust(RIGHT_MARGIN_WIDTH - 1), attr)
 
 
+def is_divider(text: str) -> bool:
+    return bool(text) and not text.strip("─")
+
+
 def draw(
     screen: curses.window,
     body: list[Row],
@@ -2010,7 +2118,15 @@ def draw(
     """
     height, width = usable_size(screen)
     screen.erase()
+
+    def draw_divider(y: int, attr: int) -> None:
+        # A rule runs to the pane's edge, over the right margin too, so it never stops short of it.
+        screen.addstr(y, 0, "─" * screen.getmaxyx()[1], attr)
+
     for y, (text, attr) in enumerate(header_rows):
+        if isinstance(text, str) and is_divider(text):
+            draw_divider(y, attr)
+            continue
         # A row of segments, each with its own attributes, such as the tab bar.
         x = 0
         for part, part_attr in text if isinstance(text, list) else [(text, attr)]:
@@ -2055,6 +2171,9 @@ def draw(
     if next_hidden_row < len(body) and shown and len(shown[-1][2]) < gutter - 1:
         screen.addstr(len(header_rows) + len(shown) - 1, left, "↓", curses.A_DIM)
     for y, (text, attr, *margin_note) in enumerate(bottom, height - len(bottom)):
+        if is_divider(text):
+            draw_divider(y, attr)
+            continue
         screen.addnstr(y, 0, text, width - 1, attr)
         draw_margin_note(screen, y, "".join(margin_note), curses.A_DIM)
     return shown
@@ -2177,6 +2296,7 @@ def main(screen: curses.window) -> None:
     notified_state = ""
     selected_key: str | None = None
     status_selectable: list[str] = []
+    status_selectable_by_line: dict[int, str] = {}
     # The plan headings whose sections ← folded, by their text.
     folded_sections: set[str] = set()
     plan_shown = plan_was_under_review = scroll_to_selection = changes_shown = False
@@ -2184,6 +2304,12 @@ def main(screen: curses.window) -> None:
     tabs_focused = False
     # The plan picked from the list of the session's plans; None shows the latest.
     chosen_plan: Path | None = None
+    # A draft opened from + New plan whose first line isn't saved yet: it has no file until then.
+    unsaved_new_draft: Path | None = None
+    # The plan whose thoughts, the draft it was made from, are shown in its place.
+    showing_thoughts: Path | None = None
+    # The draft line whose source the input line holds to be edited, by its index among the draft's lines.
+    editing_draft_line: int | None = None
     session_changes = SessionChanges(path.stem)
     # The reference a comment on each line of the changes is sent with, by its heading's text and its own.
     change_lines: ChangeLines = {}
@@ -2279,14 +2405,28 @@ def main(screen: curses.window) -> None:
             notified_status, notified_state = status or notified_status, claude.state or notified_state
         plan_was_under_review = plan_under_review
         # The plan picked from the list, else the one under review, else the last one decided.
-        plan_list_entries = [NEW_PLAN_ENTRY] + plan_files
+        project_dir = session_title.transcript.parent if session_title.transcript else None
+        if unsaved_new_draft and (unsaved_new_draft.exists() or chosen_plan != unsaved_new_draft or not plan_shown or changes_shown or plan_list_focused):
+            # Left before anything was written in it: dropped, and its number not used up.
+            chosen_plan = NEW_PLAN_ENTRY if chosen_plan == unsaved_new_draft and not unsaved_new_draft.exists() else chosen_plan
+            unsaved_new_draft = None
+        draft_files = [unsaved_new_draft] * bool(unsaved_new_draft) + session_plan_draft_files(path)
+        stashed_drafts = stashed_draft_files(project_dir)
+        plan_list_entries = [NEW_PLAN_ENTRY] + draft_files + plan_files + stashed_drafts
         shown_plan_file = chosen_plan if chosen_plan in plan_list_entries else plan_files[0] if plan_files else NEW_PLAN_ENTRY
         new_plan_shown = plan_shown and not changes_shown and shown_plan_file == NEW_PLAN_ENTRY
-        plan_exists = shown_plan_file.exists()
+        plan_draft_shown = plan_shown and not changes_shown and (shown_plan_file in draft_files or shown_plan_file in stashed_drafts)
+        has_thoughts = plan_shown and not changes_shown and shown_plan_file in plan_files and thoughts_file(shown_plan_file).exists()
+        showing_thoughts = showing_thoughts if has_thoughts and showing_thoughts == shown_plan_file else None
+        if not (plan_draft_shown and selecting_in["Plan"]):
+            editing_draft_line = None
+        shown_text_file = thoughts_file(shown_plan_file) if showing_thoughts else shown_plan_file
+        plan_exists = shown_text_file.exists()
         if not plan_shown:
             plan_text = None
         elif not numbered or plan_text is None:
-            plan_text = shown_plan_file.read_text() if plan_exists else NEW_PLAN_PROMPT
+            plan_text = shown_text_file.read_text() if plan_exists else "" if plan_draft_shown else NEW_PLAN_PROMPT
+            plan_text = plan_text if plan_text.strip() or not plan_draft_shown else EMPTY_DRAFT_TEXT
         # Read in the background, so a slow git never holds up a key; the first read starts with the pane.
         if changes_shown or not session_changes.has_read:
             session_changes.refresh(path)
@@ -2395,9 +2535,9 @@ def main(screen: curses.window) -> None:
         if plan_text is not None:
             questions_only = Status(waiting_on_you=status.waiting_on_you if status else [])
             # Only the status shows the questions, but they keep their numbers, so an @N names the same line in every tab.
-            _, numbered_items, fold_key_by_line, _ = render(questions_only, width - left - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, picked_options=picked_options)
+            _, numbered_items, fold_key_by_line, _, _ = render(questions_only, width - left - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, picked_options=picked_options)
             lines = []
-            plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items, numbered, request_lines_by_item, selected if selecting and not tabs_focused else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change, diff_colours=changes_shown)
+            plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items, numbered, request_lines_by_item, selected if selecting and not tabs_focused else -1, mentioned, set() if plan_draft_shown or showing_thoughts else folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change, diff_colours=changes_shown)
             if pending_hunk_index is not None and changes_shown:
                 hunk_indexes = [i for i, item in enumerate(plan_items) if item.startswith("### ")]
                 select_line = plan_items[hunk_indexes[pending_hunk_index if pending_hunk_index < 0 else min(pending_hunk_index, len(hunk_indexes) - 1)]] if hunk_indexes else None
@@ -2405,30 +2545,30 @@ def main(screen: curses.window) -> None:
             if select_line in plan_items:
                 selected, select_line, selected_plan_line, scroll_to_selection = plan_items.index(select_line), None, None, True
                 selecting = selecting_in[tab] = True
-                plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected if selecting and not tabs_focused else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change, diff_colours=changes_shown)
+                plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected if selecting and not tabs_focused else -1, mentioned, set() if plan_draft_shown or showing_thoughts else folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change, diff_colours=changes_shown)
             if selecting and selected_plan_line is not None and plan_items[shown_selected] != selected_plan_line and (moved_to := plan_line_moved_to(selected_plan_line, selected, plan_items)) is not None:
                 # Claude rewrote the plan: the selection, and the comment being typed under it, stay on their line.
                 selected, scroll_to_selection = moved_to, True
                 # Drawn again; its lines are in numbered_items already.
-                plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected if selecting and not tabs_focused else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change, diff_colours=changes_shown)
+                plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected if selecting and not tabs_focused else -1, mentioned, set() if plan_draft_shown or showing_thoughts else folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change, diff_colours=changes_shown)
             selected = shown_selected if selecting and not tabs_focused else min(selected, max(len(plan_items) - 1, 0))
-            if plan_shown and not changes_shown and shown_plan_file.exists() and plan_item_rows and plan_items[0].startswith("# "):
-                mark, state = PLAN_STATES[shown_plan_file.suffix]
+            if plan_shown and not changes_shown and plan_exists and plan_item_rows and plan_items[0].startswith("# "):
+                state = "✎ Draft" if plan_draft_shown else "Thoughts" if showing_thoughts else " ".join(PLAN_STATES[shown_plan_file.suffix])
                 title_row = plan_item_rows[0]
-                plan_rows[title_row] = plan_rows[title_row]._replace(text=f"{mark} {state} · {plan_rows[title_row].text}")
+                plan_rows[title_row] = plan_rows[title_row]._replace(text=f"{state} · {plan_rows[title_row].text}")
             # Which selectable line each line of the plan is, by its index in lines, for a click to select it.
             item_of_line = {len(lines) + row: item for item, row in enumerate(plan_item_rows)}
             lines += plan_rows
         else:
             durations = step_times.durations(status, time.time()) if status else {}
-            rendered = render(status, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, opened_folds, durations, picked_options, selected_key if selecting and not tabs_focused else None) if status else ([], [], {}, [])
+            rendered = render(status, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, opened_folds, durations, picked_options, selected_key if selecting and not tabs_focused else None) if status else ([], [], {}, [], {})
             if selecting and rendered[3] and selected_key not in rendered[3]:
                 # An item gone from the status gives way to its question, if it was an option, or to the current step.
                 current_step = next((step.text for step in status.steps if step.state in CURRENT_STEP_STATES), None)
                 question = (selected_key or "").partition(" › ")[0]
                 selected_key = question if question in rendered[3] else current_step if current_step in rendered[3] else rendered[3][0]
                 rendered = render(status, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, opened_folds, durations, picked_options, selected_key)
-            lines, numbered_items, fold_key_by_line, status_selectable = rendered
+            lines, numbered_items, fold_key_by_line, status_selectable, status_selectable_by_line = rendered
         body = wrapped(lines, width - left - LABEL_GUTTER_WIDTH, body_sources := [])
         if review_in_status and plan_text is None:
             extra = review_rows(requests, width - LABEL_GUTTER_WIDTH)
@@ -2449,17 +2589,20 @@ def main(screen: curses.window) -> None:
             body_sources[draft_at : draft_at + 1] = body_sources[draft_at : draft_at + 1] * len(comment_rows)
             cursor_row = comment_rows[0] if comment_rows else body[draft_at - 1]
             cursor_x = left + LABEL_GUTTER_WIDTH + (draft_indent + MARK_WIDTH + line.cursor % draft_width if comment_rows else draft_indent - 2)
+        line.short_quotes = {item: quote for item in plan_items if (quote := short_plan_quote(item)) != item} if plan_text is not None and not changes_shown else {}
+        # A comment on a long plan line names it by its short quote.
+        shown_item_names = [*numbered_items, *line.short_quotes.values()]
         # A comment on the plan shows only with the plan, and any other request only with the status.
-        plan_source = plan_text if plan_text is not None else shown_plan_file.read_text() if plan_exists else ""
-        plan_line_texts = {source.strip() for source, _ in split_plan_lines(plan_source)}
+        plan_source = plan_text if plan_text is not None else shown_text_file.read_text() if plan_exists else ""
+        plan_line_texts = {text for source, _ in split_plan_lines(plan_source, join_wrapped=not changes_shown) for text in (source.strip(), short_plan_quote(source.strip()))}
         requests_naming_no_shown_item = [
-            (as_typed(request, numbered_items), mark, attr, margin_note)
+            (as_typed(request, shown_item_names), mark, attr, margin_note)
             for request, mark, attr, margin_note in requests
             if (changes_shown and CHANGE_REFERENCE_PATTERN.match(request) and not change_reference_of(request, change_items_by_reference))
             or not changes_shown
             and not CHANGE_REFERENCE_PATTERN.match(request)
-            and not set(words_by_item(request)) & set(numbered_items)
-            and (new_plan_shown if request.startswith(NEW_PLAN_REQUEST_PREFIX) else bool(set(words_by_item(request)) & plan_line_texts) == (plan_text is not None))
+            and not set(words_by_item(request)) & set(shown_item_names)
+            and bool(set(words_by_item(request)) & plan_line_texts) == (plan_text is not None)
         ]
         row_width = width - 3
         draft_rows = [line.draft[i : i + row_width] for i in range(0, len(line.draft) + 1, row_width)]
@@ -2490,7 +2633,11 @@ def main(screen: curses.window) -> None:
             view_rows = (
                 changes_status_rows(changes_scope, files_in_scope, sum(bool(repo.commits) for repo in repos), change_comment_count, width - 1, opened_change)
                 if changes_shown
-                else plan_status_rows(plan_text, plan_under_review and shown_plan_file == plan_file, shown_plan_file, requests, plan_items, width - 1)
+                else [(" " * LABEL_GUTTER_WIDTH + "Draft · Ctrl+A or /ready when the thoughts are ready", curses.A_BOLD)]
+                if plan_draft_shown
+                else [(" " * LABEL_GUTTER_WIDTH + "Thoughts the plan was made from · Ctrl+G back to the plan", curses.A_BOLD)]
+                if showing_thoughts
+                else plan_status_rows(plan_text, plan_under_review and shown_plan_file == plan_file, shown_plan_file, requests, [*plan_items, *line.short_quotes.values()], width - 1)
             )[:1]
         # What the tab shown says goes beside the tabs, or under them when the two don't fit on one line.
         # The divider closes the tabs even with nothing beside them.
@@ -2516,7 +2663,7 @@ def main(screen: curses.window) -> None:
             footer += f" · Claude is {CLAUDE_STATE_WORDS[claude.state]}"
         if queued:
             footer += f" · {len(queued)} not yet seen by Claude"
-        commands = [c for c in slash_commands(plan_under_review and shown_plan_file == plan_file, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued)) if c[0].startswith(line.draft)] if COMMAND_PREFIX_PATTERN.match(line.draft) else []
+        commands = [c for c in slash_commands(plan_under_review and shown_plan_file == plan_file, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued), plan_draft_shown, shown_plan_file in stashed_drafts, has_thoughts) if c[0].startswith(line.draft)] if COMMAND_PREFIX_PATTERN.match(line.draft) else []
         command_choice = min(command_choice, max(len(commands) - 1, 0))
         if not answer_box_hidden:
             answer_box = answer_box_at_cursor(line, numbered_items, open_questions, answer_box)
@@ -2540,10 +2687,16 @@ def main(screen: curses.window) -> None:
                 keys = ["↑↓ pick", "Enter opens", "Ctrl+Y reviewed", "Ctrl+S scope"]
             elif changes_shown:
                 keys = ["Shift+↑↓ hunk", "Ctrl+Y reviewed" if changes_scope != "since_review" else "Ctrl+Y hunk reviewed", "← files", "Ctrl+S scope"]
+            elif new_plan_shown:
+                keys = ["Enter or → opens a draft", "← plans"]
+            elif plan_draft_shown and selecting:
+                keys = ["↑↓ line", "type to add after it" if not line.draft else "Enter saves", "Enter edits it" if not line.draft else "Esc cancels", "Ctrl+A ready"]
+            elif plan_draft_shown:
+                keys = ["type a thought", "Ctrl+A ready", "Ctrl+R select", "← plans"]
+            elif showing_thoughts:
+                keys = ["↑↓ pick" if selecting else "Ctrl+R select", "Ctrl+G back to the plan", "← plans"]
             elif plan_text is not None and selecting:
                 keys = ["↑↓ pick", "Shift+↑↓ section", "Ctrl+A approve" if plan_under_review and shown_plan_file == plan_file else "Shift+←→ fold", "← plans" if plan_list_available else "type to comment"]
-            elif new_plan_shown:
-                keys = ["typing asks for a new plan", "← plans", "↑↓ history"]
             elif plan_text is not None:
                 keys = ["typing sends a request", "↑↓ history", "Ctrl+R select"]
             elif selecting:
@@ -2561,20 +2714,29 @@ def main(screen: curses.window) -> None:
             screen.addstr(len(header_rows), 0, "◀", curses.A_DIM)
         # What the list's rows as drawn stand for, from its first shown, so a click can pick a file or directory.
         shown_row_keys: list[tuple[Path, str] | None] = []
-        shown_plan_list_files: list[Path] = []
+        shown_plan_list_files: list[Path | None] = []
         if (left or plan_list_covers_body) and plan_list_available:
             list_width, list_height = (left - 1 if left else width - 1), height - len(bottom) - len(header_rows)
             # Each plan's name in full, over as many rows as it needs.
-            plan_list_rows = [
-                (file, f" {(PLAN_STATES[file.suffix][0] if file != NEW_PLAN_ENTRY else '+') if not i else ' '} {part}")
-                for file in plan_list_entries
-                for i, part in enumerate(textwrap.wrap(plan_title(file) if file != NEW_PLAN_ENTRY else NEW_PLAN_ENTRY.name, max(list_width - 3, 8)) or [""])
-            ]
+            def list_mark_and_name(file: Path) -> tuple[str, str]:
+                if file == NEW_PLAN_ENTRY:
+                    return "+", NEW_PLAN_ENTRY.name
+                if file in draft_files or file in stashed_drafts:
+                    return "✎", draft_title(file)
+                return PLAN_STATES[file.suffix][0], plan_title(file)
+
+            plan_list_rows: list[tuple[Path | None, str]] = []
+            for file in plan_list_entries:
+                if stashed_drafts and file == stashed_drafts[0]:
+                    # Not a plan: None, so a click on it picks nothing.
+                    plan_list_rows.append((None, " Stashed"))
+                mark, name = list_mark_and_name(file)
+                plan_list_rows += [(file, f" {mark if not i else ' '} {part}") for i, part in enumerate(textwrap.wrap(name, max(list_width - 3, 8)) or [""])]
             shown_rows = [i for i, (file, _) in enumerate(plan_list_rows) if file == shown_plan_file]
             first = max(0, min((shown_rows[0] + len(shown_rows) // 2 - list_height // 2) if shown_rows else 0, len(plan_list_rows) - list_height))
             shown_plan_list_files = [file for file, _ in plan_list_rows[first : first + list_height]]
             for y, (file, text) in enumerate(plan_list_rows[first : first + list_height], len(header_rows)):
-                attr = (curses.A_REVERSE if plan_list_focused else curses.A_BOLD) if file == shown_plan_file and not tabs_focused else 0
+                attr = (curses.A_REVERSE if plan_list_focused else curses.A_BOLD) if file == shown_plan_file and not tabs_focused else 0 if file else curses.A_DIM
                 screen.addnstr(y, 0, text.ljust(list_width), list_width, attr)
             for y in range(len(header_rows), len(header_rows) + list_height) if left else ():
                 screen.addstr(y, left - 1, "│", curses.A_DIM)
@@ -2637,7 +2799,7 @@ def main(screen: curses.window) -> None:
                 elif report is None and answer_box:
                     answer_box, answer_box_hidden = None, True
                 elif report is None and line.draft:
-                    line.draft, line.cursor = "", 0
+                    line.draft, line.cursor, editing_draft_line = "", 0, None
                     line.save_draft()
                 elif report is None and selecting and plan_text is None:
                     selecting_in[tab] = False
@@ -2667,7 +2829,7 @@ def main(screen: curses.window) -> None:
                     split_view, list_focused, plan_list_focused, clicked_row = not left, False, False, None
                 elif clicked_row is not None and shown_plan_list_files and (plan_list_covers_body or clicked_column < left):
                     # Beside the plan the list keeps the focus; in its place, the plan clicked takes it back.
-                    if 0 <= clicked_row < len(shown_plan_list_files):
+                    if 0 <= clicked_row < len(shown_plan_list_files) and shown_plan_list_files[clicked_row]:
                         chosen_plan, plan_list_focused, selected, scroll, scroll_to_selection = shown_plan_list_files[clicked_row], bool(left), 0, 0, True
                     clicked_row = None
                 elif clicked_row is not None and shown_plan_list_files:
@@ -2699,10 +2861,16 @@ def main(screen: curses.window) -> None:
                 elif clicked_item is not None:
                     # A click selects the line, in select mode if the tab was in input mode.
                     selected, selecting_in[tab] = clicked_item, True
+                clicked_key = status_selectable_by_line.get(body_sources[clicked_body_row]) if plan_text is None and clicked_body_row is not None else None
+                if clicked_key is not None:
+                    selected_key, selecting_in[tab] = clicked_key, True
                 # A row that a long step wraps onto is the start of that step's line only on its first row.
                 fold_key = next((key for line, key in fold_key_by_line.items() if clicked_text and line.startswith(clicked_text)), None)
                 if fold_key:
                     opened_folds ^= {fold_key}
+                    if clicked_key is not None:
+                        # The fold's line and its first step take each other's place, and the selection goes with them.
+                        selected_key = fold_key if fold_key in opened_folds else FOLD_SELECTION_PREFIX + fold_key
             elif key == "\x0f" and plan_text is not None:
                 # Every section open if any is folded, else every section but the first folded.
                 headings = {plan_items[i] for i in plan_heading_of[1:] if i is not None and i > 0}
@@ -2721,7 +2889,7 @@ def main(screen: curses.window) -> None:
                 line.cursor = len(line.draft)
                 line.save_draft()
             elif key in ("\r", "\n", curses.KEY_ENTER) and (
-                command := commands[command_choice][0] if commands else next((name for name, _ in slash_commands(plan_under_review and shown_plan_file == plan_file, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued)) if line.draft.split(" ")[0] == name), None)
+                command := commands[command_choice][0] if commands else next((name for name, _ in slash_commands(plan_under_review and shown_plan_file == plan_file, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued), plan_draft_shown, shown_plan_file in stashed_drafts, has_thoughts) if line.draft.split(" ")[0] == name), None)
             ):
                 note = line.draft.partition(" ")[2].strip()
                 if command == "/edit":
@@ -2802,10 +2970,56 @@ def main(screen: curses.window) -> None:
                     decided_plan_file = next(file for n in itertools.count(1) if not (file := plan_file.with_suffix(f".plan.{n}.{decision}")).exists())
                     plan_file.replace(decided_plan_file)
                     decided_plan_file.touch()
-                    sent_note = expand_references(expand_images(note, line.images_dir), numbered_items)
+                    if (thoughts := thoughts_file(plan_file)).exists():
+                        thoughts.replace(thoughts_file(decided_plan_file))
+                    sent_note = expand_references(expand_images(note, line.images_dir), numbered_items, line.short_quotes)
                     order = "implement it" if decision == "approved" else "don't implement it"
                     line.send(f"The plan is {decision}: {order}. It is now in {decided_plan_file}." + f" {sent_note}" * bool(note), line.draft.strip())
                     plan_shown = False
+                elif command == "/ready":
+                    thoughts_path = thoughts_file(plan_file)
+                    if not shown_plan_file.exists():
+                        text_box = ("The draft is empty", ["Write a thought in it first."])
+                    else:
+                        # Kept as the thoughts of the plan Claude makes of it, unless a plan under review already has some.
+                        draft_path = shown_plan_file
+                        if not thoughts_path.exists():
+                            draft_path = shown_plan_file.replace(thoughts_path)
+                        sent_note = expand_images(note, line.images_dir)
+                        line.send(f"@draft {draft_number(shown_plan_file)} ready: make a plan of it. The draft is {draft_path}." + f" {sent_note}" * bool(note), line.draft.strip())
+                        chosen_plan, selected, scroll, scroll_to_selection = None, 0, 0, True
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
+                elif command == "/new-plan":
+                    plan_shown, changes_shown, plan_list_focused = True, False, False
+                    unsaved_new_draft = next_draft_file(path.with_suffix(".plan.draft.last"), lambda n: path.with_suffix(f".plan.draft.{n}"))
+                    chosen_plan, selected, scroll, scroll_to_selection = unsaved_new_draft, 0, 0, True
+                    selecting_in["Plan"] = False
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
+                elif command == "/discard":
+                    shown_plan_file.unlink(missing_ok=True)
+                    unsaved_new_draft = chosen_plan = None
+                    selected, scroll, scroll_to_selection = 0, 0, True
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
+                elif command == "/stash":
+                    if project_dir is None:
+                        text_box = ("Can't stash the draft", ["The session's project directory in ~/.claude/projects isn't known yet."])
+                    elif shown_plan_file.exists():
+                        stash = project_dir / STASH_DIRECTORY
+                        stashed = next_draft_file(stash / ".last", lambda n: stash / f"{n}.md")
+                        stash.mkdir(parents=True, exist_ok=True)
+                        shown_plan_file.replace(stashed)
+                        (stash / ".last").write_text(f"{draft_number(stashed)}\n")
+                        chosen_plan = stashed
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
+                elif command == "/thoughts":
+                    showing_thoughts = None if showing_thoughts else shown_plan_file
+                    selected, scroll, scroll_to_selection = 0, 0, True
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
                 else:
                     plan_shown, changes_shown = command == "/plan", command == "/changes"
                     scroll_to_selection, selected, scroll = True, 0, 0
@@ -2815,6 +3029,13 @@ def main(screen: curses.window) -> None:
                 line.draft, line.cursor = "/approve", len("/approve")
                 line.save_draft()
                 command_choice = 0
+            elif key == "\x01" and plan_draft_shown:
+                line.draft, line.cursor = "/ready", len("/ready")
+                line.save_draft()
+                command_choice = 0
+            elif key == "\x07" and has_thoughts:
+                showing_thoughts = None if showing_thoughts else shown_plan_file
+                selected, scroll, scroll_to_selection = 0, 0, True
             elif tabs_focused and key in (curses.KEY_LEFT, curses.KEY_RIGHT):
                 shown_tab = TABS[min(max(TABS.index(tab) + (1 if key == curses.KEY_RIGHT else -1), 0), len(TABS) - 1)]
                 plan_shown, changes_shown = shown_tab == "Plan", shown_tab == "Changes"
@@ -2837,8 +3058,53 @@ def main(screen: curses.window) -> None:
                 # chosen_plan, not shown_plan_file, which the keys before this one in a burst may have changed.
                 index = plan_list_entries.index(chosen_plan if chosen_plan in plan_list_entries else shown_plan_file) + (1 if key == curses.KEY_DOWN else -1)
                 chosen_plan, selected, scroll, scroll_to_selection = plan_list_entries[min(max(index, 0), len(plan_list_entries) - 1)], 0, 0, True
-            elif plan_list_focused and not line.draft.strip() and key in (curses.KEY_RIGHT, "\r", "\n", curses.KEY_ENTER):
+            elif (plan_list_focused or new_plan_shown) and not line.draft.strip() and key in (curses.KEY_RIGHT, "\r", "\n", curses.KEY_ENTER):
                 plan_list_focused = False
+                if (chosen_plan if chosen_plan in plan_list_entries else shown_plan_file) == NEW_PLAN_ENTRY:
+                    unsaved_new_draft = next_draft_file(path.with_suffix(".plan.draft.last"), lambda n: path.with_suffix(f".plan.draft.{n}"))
+                    chosen_plan, selected, scroll, scroll_to_selection = unsaved_new_draft, 0, 0, True
+                    # Nothing to select in an empty draft: typing adds its first line.
+                    selecting_in["Plan"] = False
+            elif new_plan_shown and isinstance(key, str) and key.isprintable() and not (line.draft or key).startswith("/"):
+                # + New plan takes no request: it has to be opened first.
+                pass
+            elif plan_draft_shown and key in ("\r", "\n", curses.KEY_ENTER) and not line.draft.startswith("/"):
+                source_lines = shown_plan_file.read_text().splitlines() if shown_plan_file.exists() else []
+                spans = [(text, start, end) for text, _, start, end in plan_line_spans("\n".join(source_lines)) if text.strip()]
+                at = selected if selecting and 0 <= selected < len(spans) else None
+                typed = line.draft.rstrip()
+                if editing_draft_line is not None and editing_draft_line == at:
+                    _, start, end = spans[at]
+                    source_lines[start:end] = [typed] if typed.strip() else []
+                    if not typed.strip() and 0 < start < len(source_lines) and not source_lines[start - 1].strip() and not source_lines[start].strip():
+                        # The blank lines that stood either side of a deleted line become one.
+                        del source_lines[start]
+                    save_plan_draft_lines(shown_plan_file, source_lines if any(source.strip() for source in source_lines) else [])
+                    # Emptied, it stays open, as a new draft does until it is left.
+                    unsaved_new_draft = unsaved_new_draft if shown_plan_file.exists() else shown_plan_file
+                    selected = min(at, max(len(spans) - 2, 0)) if not typed.strip() else at
+                    editing_draft_line = None
+                    line.draft, line.cursor = "", 0
+                elif typed.strip():
+                    insert_at = spans[at][2] if at is not None else len(source_lines)
+                    previous = source_lines[insert_at - 1] if insert_at else ""
+                    following = source_lines[insert_at] if insert_at < len(source_lines) else ""
+                    is_item = bool(LIST_ITEM_PATTERN.match(typed))
+                    # A blank line either side, so the line doesn't join a paragraph; list items stay together.
+                    before = [""] * bool(previous.strip() and not (is_item and LIST_ITEM_PATTERN.match(previous)))
+                    after = [""] * bool(following.strip() and not (is_item and LIST_ITEM_PATTERN.match(following)))
+                    source_lines[insert_at:insert_at] = before + [typed] + after
+                    save_plan_draft_lines(shown_plan_file, source_lines)
+                    selected = at + 1 if at is not None else len(spans)
+                    selecting_in["Plan"] = True
+                    line.draft, line.cursor = "", 0
+                elif at is not None and shown_plan_file.exists():
+                    # Its Markdown source, to edit; Enter saves it, and an emptied line is deleted.
+                    editing_draft_line = at
+                    line.draft = spans[at][0]
+                    line.cursor = len(line.draft)
+                line.save_draft()
+                scroll_to_selection = True
             elif plan_list_available and not plan_list_focused and not line.draft and not answer_box and key == curses.KEY_LEFT:
                 # The list of plans: beside the plan on a wide pane, else in its place.
                 plan_list_focused = True
@@ -3006,8 +3272,6 @@ def main(screen: curses.window) -> None:
                     commented = current_directory[0] / current_directory[1] if current_directory else shown_file.root / shown_file.path
                     reference = f"@file {session_changes.shown_path(commented)}{'/' * bool(current_directory)} "
                     line.draft, line.cursor = reference + line.draft, line.cursor + len(reference)
-                if new_plan_shown and key in ("\r", "\n", curses.KEY_ENTER) and line.draft.strip() and not line.draft.startswith("/"):
-                    line.draft, line.cursor = NEW_PLAN_REQUEST_PREFIX + line.draft, line.cursor + len(NEW_PLAN_REQUEST_PREFIX)
                 selected_number = None if not selecting or new_plan_shown else len(numbered_items) - len(plan_items) + selected + 1 if plan_items else numbered_items.index(selected_key) + 1 if selected_key in numbered_items else None
                 if selected_number and key in ("\r", "\n", curses.KEY_ENTER) and line.draft.strip() and not REFERENCE_PATTERN.search(line.draft) and not line.draft.startswith("/"):
                     # A comment goes to Claude as an @N of the selected line; on the changes, as what the line names.
