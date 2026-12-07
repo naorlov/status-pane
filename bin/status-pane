@@ -66,6 +66,7 @@ import termios
 import textwrap
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Collection, NamedTuple
 
@@ -168,6 +169,149 @@ class SessionTitle:
             elif record.get("type") == "custom-title":
                 self.custom_title = record.get("customTitle") or self.custom_title
         return CONTROL_CHARACTERS.sub("", self.custom_title or self.generated_title)
+
+
+EDITING_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
+# A request about the session's changes begins with one of these, then what it names.
+CHANGE_REFERENCE_PATTERN = re.compile(r"@(file|commit|uncommitted|repo) (\S+)(?: (\S+))?")
+
+
+def git(root: Path, *args: str) -> str:
+    """What ``git`` prints for ``args`` in ``root``; empty when it fails."""
+    try:
+        return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+@dataclass
+class ChangedFile:
+    path: str
+    added: str
+    removed: str
+
+
+@dataclass
+class Commit:
+    hash: str
+    subject: str
+    files: list[ChangedFile]
+
+
+@dataclass
+class RepoChanges:
+    root: Path
+    uncommitted: list[ChangedFile]
+    commits: list[Commit]
+
+
+def numstat_files(output: str) -> list[ChangedFile]:
+    """The files of ``git --numstat`` output; a binary file counts as ``-``."""
+    found = []
+    for row in output.splitlines():
+        if len(parts := row.split("\t")) == 3:
+            found.append(ChangedFile(parts[2], parts[0], parts[1]))
+    return found
+
+
+@dataclass
+class SessionChanges:
+    """
+    Follows which files the session wrote or edited, from its transcript, and what changed in
+    their repos since it first touched each: the uncommitted files and the commits made since.
+    Each repo's starting commit is kept in ``<session id>.repos``, so it holds as history moves on.
+    """
+
+    session_id: str
+    transcript: Path | None = None
+    transcript_offset: int = 0
+    cwd: Path | None = None
+    first_touched: dict[Path, str] = field(default_factory=dict)
+    root_of_directory: dict[Path, Path | None] = field(default_factory=dict)
+    read_at: float = 0
+    repos: list[RepoChanges] = field(default_factory=list)
+
+    def read_transcript(self) -> None:
+        if self.transcript is None:
+            self.transcript = next(PROJECTS_DIR.glob(f"*/{self.session_id}.jsonl"), None)
+            if self.transcript is None:
+                return
+        try:
+            with self.transcript.open("rb") as file:
+                file.seek(self.transcript_offset)
+                chunk = file.read()
+        except FileNotFoundError:
+            self.transcript, self.transcript_offset = None, 0
+            return
+        complete = chunk[: chunk.rfind(b"\n") + 1]
+        self.transcript_offset += len(complete)
+        for line in complete.splitlines():
+            if b'"file_path"' not in line and self.cwd is not None:
+                continue
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            if self.cwd is None and record.get("cwd"):
+                self.cwd = Path(record["cwd"])
+            content = (record.get("message") or {}).get("content")
+            for part in content if isinstance(content, list) else []:
+                if isinstance(part, dict) and part.get("type") == "tool_use" and part.get("name") in EDITING_TOOLS:
+                    if file_path := (part.get("input") or {}).get("file_path"):
+                        self.first_touched.setdefault(Path(file_path), record.get("timestamp", ""))
+
+    def root_of(self, file: Path) -> Path | None:
+        directory = file.parent
+        while not directory.exists() and directory != directory.parent:
+            directory = directory.parent
+        if directory not in self.root_of_directory:
+            root = git(directory, "rev-parse", "--show-toplevel").strip()
+            self.root_of_directory[directory] = Path(root) if root else None
+        return self.root_of_directory[directory]
+
+    def read(self, status_file: Path, now: float) -> list[RepoChanges]:
+        """The changes, read again at most once a second."""
+        if now - self.read_at < 1:
+            return self.repos
+        self.read_at = now
+        self.read_transcript()
+        first_touch_by_root: dict[Path, str] = {}
+        for file, timestamp in self.first_touched.items():
+            if root := self.root_of(file):
+                first_touch_by_root[root] = min(first_touch_by_root.get(root, timestamp), timestamp)
+        repos_file = status_file.with_suffix(".repos")
+        try:
+            starts = json.loads(repos_file.read_text())
+        except (OSError, ValueError):
+            starts = {}
+        for root, timestamp in first_touch_by_root.items():
+            if str(root) not in starts:
+                # HEAD as it was when the session first touched the repo, from the reflog.
+                when = datetime.fromisoformat(timestamp).strftime("%Y-%m-%d %H:%M:%S %z") if timestamp else "now"
+                start = git(root, "rev-parse", "--verify", "-q", f"HEAD@{{{when}}}").strip() or git(root, "rev-parse", "HEAD").strip()
+                starts[str(root)] = start
+                repos_file.write_text(json.dumps(starts, indent=1))
+        self.repos = []
+        for root in sorted(first_touch_by_root):
+            uncommitted = numstat_files(git(root, "diff", "--numstat", "HEAD"))
+            # Of the untracked files, only the session's own: others are often build output or scratch files.
+            untracked = git(root, "ls-files", "--others", "--exclude-standard").splitlines()
+            uncommitted += [ChangedFile(path, "new", "") for path in untracked if root / path in self.first_touched]
+            commits = []
+            start = starts.get(str(root), "")
+            log = git(root, "log", "--numstat", "--format=%x1e%h%x09%s", f"{start}..HEAD") if start else ""
+            for entry in log.split("\x1e")[1:]:
+                header, _, files = entry.partition("\n")
+                commit_hash, _, subject = header.partition("\t")
+                commits.append(Commit(commit_hash, subject, numstat_files(files)))
+            self.repos.append(RepoChanges(root, uncommitted, commits))
+        return self.repos
+
+    def shown_path(self, path: Path) -> str:
+        """``path`` as Claude reads it best: from the session's directory if inside it, else from ~."""
+        if self.cwd and path.is_relative_to(self.cwd):
+            return str(path.relative_to(self.cwd))
+        return str(path).replace(str(Path.home()), "~", 1)
 
 
 def read_process_record(process_record: Path) -> dict:
