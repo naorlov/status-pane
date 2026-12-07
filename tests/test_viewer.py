@@ -884,6 +884,7 @@ def test_up_from_the_first_line_selects_the_tabs_and_left_and_right_pick_one(hom
         pane.wait_for(lambda text: "+three" in text)
         pane.press("Up")
         pane.wait_for(lambda text: "Changes" in pane.text_with_styles().split("\n")[0] and re.search(r"\x1b\[(\d+;)*7m\s*Changes", pane.text_with_styles().split("\n")[0]))
+        assert not any(re.search(r"\x1b\[(\d+;)*7m", row) for row in pane.text_with_styles().split("\n")[1:])
         pane.press("Left")
         pane.wait_for(lambda text: "No plan in this session yet" in text)
         pane.press("Right", "Down")
@@ -1300,6 +1301,7 @@ def test_the_changes_tab_opens_on_the_diff_since_the_session_started_and_moves_b
         pane.press("C-t", "C-t")
         text = pane.wait_for(lambda text: "Since review · 2 files" in text and "+two" in text and "+three" in text)
         assert "notes" not in text
+        assert pane.rows()[next(i for i, row in enumerate(pane.rows()) if row.startswith("──")) + 1].startswith("◀")
         pane.press("Down", "Down", "Down", "Down")
         pane.type("why three?")
         pane.press("Enter")

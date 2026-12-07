@@ -2121,23 +2121,23 @@ def main(screen: curses.window) -> None:
             # Only the status shows the questions, but they keep their numbers, so an @N names the same line in every tab.
             _, numbered_items, fold_key_by_line, _ = render(questions_only, width - left - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, picked_options=picked_options)
             lines = []
-            plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items, numbered, request_lines_by_item, selected if selecting else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change)
+            plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items, numbered, request_lines_by_item, selected if selecting and not tabs_focused else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change)
             if select_line in plan_items:
                 selected, select_line, selected_plan_line, scroll_to_selection = plan_items.index(select_line), None, None, True
                 selecting = selecting_in[tab] = True
-                plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected if selecting else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change)
+                plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected if selecting and not tabs_focused else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change)
             if selecting and selected_plan_line is not None and plan_items[shown_selected] != selected_plan_line and (moved_to := plan_line_moved_to(selected_plan_line, selected, plan_items)) is not None:
                 # Claude rewrote the plan: the selection, and the comment being typed under it, stay on their line.
                 selected, scroll_to_selection = moved_to, True
                 # Drawn again; its lines are in numbered_items already.
-                plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected if selecting else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change)
-            selected = shown_selected if selecting else min(selected, max(len(plan_items) - 1, 0))
+                plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected if selecting and not tabs_focused else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change)
+            selected = shown_selected if selecting and not tabs_focused else min(selected, max(len(plan_items) - 1, 0))
             # Which selectable line each line of the plan is, by its index in lines, for a click to select it.
             item_of_line = {len(lines) + row: item for item, row in enumerate(plan_item_rows)}
             lines += plan_rows
         else:
             durations = step_times.durations(status, time.time()) if status else {}
-            rendered = render(status, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, opened_folds, durations, picked_options, selected_key if selecting else None) if status else ([], [], {}, [])
+            rendered = render(status, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, opened_folds, durations, picked_options, selected_key if selecting and not tabs_focused else None) if status else ([], [], {}, [])
             if selecting and rendered[3] and selected_key not in rendered[3]:
                 # An item gone from the status gives way to its question, if it was an option, or to the current step.
                 current_step = next((step.text for step in status.steps if step.state in CURRENT_STEP_STATES), None)
@@ -2265,11 +2265,14 @@ def main(screen: curses.window) -> None:
         if list_covers_body:
             scroll = 0
         shown = draw(screen, [] if list_covers_body else body, bottom, scroll, header_rows, colour_counts=changes_shown, left=left)
+        if changes_shown and shown_file and not opened_change and not left and not list_covers_body:
+            # The file list is out of sight: an arrow in the corner says ← brings it.
+            screen.addstr(len(header_rows), 0, "◀", curses.A_DIM)
         # What the list's rows as drawn stand for, from its first shown, so a click can pick a file or directory.
         shown_row_keys: list[tuple[Path, str] | None] = []
         if left or list_covers_body:
             list_width = (left - 1) if left else width - 1
-            list_rows, current_row, list_row_keys = file_list_rows(files_in_scope, current_directory or current_file, list_focused, list_width)
+            list_rows, current_row, list_row_keys = file_list_rows(files_in_scope, None if tabs_focused else current_directory or current_file, list_focused, list_width)
             list_height = height - len(bottom) - len(header_rows)
             first = max(0, min(current_row - list_height // 2, len(list_rows) - list_height))
             shown_row_keys = list_row_keys[first : first + list_height]
