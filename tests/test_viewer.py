@@ -23,7 +23,7 @@ import pytest
 
 VIEWER = Path(__file__).resolve().parent.parent / "bin" / "status-pane"
 SESSION = "test"
-WIDTH, HEIGHT = 60, 16
+WIDTH, HEIGHT = 60, 17
 
 WHEEL_UP, WHEEL_DOWN = "\x1b[<64;10;5M", "\x1b[<65;10;5M"
 CLICK = "\x1b[<0;10;5M\x1b[<0;10;5m"
@@ -117,7 +117,7 @@ def last_step(pane: Pane) -> int:
 def test_wheel_down_and_up_scroll_three_rows(pane: Pane) -> None:
     top = last_step(pane)
     pane.type(WHEEL_DOWN)
-    assert "Status" in pane.rows()[0] and pane.rows()[1].startswith("↑")
+    assert "Status" in pane.rows()[0] and pane.rows()[2].startswith("↑")
     bottom = last_step(pane)
     pane.type(WHEEL_DOWN)
     assert last_step(pane) == bottom + 3
@@ -154,7 +154,7 @@ def test_scrolling_stops_at_the_last_step(pane: Pane) -> None:
     assert last_step(pane) == 30
     assert "↓" not in pane.text()
     pane.type(WHEEL_UP * 30)
-    assert "Test" in pane.rows()[1]
+    assert "Test" in pane.rows()[2]
 
 
 def test_scrolling_above_the_top_stays_at_the_top(pane: Pane) -> None:
@@ -259,7 +259,7 @@ def test_waiting_on_you_section_stays_pinned_while_scrolled(home: Path) -> None:
     pane = Pane(home)
     try:
         pane.type(WHEEL_DOWN * 4)
-        assert "Pick a colour" in pane.rows()[2]
+        assert "Pick a colour" in pane.rows()[3]
         assert last_step(pane) > 15
     finally:
         pane.close()
@@ -956,7 +956,7 @@ def test_the_pause_line_shows_above_the_plan_status_line(home: Path) -> None:
         pane.type("/pause")
         pane.press("Enter")
         rows = pane.wait_for(lambda text: "Pausing" in text).split("\n")
-        assert "Plan" in rows[0] and "Pausing" in rows[1] and "Plan under review" in rows[2] and rows[3].startswith("─")
+        assert "Plan" in rows[0] and "Plan under review" in rows[1] and "Pausing" in rows[2] and rows[3].startswith("─")
     finally:
         pane.close()
 

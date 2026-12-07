@@ -1548,6 +1548,7 @@ def parse_mouse_report(report: str) -> tuple[int, int | None, int]:
 
 
 TABS = ("Status", "Plan", "Changes")
+TAB_DIVIDER = "  │  "
 
 
 def tab_bar(current: str, waiting: dict[str, int]) -> tuple[list[tuple[str, int]], list[tuple[int, int, str]]]:
@@ -1829,18 +1830,20 @@ def main(screen: curses.window) -> None:
         }
         tabs, tab_spans = tab_bar(tab, waiting_in)
         # The tabs, then the pause's line and the plan's or the changes', under one rule.
-        header_rows = [(tabs, 0), *pause_rows(pause_state, width - 1)[:1]]
+        view_rows = []
         if plan_text is not None:
-            header_rows += (
+            view_rows = (
                 changes_status_rows(len(repos), change_comment_count, width - 1, opened_change)
                 if changes_shown
                 else [(" " * LABEL_GUTTER_WIDTH + f"{len(plan_files)} plan{'s' * (len(plan_files) != 1)} · Esc back to the status", curses.A_BOLD), ("─" * (width - 1), curses.A_DIM)]
                 if plan_list_shown
                 else plan_status_rows(plan_text, plan_under_review and shown_plan_file == plan_file, shown_plan_file, len(open_questions), requests, plan_items, width - 1)
             )[:1]
-        # A rule under the header, unless it is the tabs alone.
-        if len(header_rows) > 1:
-            header_rows.append(("─" * (width - 1), curses.A_DIM))
+        # What the tab shown says goes beside the tabs, or under them when the two don't fit on one line.
+        view_line = [(TAB_DIVIDER, curses.A_DIM), (view_rows[0][0].strip(), view_rows[0][1])] if view_rows else []
+        if sum(len(text) for text, _ in tabs + view_line) <= width - 1:
+            tabs, view_rows = tabs + view_line, []
+        header_rows = [(tabs, 0), *view_rows, *pause_rows(pause_state, width - 1)[:1], ("─" * (width - 1), curses.A_DIM)]
         body_height = height - len(bottom) - 1 - len(header_rows)
         scroll = max(0, min(scroll, scroll_limit(body, body_height)))
         if draft_at is not None and scroll_to_selection:
