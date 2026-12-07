@@ -210,6 +210,61 @@ class RepoChanges:
     root: Path
     uncommitted: list[ChangedFile]
     commits: list[Commit]
+    # Every file changed since the session's start, or since its review, diffed from ``base`` of each.
+    since_review: list["ReviewedFile"] = field(default_factory=list)
+
+
+@dataclass
+class ReviewedFile:
+    """A file of the Changes tab: its counts, and what its diff starts from."""
+
+    root: Path
+    path: str
+    added: str
+    removed: str
+    # A commit or blob to diff the file on disk against; "" for a file that is new since then.
+    base: str
+    # Whether its version on disk has been reviewed with Ctrl+Y; False once it changes again.
+    reviewed: bool = False
+    # Whether it was ever reviewed, so a later change can be marked as new since the review.
+    ever_reviewed: bool = False
+
+
+SCOPES = ("review", "uncommitted", "commits")
+SCOPE_TITLES = {"review": "Since review", "uncommitted": "Uncommitted", "commits": "Commits"}
+
+
+def reviewed_versions(status_file: Path) -> dict[str, str]:
+    """The blob of each file as last reviewed, by ``<repo root>\t<path>``, from ``<session id>.reviewed``."""
+    try:
+        return json.loads(status_file.with_suffix(".reviewed").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def mark_reviewed(status_file: Path, versions: dict[tuple[Path, str], str]) -> None:
+    """Records each file's blob as its last reviewed version."""
+    reviewed = reviewed_versions(status_file)
+    reviewed.update({f"{root}\t{path}": blob for (root, path), blob in versions.items()})
+    status_file.with_suffix(".reviewed").write_text(json.dumps(reviewed, indent=1))
+
+
+def blob_on_disk(root: Path, path: str) -> str:
+    """The blob of the file as it is on disk, stored so a later diff can start from it; "" if it is gone."""
+    return git(root, "hash-object", "-w", "--", path).strip() if (root / path).is_file() else ""
+
+
+def file_diff(file: ReviewedFile, scope: str) -> str:
+    """The file's diff: against HEAD for the uncommitted scope, else from its base to what is on disk."""
+    root, path = file.root, file.path
+    if scope == "uncommitted" and file.added != "new":
+        return git(root, "diff", "HEAD", "--", path)
+    if not file.base or file.added == "new":
+        return git(root, "diff", "--no-index", "/dev/null", path)
+    if git(root, "cat-file", "-t", file.base).strip() == "blob":
+        current = blob_on_disk(root, path)
+        return git(root, "diff", file.base, current) if current else ""
+    return git(root, "diff", file.base, "--", path)
 
 
 def numstat_files(output: str) -> list[ChangedFile]:
@@ -240,6 +295,26 @@ class SessionChanges:
     # Whether a read has finished, so an empty list means no changes rather than none read yet.
     has_read: bool = False
     reader: threading.Thread | None = None
+    # Counts the reads, so what is drawn from them is redone only after a new one.
+    generation: int = 0
+
+    def since_review(self, root: Path, start: str, uncommitted: list[ChangedFile], reviewed: dict[str, str]) -> list[ReviewedFile]:
+        """The repo's files changed since the session's start, each diffed from its last reviewed version if it has one."""
+        changed = numstat_files(git(root, "diff", "--numstat", start)) if start else []
+        changed += [file for file in uncommitted if file.added == "new" and file.path not in {known.path for known in changed}]
+        files = []
+        for file in changed:
+            blob = reviewed.get(f"{root}\t{file.path}")
+            if blob is None or git(root, "cat-file", "-t", blob).strip() != "blob":
+                files.append(ReviewedFile(root, file.path, file.added, file.removed, "" if file.added == "new" else start))
+                continue
+            current = blob_on_disk(root, file.path)
+            if current == blob:
+                files.append(ReviewedFile(root, file.path, "0", "0", blob, reviewed=True, ever_reviewed=True))
+                continue
+            numstat = git(root, "diff", "--numstat", blob, current).split("\t") if current else ["0", "?"]
+            files.append(ReviewedFile(root, file.path, numstat[0], numstat[1] if len(numstat) > 1 else "0", blob, ever_reviewed=True))
+        return files
 
     def refresh(self, status_file: Path) -> None:
         """Starts reading the changes again in the background, at most once a second; ``repos`` holds the last read."""
@@ -320,8 +395,9 @@ class SessionChanges:
                 header, _, files = entry.partition("\n")
                 commit_hash, _, subject = header.partition("\t")
                 commits.append(Commit(commit_hash, subject, numstat_files(files)))
-            repos.append(RepoChanges(root, uncommitted, commits))
+            repos.append(RepoChanges(root, uncommitted, commits, self.since_review(root, start, uncommitted, reviewed_versions(status_file))))
         self.repos, self.has_read = repos, True
+        self.generation += 1
         return self.repos
 
     def shown_path(self, path: Path) -> str:
@@ -776,28 +852,30 @@ def diff_document(root: Path, commit: str, shown_path) -> tuple[str, ChangeLines
         lines.append(body_line)
         if body_line.strip():
             add_change_line(change_lines, title, body_line.strip(), ChangeLine(commit_reference, root))
-    path = file_heading = hunk_heading = ""
+    # The diff file by file: its paths come from the ---/+++ lines, since a new or deleted file has /dev/null on one side.
+    for file_diff_text in re.split(r"^(?=diff --git )", diff, flags=re.M):
+        rows = file_diff_text.splitlines()
+        paths = [row[4:].removeprefix("b/").removeprefix("a/") for row in rows if row.startswith(("+++ ", "--- ")) and row[4:] != "/dev/null"]
+        if not paths:
+            continue
+        path = paths[-1]
+        file_reference = f"{commit_reference} {shown_path(root / path)}" if commit else f"@file {shown_path(root / path)}"
+        file_heading = f"## {path}"
+        lines += ["", file_heading, ""]
+        add_change_line(change_lines, file_heading, file_heading, ChangeLine(file_reference, root))
+        add_hunks(lines, change_lines, rows, path, file_reference, root)
+    return "\n".join(lines), change_lines
+
+
+def add_hunks(lines: list[str], change_lines: ChangeLines, rows: list[str], path: str, file_reference: str, root: Path) -> None:
+    """One file's hunks, each a heading over its lines in a code block, so a comment names the line it is on."""
+    hunk_heading = ""
     old_line = new_line = 0
     in_hunk = False
-
-    def close_hunk() -> None:
-        if in_hunk:
-            lines.extend(["```", ""])
-
-    for row in diff.splitlines():
-        if row.startswith("diff --git "):
-            close_hunk()
-            in_hunk = False
-        elif row.startswith("+++ "):
-            path = row[4:].removeprefix("b/") if row[4:] != "/dev/null" else path
-            file_reference = f"{commit_reference} {shown_path(root / path)}" if commit else f"@file {shown_path(root / path)}"
-            file_heading = f"## {path}"
-            lines += ["", file_heading, ""]
-            add_change_line(change_lines, file_heading, file_heading, ChangeLine(file_reference, root))
-        elif row.startswith("--- "):
-            path = row[4:].removeprefix("a/") if row[4:] != "/dev/null" else path
-        elif hunk := HUNK_PATTERN.match(row):
-            close_hunk()
+    for row in rows:
+        if hunk := HUNK_PATTERN.match(row):
+            if in_hunk:
+                lines.extend(["```", ""])
             old_line, new_line = int(hunk[1]), int(hunk[2])
             hunk_heading = f"### {path}:{new_line} {hunk[3]}".rstrip()
             lines += [hunk_heading, "```"]
@@ -815,7 +893,20 @@ def diff_document(root: Path, commit: str, shown_path) -> tuple[str, ChangeLines
                 add_change_line(change_lines, hunk_heading, row.strip(), ChangeLine(f'{file_reference}:{where_in_file} ("{quoted}")', root))
             old_line += kind != "+"
             new_line += kind != "-"
-    close_hunk()
+    if in_hunk:
+        lines.extend(["```", ""])
+
+
+def file_diff_document(file: ReviewedFile, diff: str, shown_path) -> tuple[str, ChangeLines]:
+    """One file's diff as Markdown for render_plan: its path as the title, then its hunks."""
+    reference = f"@file {shown_path(file.root / file.path)}"
+    title = f"# {file.path}"
+    lines = [title, ""]
+    change_lines: ChangeLines = {}
+    add_change_line(change_lines, title, title, ChangeLine(reference, file.root))
+    add_hunks(lines, change_lines, diff.splitlines(), file.path, reference, file.root)
+    if len(lines) == 2:
+        lines.append("No changes since your review." if file.reviewed else "No changes to show.")
     return "\n".join(lines), change_lines
 
 
@@ -833,15 +924,53 @@ def change_reference_of(request: str, references: Collection[str]) -> str | None
     return max((reference for reference in references if request == reference or request.startswith(reference + " ")), key=len, default=None)
 
 
-def changes_status_rows(repo_count: int, comment_count: int, width: int, opened: tuple[Path, str] | None = None) -> list[tuple[str, int]]:
+def changes_status_rows(
+    scope: str, files: list[ReviewedFile], repo_count: int, comment_count: int, width: int, opened: tuple[Path, str] | None = None
+) -> list[tuple[str, int]]:
     """The line above the changes, or an opened commit: what is shown, how many comments Claude hasn't answered, how to leave."""
     if opened:
         parts = [f"Commit {opened[1]}" if opened[1] else f"Uncommitted in {opened[0].name}"]
+    elif scope == "commits":
+        parts = [f"Commits in {repo_count} repo{'s' * (repo_count != 1)} · Enter opens one"]
     else:
-        parts = [f"Changes in {repo_count} repo{'s' * (repo_count != 1)} · Enter opens a commit"]
+        added = sum(int(file.added) for file in files if file.added.isdigit())
+        removed = sum(int(file.removed) for file in files if file.removed.isdigit())
+        parts = [f"{SCOPE_TITLES[scope]} · {len(files)} file{'s' * (len(files) != 1)} ·{GLUE}+{added}{GLUE}−{removed}"]
     parts += [f"{comment_count} open comment{'s' * (comment_count > 1)}"] if comment_count else []
     parts += ["Esc back to the list" if opened else "Esc back to the status"]
     return [(" " * LABEL_GUTTER_WIDTH + " · ".join(parts), curses.A_BOLD), ("─" * width, curses.A_DIM)]
+
+
+def file_list_rows(files: list[ReviewedFile], current: tuple[Path, str] | None, focused: bool, width: int) -> tuple[list[tuple[str, int]], int]:
+    """
+    The Changes tab's list of files: ● on one changed since its review, ✓ on one reviewed as it is,
+    each with its counts; under a heading per repo when there are several. The current file is
+    reversed while the list has the focus, else bold. Also returns the current file's row.
+    """
+    rows: list[tuple[str, int]] = []
+    current_row = 0
+    several_repos = len({file.root for file in files}) > 1
+    root = None
+    for file in files:
+        if several_repos and file.root != root:
+            root = file.root
+            rows.append((f" {root.name}", curses.A_BOLD | curses.A_UNDERLINE))
+        mark = "✓" if file.reviewed else "●" if file.ever_reviewed else " "
+        tail = " · reviewed" if file.reviewed else f" ·{GLUE}{counts(file)}"
+        name = file.path if len(file.path) + len(tail) + 3 <= width else "…" + file.path[-max(width - len(tail) - 4, 1) :]
+        attr = curses.A_DIM if file.reviewed else 0
+        if (file.root, file.path) == current:
+            attr, current_row = curses.A_REVERSE if focused else curses.A_BOLD, len(rows)
+        rows.append((f" {mark} {name}{tail}"[:width], attr))
+    return rows or [(" No files", curses.A_DIM)], current_row
+
+
+def wide_changes_layout(width: int) -> bool:
+    """Whether the Changes tab shows the file list beside the diff: from 120 columns, or as STATUS_PANE_DIFF says."""
+    setting = os.environ.get("STATUS_PANE_DIFF", "")
+    if setting in ("wide", "narrow"):
+        return setting == "wide"
+    return width >= (int(setting) if setting.isdigit() else 120)
 
 
 def session_plan_files(status_file: Path) -> list[Path]:
@@ -886,7 +1015,7 @@ def slash_commands(
     found = [("/approve", "Approve the plan and have Claude implement it"), ("/reject", "Reject the plan and tell Claude not to implement it")] if plan_under_review and not changes_shown else []
     found += [("/status", "Switch to the status")] if plan_shown or changes_shown else []
     found += [] if plan_shown else [("/plan", "Switch to the plan")]
-    found += [] if changes_shown else [("/changes", "Switch to the files and commits Claude changed")]
+    found += [("/scope", "Show the changes since review, the uncommitted ones or the commits: /scope commits")] if changes_shown else [("/changes", "Switch to the files and commits Claude changed")]
     found += [("/edit", "Take back the last request Claude hasn't read yet, to edit it")] if queued else []
     found.append(("/centre", "Scroll the selected line to the edge, as before" if centred_scrolling else "Keep the selected line in the middle as the text scrolls"))
     following = NOTIFY_LEVELS[(NOTIFY_LEVELS.index(notify_level) + 1) % len(NOTIFY_LEVELS)]
@@ -959,7 +1088,11 @@ SHORTCUTS_TEXT = [
     "Ctrl+O      open or fold every run of finished steps",
     "Ctrl+A      approve the plan; /reject rejects it",
     "Ctrl+T      the next tab: Status, Plan, Changes",
-    "Ctrl+R      select items in the status with ↑↓ to comment on",
+    "Ctrl+R      switch the tab between selecting lines and typing requests",
+    "Ctrl+F      Changes: the file list, and back to the diff",
+    "Ctrl+N/P    Changes: the next or previous file",
+    "Ctrl+Y      Changes: mark the file, or the commit, reviewed",
+    "Ctrl+S      Changes: since review, uncommitted, commits",
     "↑           on an empty line, take back the last request Claude hasn't read, to edit",
     "PgUp PgDn   scroll a page, taking the selection along; the wheel scrolls too",
     "Esc         hide a box",
@@ -1472,12 +1605,19 @@ def draw_margin_note(screen: curses.window, y: int, margin_note: str, attr: int)
 
 
 def draw(
-    screen: curses.window, body: list[Row], bottom: list[tuple], scroll: int, header_rows: list[tuple[str, int]] = (), colour_counts: bool = False
+    screen: curses.window,
+    body: list[Row],
+    bottom: list[tuple],
+    scroll: int,
+    header_rows: list[tuple[str, int]] = (),
+    colour_counts: bool = False,
+    left: int = 0,
 ) -> list[Row]:
     """
     The status from row ``scroll`` between the fixed ``header_rows`` and the fixed input area, with
     the rows visible_rows pins; returns the rows of ``body`` drawn. With ``colour_counts``, a line's
-    closing +/− counts are drawn green and red.
+    closing +/− counts are drawn green and red. The body starts ``left`` columns in, leaving room
+    for a panel beside it.
     """
     height, width = usable_size(screen)
     screen.erase()
@@ -1489,30 +1629,31 @@ def draw(
                 screen.addnstr(y, x, part, width - 1 - x, part_attr)
             x += len(part)
     shown, next_hidden_row = visible_rows(body, scroll, height - len(bottom) - len(header_rows))
+    gutter = left + LABEL_GUTTER_WIDTH
     for y, (text, attr, label, margin_note) in enumerate(shown, len(header_rows)):
         # The indent, and the mark of an underlined line, are drawn without the underline: under a
         # mark from a fallback font it sits at another height than under the text.
         starts_with_request_mark = text.lstrip()[:1] in REQUEST_MARKS
         plain_width = len(text) - len(text.lstrip()) + (MARK_WIDTH if attr & curses.A_UNDERLINE and starts_with_request_mark else 0)
-        screen.addnstr(y, LABEL_GUTTER_WIDTH, text[:plain_width], max(width - LABEL_GUTTER_WIDTH - 1, 0), attr & ~curses.A_UNDERLINE)
-        screen.addnstr(y, LABEL_GUTTER_WIDTH + plain_width, text[plain_width:], max(width - LABEL_GUTTER_WIDTH - 1 - plain_width, 0), attr)
+        screen.addnstr(y, gutter, text[:plain_width], max(width - gutter - 1, 0), attr & ~curses.A_UNDERLINE)
+        screen.addnstr(y, gutter + plain_width, text[plain_width:], max(width - gutter - 1 - plain_width, 0), attr)
         if colour_counts and text.startswith(("  +", "  -")) and attr & curses.A_DIM:
             # An added or removed line of a diff, drawn as code: green or red, and not dimmed like the context.
             pair = ADDED if text[2] == "+" else CONTRADICTED
-            screen.addnstr(y, LABEL_GUTTER_WIDTH, text, max(width - LABEL_GUTTER_WIDTH - 1, 0), attr & ~(curses.A_COLOR | curses.A_DIM) | curses.color_pair(pair))
+            screen.addnstr(y, gutter, text, max(width - gutter - 1, 0), attr & ~(curses.A_COLOR | curses.A_DIM) | curses.color_pair(pair))
         elif colour_counts and (counts := CHANGE_COUNTS_PATTERN.search(text)):
             for group, pair in ((1, ADDED), (2, CONTRADICTED)):
-                x = LABEL_GUTTER_WIDTH + counts.start(group)
+                x = gutter + counts.start(group)
                 if x < width - 1:
                     screen.addnstr(y, x, counts[group], width - 1 - x, attr & ~curses.A_COLOR | curses.color_pair(pair))
         if label:
-            screen.addstr(y, 0, label.rjust(LABEL_GUTTER_WIDTH - 1), curses.color_pair(ITEM_NUMBER))
+            screen.addstr(y, left, label.rjust(gutter - 1), curses.color_pair(ITEM_NUMBER))
         draw_margin_note(screen, y, margin_note, curses.A_DIM)
     # The scroll arrows give way to a label that fills the gutter.
-    if scroll and len(shown[0][2]) < LABEL_GUTTER_WIDTH - 1:
-        screen.addstr(len(header_rows), 0, "↑", curses.A_DIM)
-    if next_hidden_row < len(body) and len(shown[-1][2]) < LABEL_GUTTER_WIDTH - 1:
-        screen.addstr(len(header_rows) + len(shown) - 1, 0, "↓", curses.A_DIM)
+    if scroll and shown and len(shown[0][2]) < gutter - 1:
+        screen.addstr(len(header_rows), left, "↑", curses.A_DIM)
+    if next_hidden_row < len(body) and shown and len(shown[-1][2]) < gutter - 1:
+        screen.addstr(len(header_rows) + len(shown) - 1, left, "↓", curses.A_DIM)
     for y, (text, attr, *margin_note) in enumerate(bottom, height - len(bottom)):
         screen.addnstr(y, 0, text, width - 1, attr)
         draw_margin_note(screen, y, "".join(margin_note), curses.A_DIM)
@@ -1581,6 +1722,13 @@ class Reload(Exception):
 
 def main(screen: curses.window) -> None:
     curses.use_default_colors()
+    # Ctrl+S is a key of the Changes tab, not the terminal's stop-output; curses restores the setting on exit.
+    try:
+        attributes = termios.tcgetattr(sys.stdin)
+        attributes[0] &= ~termios.IXON
+        termios.tcsetattr(sys.stdin, termios.TCSANOW, attributes)
+    except termios.error:
+        pass
     colors = ((CURRENT, curses.COLOR_YELLOW), (WAITING, curses.COLOR_MAGENTA), (QUEUED, curses.COLOR_CYAN), (CONTRADICTED, curses.COLOR_RED), (ITEM_NUMBER, curses.COLOR_BLUE), (ADDED, curses.COLOR_GREEN))
     for pair, color in colors:
         curses.init_pair(pair, color, -1)
@@ -1630,6 +1778,9 @@ def main(screen: curses.window) -> None:
     # The commit opened from the changes, "" for the uncommitted changes, with its repo; and the line of the list to go back to.
     opened_change: tuple[Path, str] | None = None
     list_selected = 0
+    # The Changes tab: which changes it shows, the file whose diff is shown, and whether its file list has the focus.
+    changes_scope, current_file, list_focused = "review", None, False
+    file_diffs: dict[tuple, tuple[str, ChangeLines]] = {}
     # A line to select once the document it is in is drawn: the file a commit was opened at.
     select_line: str | None = None
     diffs: dict[tuple[Path, str], tuple[float, tuple[str, ChangeLines]]] = {}
@@ -1698,6 +1849,19 @@ def main(screen: curses.window) -> None:
         if changes_shown or not session_changes.has_read:
             session_changes.refresh(path)
         repos = session_changes.repos
+        files_in_scope: list[ReviewedFile] = []
+        file_keys: list[tuple[Path, str]] = []
+        shown_file = None
+        if changes_shown and changes_scope != "commits":
+            files_in_scope = [
+                file
+                for repo in repos
+                for file in (repo.since_review if changes_scope == "review" else [ReviewedFile(repo.root, f.path, f.added, f.removed, "HEAD") for f in repo.uncommitted])
+            ]
+            file_keys = [(file.root, file.path) for file in files_in_scope]
+            if current_file not in file_keys:
+                current_file = next(((file.root, file.path) for file in files_in_scope if not file.reviewed), file_keys[0] if file_keys else None)
+            shown_file = files_in_scope[file_keys.index(current_file)] if current_file else None
         if changes_shown:
             if opened_change:
                 # A commit's diff never changes; the uncommitted one is read again at most once a second.
@@ -1708,8 +1872,17 @@ def main(screen: curses.window) -> None:
                 plan_text, change_lines = document
             elif not session_changes.has_read:
                 plan_text, change_lines = "Reading the session's changes…", {}
+            elif changes_scope != "commits":
+                if shown_file is None:
+                    plan_text, change_lines = ("Nothing changed since the session started." if changes_scope == "review" else "Nothing uncommitted."), {}
+                else:
+                    # Read again only after the changes are; a file's diff is one git call.
+                    diff_key = (changes_scope, current_file, session_changes.generation)
+                    if diff_key not in file_diffs:
+                        file_diffs = {diff_key: file_diff_document(shown_file, file_diff(shown_file, changes_scope), session_changes.shown_path)}
+                    plan_text, change_lines = file_diffs[diff_key]
             else:
-                plan_text, change_lines = changes_document(repos, session_changes.shown_path)
+                plan_text, change_lines = changes_document([RepoChanges(repo.root, [], repo.commits) for repo in repos if repo.commits], session_changes.shown_path)
                 commit_headings = {heading for heading, item, _ in change_lines if heading == item and heading.startswith("## ") and ": uncommitted · " not in heading}
                 folded_sections |= commit_headings - seen_change_headings
                 seen_change_headings |= commit_headings
@@ -1745,7 +1918,11 @@ def main(screen: curses.window) -> None:
         selected = mentioned[0] if mentioned else selected
         selected_plan_line = plan_items[selected] if 0 <= selected < len(plan_items) else None
         tab = "Changes" if changes_shown else "Plan" if plan_shown else "Status"
-        selecting = selecting_in[tab]
+        list_focused = list_focused and changes_shown and shown_file is not None and not opened_change
+        # The file list beside the diff on a wide pane; on a narrow one it takes the place of the diff while it has the focus.
+        left = max(width // 3, min(24, width // 2)) if changes_shown and changes_scope != "commits" and not opened_change and wide_changes_layout(width) else 0
+        list_covers_body = list_focused and not left
+        selecting = selecting_in[tab] and not list_focused
         # In the status view, an @N in the line being typed selects its item.
         if selecting and plan_text is None and (references := REFERENCE_PATTERN.findall(line.draft)) and 0 < int(references[0]) <= len(numbered_items):
             selected_key = numbered_items[int(references[0]) - 1]
@@ -1753,7 +1930,7 @@ def main(screen: curses.window) -> None:
         status_selectable = []
         if plan_text is not None:
             questions_only = Status(waiting_on_you=status.waiting_on_you if status else [])
-            lines, numbered_items, fold_key_by_line, _ = render(questions_only, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, picked_options=picked_options)
+            lines, numbered_items, fold_key_by_line, _ = render(questions_only, width - left - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, picked_options=picked_options)
             plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items, numbered, request_lines_by_item, selected if selecting else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change)
             if select_line in plan_items:
                 selected, select_line, selected_plan_line, scroll_to_selection = plan_items.index(select_line), None, None, True
@@ -1778,14 +1955,14 @@ def main(screen: curses.window) -> None:
                 selected_key = question if question in rendered[3] else current_step if current_step in rendered[3] else rendered[3][0]
                 rendered = render(status, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, opened_folds, durations, picked_options, selected_key)
             lines, numbered_items, fold_key_by_line, status_selectable = rendered
-        body = wrapped(lines, width - LABEL_GUTTER_WIDTH, body_sources := [])
+        body = wrapped(lines, width - left - LABEL_GUTTER_WIDTH, body_sources := [])
         # The comment being typed goes under the selected line, in place of the placeholder render_plan left there.
         draft_at = next((i for i, row in enumerate(body) if row.label == COMMENT_DRAFT_LABEL), None)
         # A command is no comment on a line, so it is typed in the input line at the bottom.
         typing_inline = draft_at is not None and not line.draft.startswith("/")
         if draft_at is not None:
             draft_indent = len(body[draft_at].margin_note)
-            draft_width = max(width - LABEL_GUTTER_WIDTH - 1 - draft_indent - MARK_WIDTH, 1)
+            draft_width = max(width - left - LABEL_GUTTER_WIDTH - 1 - draft_indent - MARK_WIDTH, 1)
             comment_rows = [
                 Row(f"{' ' * draft_indent}{' ' if i else '❯'} {line.draft[i : i + draft_width]}", curses.color_pair(QUEUED))
                 for i in range(0, len(line.draft) + 1, draft_width)
@@ -1793,7 +1970,7 @@ def main(screen: curses.window) -> None:
             body[draft_at : draft_at + 1] = comment_rows
             body_sources[draft_at : draft_at + 1] = body_sources[draft_at : draft_at + 1] * len(comment_rows)
             cursor_row = comment_rows[0] if comment_rows else body[draft_at - 1]
-            cursor_x = LABEL_GUTTER_WIDTH + (draft_indent + MARK_WIDTH + line.cursor % draft_width if comment_rows else draft_indent - 2)
+            cursor_x = left + LABEL_GUTTER_WIDTH + (draft_indent + MARK_WIDTH + line.cursor % draft_width if comment_rows else draft_indent - 2)
         # A comment on the plan shows only with the plan, and any other request only with the status.
         plan_source = plan_text if plan_text is not None else shown_plan_file.read_text() if plan_exists else ""
         plan_line_texts = {source.strip() for source, _ in split_plan_lines(plan_source)}
@@ -1833,7 +2010,7 @@ def main(screen: curses.window) -> None:
         view_rows = []
         if plan_text is not None:
             view_rows = (
-                changes_status_rows(len(repos), change_comment_count, width - 1, opened_change)
+                changes_status_rows(changes_scope, files_in_scope, sum(bool(repo.commits) for repo in repos), change_comment_count, width - 1, opened_change)
                 if changes_shown
                 else [(" " * LABEL_GUTTER_WIDTH + f"{len(plan_files)} plan{'s' * (len(plan_files) != 1)} · Esc back to the status", curses.A_BOLD), ("─" * (width - 1), curses.A_DIM)]
                 if plan_list_shown
@@ -1879,7 +2056,18 @@ def main(screen: curses.window) -> None:
             else:
                 footer += " · Tab to answer" * bool(open_questions) + " · type @ to refer to an item by number · Ctrl+R select"
         bottom.append((f"  {footer[3:] if footer.startswith(' · ') else footer}", curses.A_DIM))
-        shown = draw(screen, body, bottom, scroll, header_rows, colour_counts=changes_shown)
+        if list_covers_body:
+            scroll = 0
+        shown = draw(screen, [] if list_covers_body else body, bottom, scroll, header_rows, colour_counts=changes_shown, left=left)
+        if left or list_covers_body:
+            list_width = (left - 1) if left else width - 1
+            list_rows, current_row = file_list_rows(files_in_scope, current_file, list_focused, list_width)
+            list_height = height - len(bottom) - len(header_rows)
+            first = max(0, min(current_row - list_height // 2, len(list_rows) - list_height))
+            for y, (text, attr) in enumerate(list_rows[first : first + list_height], len(header_rows)):
+                screen.addnstr(y, 0, text.ljust(list_width), list_width, attr)
+            for y in range(len(header_rows), len(header_rows) + list_height) if left else ():
+                screen.addstr(y, left - 1, "│", curses.A_DIM)
         if answer_box:
             draw_answer_box(screen, answer_box.rows(width - 1), height - len(bottom))
         if text_box:
@@ -1917,8 +2105,12 @@ def main(screen: curses.window) -> None:
                     answer_box, answer_box_hidden = None, True
                 elif report is None and selecting and plan_text is None:
                     selecting_in[tab] = False
+                elif report is None and list_focused:
+                    list_focused = False
                 elif report is None and changes_shown and opened_change:
                     opened_change, selected, scroll_to_selection = None, list_selected, True
+                elif report is None and changes_shown and not line.draft:
+                    changes_shown, selected, scroll, scroll_to_selection = False, 0, 0, True
                 elif report is None and plan_shown and plan_list_shown:
                     plan_shown, plan_list_shown, selected, scroll = False, False, 0, 0
                 elif report is None and plan_shown and not plan_list_shown and plan_files:
@@ -1987,6 +2179,12 @@ def main(screen: curses.window) -> None:
                     scroll_to_selection = True
                     line.draft, line.cursor = "", 0
                     line.save_draft()
+                elif command == "/scope":
+                    named = line.draft.split()[1:2]
+                    changes_scope = named[0] if named and named[0] in SCOPES else SCOPES[(SCOPES.index(changes_scope) + 1) % len(SCOPES)]
+                    current_file, list_focused, opened_change, selected, scroll, scroll_to_selection = None, False, None, 0, 0, True
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
                 elif command == "/centre":
                     centred_scrolling, scroll_to_selection = not centred_scrolling, True
                     line.draft, line.cursor = "", 0
@@ -2022,6 +2220,34 @@ def main(screen: curses.window) -> None:
                 line.draft, line.cursor = "/approve", len("/approve")
                 line.save_draft()
                 command_choice = 0
+            elif changes_shown and key == "\x13":
+                changes_scope = SCOPES[(SCOPES.index(changes_scope) + 1) % len(SCOPES)]
+                current_file, list_focused, opened_change, selected, scroll, scroll_to_selection = None, False, None, 0, 0, True
+            elif changes_shown and shown_file and not opened_change and key == "\x06":
+                list_focused = not list_focused
+            elif changes_shown and shown_file and not opened_change and (key in ("\x0e", "\x10") or list_focused and not answer_box and key in (curses.KEY_UP, curses.KEY_DOWN)):
+                step = 1 if key in ("\x0e", curses.KEY_DOWN) else -1
+                current_file = file_keys[min(max(file_keys.index(current_file) + step, 0), len(file_keys) - 1)]
+                selected, scroll, scroll_to_selection = 0, 0, True
+            elif list_focused and not line.draft.strip() and key in ("\r", "\n", curses.KEY_ENTER):
+                list_focused, selected, scroll, scroll_to_selection = False, 0, 0, True
+            elif changes_shown and key == "\x19":
+                if shown_file and not opened_change:
+                    # The file as it is on disk becomes its last review, and the next file not yet reviewed is shown.
+                    if blob := blob_on_disk(shown_file.root, shown_file.path):
+                        mark_reviewed(path, {current_file: blob})
+                        shown_file.base, shown_file.added, shown_file.removed, shown_file.reviewed, shown_file.ever_reviewed = blob, "0", "0", True, True
+                    index = file_keys.index(current_file)
+                    current_file = next((candidate for candidate, file in zip(file_keys[index + 1 :] + file_keys[:index], files_in_scope[index + 1 :] + files_in_scope[:index]) if not file.reviewed), current_file)
+                    selected, scroll, scroll_to_selection = 0, 0, True
+                elif changes_scope == "commits" and plan_items:
+                    # Every file a commit touched, as it was in that commit.
+                    change_line = opened_change and ChangeLine("", *opened_change) or selected_change_line(change_lines, plan_items, plan_heading_of, selected)
+                    if change_line and change_line.opens:
+                        touched = git(change_line.root, "diff-tree", "--no-commit-id", "--name-only", "-r", change_line.opens).split()
+                        blobs = {(change_line.root, file): git(change_line.root, "rev-parse", "-q", "--verify", f"{change_line.opens}:{file}").strip() for file in touched}
+                        mark_reviewed(path, {key: blob for key, blob in blobs.items() if blob})
+                session_changes.read_at = 0
             elif key == "\x12":
                 selecting_in[tab] = not selecting
                 scroll_to_selection = True
@@ -2097,6 +2323,10 @@ def main(screen: curses.window) -> None:
                 answer_box = answer_box_at_cursor(line, numbered_items, open_questions, answer_box)
             else:
                 draft = line.draft
+                if list_focused and shown_file and key in ("\r", "\n", curses.KEY_ENTER) and line.draft.strip() and not line.draft.startswith(("/", "@")):
+                    # Typed with the file list focused, a comment is on the file.
+                    reference = f"@file {session_changes.shown_path(shown_file.root / shown_file.path)} "
+                    line.draft, line.cursor = reference + line.draft, line.cursor + len(reference)
                 selected_number = None if not selecting else len(numbered_items) - len(plan_items) + selected + 1 if plan_items else numbered_items.index(selected_key) + 1 if selected_key in numbered_items else None
                 if selected_number and key in ("\r", "\n", curses.KEY_ENTER) and line.draft.strip() and not REFERENCE_PATTERN.search(line.draft) and not line.draft.startswith("/"):
                     # A comment goes to Claude as an @N of the selected line; on the changes, as what the line names.

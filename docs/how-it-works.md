@@ -140,7 +140,11 @@ With selection on (Ctrl+R, `/select`, or `STATUS_PANE_SELECTION=on`), `main()` k
 
 ### Tabs
 
-`tab_bar()` draws the top line, Status, Plan and Changes, and returns where each tab sits so a click on row 0 can open it; `draw()` takes a header row as a list of segments, each with its own attributes. Which tab is shown is `plan_shown` and `changes_shown`; Ctrl+T steps from the one shown to the next. A rule follows the header only when it holds more than the tabs.
+`tab_bar()` draws the top line, Status, Plan and Changes, and returns where each tab sits so a click on row 0 can open it; `draw()` takes a header row as a list of segments, each with its own attributes. Which tab is shown is `plan_shown` and `changes_shown`; Ctrl+T steps from the one shown to the next. A rule follows the header in every tab.
+
+### Changes tab
+
+`SessionChanges.read()` runs in a background thread at most once a second. For each repo it finds the uncommitted files, the session's commits since the base kept in `<id>.repos`, and `since_review()`: every file changed since that base, each a `ReviewedFile` whose `base` is the blob recorded in `<id>.reviewed` by Ctrl+Y (`mark_reviewed()`, with `git hash-object -w`) or else the base commit. `file_diff()` diffs one file from its base, or against HEAD in the uncommitted scope, and `file_diff_document()` turns it into Markdown for `render_plan()`, with `add_hunks()` shared with `diff_document()` for a whole commit. `file_list_rows()` draws the file list; `draw()` takes a `left` offset so the diff can sit beside it when `wide_changes_layout()` says so. The pane turns off the terminal's XON/XOFF so Ctrl+S reaches it.
 
 ### Plan mode
 

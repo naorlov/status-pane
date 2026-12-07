@@ -77,17 +77,28 @@ the item has now.
 
 ## Changes view
 
-The Changes tab, reached with Ctrl+T, a click on it or `/changes`, shows what the session changed, for every repo it wrote or edited a file in:
-each repo's uncommitted files with their +/− counts, then the commits made since the session first
-touched it, folded, newest first. Select a line and type to comment: on a file the comment goes to
-Claude as `@file <path> …`, on a commit as `@commit <hash> …`, on a file in a commit as
-`@commit <hash> <path> …`, and it shows under the line until Claude has it and moves on. Esc returns
-to the status.
+The Changes tab, reached with Ctrl+T, a click on it or `/changes`, shows what the session changed in
+every repo it wrote or edited a file in, one file's diff at a time, added lines green and removed ones
+red. It opens on **since review**: each file changed since the session first touched its repo, diffed
+from the version you last reviewed, or from where the session started if you haven't, commits and
+uncommitted work together. It shows the first file you haven't reviewed.
 
-Enter on a commit, or on a repo's uncommitted changes, opens it: the message, then each file and
-each hunk, added lines green and removed ones red. A comment on a line names it, with its text:
-`@commit <hash> <path>:<line> ("the line") …`, or `@file <path>:<line> …` for an uncommitted one;
-on a removed line, the line number is the old one, marked `(old)`. Esc goes back to the list.
+- Ctrl+N and Ctrl+P show the next and previous file.
+- Ctrl+F switches to the file list and back: ↑↓ pick a file, Enter shows its diff, typing comments on
+  the file. From 120 columns the list stays on the left beside the diff, and Ctrl+F moves the focus
+  between them; `STATUS_PANE_DIFF=wide`, `narrow` or a width overrides where that starts.
+- Ctrl+Y marks the file reviewed as it is on disk and moves to the next one not yet reviewed. In the
+  list it shows ✓, and ● once it changes again, when its diff shows only what changed since.
+- Ctrl+S, or `/scope review`, `/scope uncommitted`, `/scope commits`, shows instead the uncommitted
+  changes against HEAD, or the session's commits. Enter on a commit opens it: the message, then each
+  file and hunk; Ctrl+Y on a commit marks each file it touched reviewed as it was in it.
+
+Select a line of a diff and type to comment on it: the comment goes to Claude as
+`@file <path>:<line> ("the line") …`, or `@commit <hash> <path>:<line> …` in a commit, and shows under
+the line until Claude has it and moves on. On a removed line the line number is the old one, marked
+`(old)`. A comment on a commit is `@commit <hash> …`. Reviewed versions are kept in
+`<session id>.reviewed` and in the repo's object store. Esc steps back: from the list to the diff, from
+a commit to the commits, then to the status.
 
 In the plan and the changes, a click selects a line; a click on a selected commit opens it.
 

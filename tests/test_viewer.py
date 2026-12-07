@@ -1222,28 +1222,102 @@ def session_with_changes(home: Path, subject: str = "Add the parser") -> tuple[P
     return repo, session_commit
 
 
-def test_the_changes_view_lists_the_sessions_commits_and_uncommitted_files_and_sends_comments_on_them(home: Path) -> None:
+def test_the_changes_tab_opens_on_the_diff_since_the_session_started_and_moves_between_files(home: Path) -> None:
+    write_steps(home, 2)
+    session_with_changes(home)
+    pane = Pane(home)
+    inbox = status_file(home).with_suffix(".inbox")
+    try:
+        pane.press("C-t", "C-t")
+        text = pane.wait_for(lambda text: "Since review · 2 files" in text and "+two" in text and "+three" in text)
+        assert "notes" not in text
+        pane.press("Down", "Down", "Down", "Down")
+        pane.type("why three?")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "▶ why three?" in text)
+        assert inbox.read_text() == '@file parser.py:3 ("three") why three?\n'
+        pane.press("C-n")
+        pane.wait_for(lambda text: "+notes" in text and "+three" not in text)
+        pane.press("C-f")
+        text = pane.wait_for(lambda text: "parser.py · +2 −0" in text and "notes.md · new" in text and "+notes" not in text)
+        pane.press("Up")
+        pane.type("and this?")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "this?" in inbox.read_text())
+        assert inbox.read_text().splitlines()[-1] == "@file parser.py and this?"
+        pane.press("Enter")
+        pane.wait_for(lambda text: "+three" in text)
+        pane.press("Escape")
+        pane.wait_for(lambda text: "Step 1" in text and "Since review" not in text)
+    finally:
+        pane.close()
+
+
+def test_ctrl_y_marks_a_file_reviewed_and_a_later_edit_shows_only_what_changed_since(home: Path) -> None:
+    write_steps(home, 2)
+    repo, _ = session_with_changes(home)
+    pane = Pane(home)
+    try:
+        pane.press("C-t", "C-t")
+        pane.wait_for(lambda text: "+three" in text)
+        pane.press("C-y")
+        pane.wait_for(lambda text: "+notes" in text)
+        pane.press("C-f")
+        pane.wait_for(lambda text: "✓ parser.py · reviewed" in text)
+        (repo / "parser.py").write_text("one\ntwo\nthree\nfour\n")
+        pane.wait_for(lambda text: "● parser.py · +1 −0" in text, seconds=5)
+        pane.press("Up", "Enter")
+        text = pane.wait_for(lambda text: "+four" in text)
+        assert "+three" not in text
+    finally:
+        pane.close()
+
+
+def test_ctrl_s_shows_the_uncommitted_changes_then_the_commits(home: Path) -> None:
     write_steps(home, 2)
     _, session_commit = session_with_changes(home)
     pane = Pane(home)
     try:
         pane.press("C-t", "C-t")
-        text = pane.wait_for(lambda text: "Changes in 1 repo" in text)
-        assert "repo: uncommitted · 2 files" in text and "parser.py · +1 −0" in text and "notes.md · new" in text
-        assert f"{session_commit} Add the parser" in text and "Before the session" not in text
-        pane.press("Down", "Down")
+        pane.wait_for(lambda text: "Since review" in text)
+        pane.press("C-s")
+        text = pane.wait_for(lambda text: "Uncommitted · 2 files · +1 −0" in text and "+three" in text)
+        assert "+two" not in text
+        pane.press("C-s")
+        text = pane.wait_for(lambda text: "Commits in 1 repo" in text and f"{session_commit} Add the parser" in text)
+        assert "Before the session" not in text
+        pane.press("Down", "C-y", "C-s")
+        pane.wait_for(lambda text: "Since review" in text and "+three" in text and "+two" not in text)
+    finally:
+        pane.close()
+
+
+def test_a_wide_pane_shows_the_file_list_beside_the_diff(home: Path) -> None:
+    write_steps(home, 2)
+    session_with_changes(home)
+    pane = Pane(home, extra_env="STATUS_PANE_DIFF=wide")
+    try:
+        pane.press("C-t", "C-t")
+        rows = pane.wait_for(lambda text: "notes.md · new" in text and "+three" in text).split("\n")
+        assert any("parser.py · +2 −0" in row and "│" in row for row in rows)
+        pane.press("C-f", "Down")
+        pane.wait_for(lambda text: "+notes" in text and "+three" not in text)
+    finally:
+        pane.close()
+
+
+def test_a_comment_on_the_changes_shows_only_in_the_changes_tab(home: Path) -> None:
+    write_steps(home, 2)
+    session_with_changes(home)
+    pane = Pane(home)
+    try:
+        pane.press("C-t", "C-t")
+        pane.wait_for(lambda text: "+three" in text)
         pane.type("why three?")
         pane.press("Enter")
-        rows = pane.wait_for(lambda text: "▶ why three?" in text).split("\n")
-        sent = next(i for i, row in enumerate(rows) if "▶ why three?" in row)
-        assert "parser.py · +1 −0" in rows[sent - 1]
-        pane.press("Down", "Down")
-        pane.type("split it")
-        pane.press("Enter")
-        pane.wait_for(lambda text: "▶ split it" in text)
-        assert status_file(home).with_suffix(".inbox").read_text() == f"@file parser.py why three?\n@commit {session_commit} split it\n"
-        pane.press("C-t", "C-t")
-        text = pane.wait_for(lambda text: "Changes in" not in text)
+        pane.wait_for(lambda text: "▶ why three?" in text)
+        pane.press("C-t")
+        text = pane.wait_for(lambda text: "Since review" not in text)
         assert "why three?" not in text
     finally:
         pane.close()
@@ -1254,9 +1328,9 @@ def test_enter_opens_a_commit_whose_lines_take_comments_and_esc_goes_back(home: 
     _, session_commit = session_with_changes(home)
     pane = Pane(home)
     try:
-        pane.press("C-t", "C-t")
+        pane.press("C-t", "C-t", "C-s", "C-s")
         pane.wait_for(lambda text: f"{session_commit} Add the parser · +1 −0" in text)
-        pane.press("Down", "Down", "Down", "Down")
+        pane.press("Down")
         pane.press("Enter")
         pane.wait_for(lambda text: f"Commit {session_commit}" in text and "+two" in text)
         pane.press("Down", "Down", "Down", "Down")
@@ -1267,7 +1341,7 @@ def test_enter_opens_a_commit_whose_lines_take_comments_and_esc_goes_back(home: 
         assert "+two" in rows[sent - 1]
         assert status_file(home).with_suffix(".inbox").read_text() == f'@commit {session_commit} parser.py:2 ("two") why two?\n'
         pane.press("Escape")
-        pane.wait_for(lambda text: "Changes in 1 repo" in text)
+        pane.wait_for(lambda text: "Commits in 1 repo" in text)
     finally:
         pane.close()
 
@@ -1277,8 +1351,8 @@ def test_a_commit_line_that_wraps_keeps_its_counts_together_and_coloured(home: P
     session_with_changes(home, "Add the parser, which reads every line the session wrote, and a few more words")
     pane = Pane(home)
     try:
-        pane.press("C-t", "C-t")
-        pane.wait_for(lambda text: "Changes in 1 repo" in text and "+1 −0" in text)
+        pane.press("C-t", "C-t", "C-s", "C-s")
+        pane.wait_for(lambda text: "Commits in 1 repo" in text and "+1 −0" in text)
         row = next(row for row in pane.text_with_styles().split("\n") if "−0" in row and "more words" in re.sub(r"\x1b\[[0-9;]*m", "", row) or re.sub(r"\x1b\[[0-9;]*m", "", row).strip().startswith("words"))
         assert re.search(r"\x1b\[(\d+;)*32m\+1", row) and re.search(r"\x1b\[(\d+;)*31m−0", row)
     finally:
@@ -1303,7 +1377,7 @@ def test_a_click_selects_a_line_of_the_changes_and_a_second_click_opens_its_comm
     _, session_commit = session_with_changes(home)
     pane = Pane(home)
     try:
-        pane.press("C-t", "C-t")
+        pane.press("C-t", "C-t", "C-s", "C-s")
         rows = pane.wait_for(lambda text: "Add the parser" in text).split("\n")
         commit_row = next(i for i, row in enumerate(rows) if "Add the parser" in row)
         pane.tmux("send-keys", "-l", click_row(commit_row))
@@ -1370,12 +1444,12 @@ def test_ctrl_t_walks_the_tabs_round_and_a_click_on_a_tab_opens_it(pane: Pane) -
     pane.press("C-t")
     pane.wait_for(lambda text: "No plan in this session yet" in text)
     pane.press("C-t")
-    pane.wait_for(lambda text: "Changes in" in text)
+    pane.wait_for(lambda text: "Nothing changed since" in text)
     pane.press("C-t")
-    pane.wait_for(lambda text: "Step 1" in text and "Changes in" not in text)
+    pane.wait_for(lambda text: "Step 1" in text and "Nothing changed since" not in text)
     column = tabs.index("Changes") + 2
     pane.type(f"\x1b[<0;{column};1M\x1b[<0;{column};1m")
-    pane.wait_for(lambda text: "Changes in" in text)
+    pane.wait_for(lambda text: "Nothing changed since" in text)
     column = tabs.index("Plan") + 2
     pane.type(f"\x1b[<0;{column};1M\x1b[<0;{column};1m")
     pane.wait_for(lambda text: "No plan in this session yet" in text)
