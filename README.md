@@ -102,7 +102,9 @@ uncommitted work together. It shows the first file you haven't reviewed.
   between them; `STATUS_PANE_DIFF=wide`, `narrow` or a width overrides where that starts, and `/split` turns the
   list beside the diff on or off in a running pane.
 - Ctrl+Y marks the file reviewed as it is on disk and moves to the next one not yet reviewed. In the
-  list it shows ✓, and ● once it changes again, when its diff shows only what changed since.
+  list it shows ✓, and ● once it changes again, when its diff shows only what changed since. In the
+  list ↑↓ stop on directories too: Ctrl+Y on one marks every file under it reviewed, and a comment
+  typed there is on the directory.
 - `/review-all` marks every file in the list reviewed.
 - `/side-by-side`, or `STATUS_PANE_SIDE_BY_SIDE=on`, shows the old lines on the left and the new on the
   right, each run of removed lines beside the added lines after it; a comment on a row names its new

@@ -1022,10 +1022,10 @@ def changes_status_rows(
     return [(" " * LABEL_GUTTER_WIDTH + " · ".join(parts), curses.A_BOLD), ("─" * width, curses.A_DIM)]
 
 
-def directory_tree(files: list[ChangesTabFile]) -> list[tuple[int, str, ChangesTabFile | None]]:
+def directory_tree(files: list[ChangesTabFile]) -> list[tuple[int, str, ChangesTabFile | str]]:
     """
-    The files, sorted by path, as a tree: (depth, name, file) for a file, (depth, "dir/", None) for
-    a directory; a directory whose only entry is another directory shares its row, as "a/b/".
+    The files, sorted by path, as a tree: (depth, name, file) for a file, (depth, "dir/", its path)
+    for a directory; a directory whose only entry is another directory shares its row, as "a/b/".
     """
     tree: dict = {}
     for file in files:
@@ -1034,20 +1034,40 @@ def directory_tree(files: list[ChangesTabFile]) -> list[tuple[int, str, ChangesT
         for directory in directories:
             node = node.setdefault(directory + "/", {})
         node[name] = file
-    rows: list[tuple[int, str, ChangesTabFile | None]] = []
+    rows: list[tuple[int, str, ChangesTabFile | str]] = []
 
-    def walk(node: dict, depth: int) -> None:
+    def walk(node: dict, depth: int, parent: str) -> None:
         for name, entry in node.items():
             if isinstance(entry, ChangesTabFile):
                 rows.append((depth, name, entry))
                 continue
             while len(entry) == 1 and isinstance(only := next(iter(entry.values())), dict):
                 name, entry = name + next(iter(entry)), only
-            rows.append((depth, name, None))
-            walk(entry, depth + 1)
+            rows.append((depth, name, parent + name))
+            walk(entry, depth + 1, parent + name)
 
-    walk(tree, 0)
+    walk(tree, 0, "")
     return rows
+
+
+def file_list_entries(files: list[ChangesTabFile]) -> list[tuple[Path, int, str, ChangesTabFile | str | None]]:
+    """The rows of the file list as (repo root, depth, name, file or directory path); a repo's heading, when there are several, has None."""
+    entries: list[tuple[Path, int, str, ChangesTabFile | str | None]] = []
+    roots = list(dict.fromkeys(file.root for file in files))
+    for root in roots:
+        if len(roots) > 1:
+            entries.append((root, 0, root.name, None))
+        entries += [(root, depth, name, entry) for depth, name, entry in directory_tree([file for file in files if file.root == root])]
+    return entries
+
+
+def list_row_key(root: Path, entry: ChangesTabFile | str | None) -> tuple[Path, str] | None:
+    """What a row of the file list stands for: (root, path) of a file, or of a directory with its trailing /."""
+    return (root, entry.path) if isinstance(entry, ChangesTabFile) else (root, entry) if entry else None
+
+
+def files_under(files: list[ChangesTabFile], directory: tuple[Path, str]) -> list[ChangesTabFile]:
+    return [file for file in files if file.root == directory[0] and file.path.startswith(directory[1])]
 
 
 def file_list_rows(
@@ -1055,34 +1075,31 @@ def file_list_rows(
 ) -> tuple[list[tuple[str, int]], int, list[tuple[Path, str] | None]]:
     """
     The Changes tab's list of files as a directory tree: ● on one changed since its review, ✓ on
-    one reviewed as it is, each with its counts; under a heading per repo when there are several.
-    The current file is reversed while the list has the focus, else bold. Also returns its row,
-    and the file on each row, None on a heading or a directory.
+    one reviewed as it is, or on a directory all of whose files are, each file with its counts;
+    under a heading per repo when there are several. The current file or directory is reversed
+    while the list has the focus, else bold. Also returns its row, and what each row stands for.
     """
     rows: list[tuple[str, int]] = []
-    row_files: list[tuple[Path, str] | None] = []
+    row_keys: list[tuple[Path, str] | None] = []
     current_row = 0
-    several_repos = len({file.root for file in files}) > 1
-    for root in dict.fromkeys(file.root for file in files):
-        if several_repos:
-            rows.append((f" {root.name}", curses.A_BOLD | curses.A_UNDERLINE))
-            row_files.append(None)
-        for depth, name, file in directory_tree([file for file in files if file.root == root]):
-            indent = "  " * depth
-            if file is None:
-                rows.append((f"   {indent}{name}"[:width], curses.A_DIM))
-                row_files.append(None)
-                continue
-            mark = "✓" if file.reviewed else "●" if file.ever_reviewed else " "
-            tail = " · reviewed" if file.reviewed else f" ·{GLUE}{counts(file)}"
+    for root, depth, name, entry in file_list_entries(files):
+        row_key, indent = list_row_key(root, entry), "  " * depth
+        if entry is None:
+            text, attr = f" {name}", curses.A_BOLD | curses.A_UNDERLINE
+        elif isinstance(entry, str):
+            mark = "✓" if all(file.reviewed for file in files_under(files, (root, entry))) else " "
+            text, attr = f" {mark} {indent}{name}", curses.A_DIM
+        else:
+            mark = "✓" if entry.reviewed else "●" if entry.ever_reviewed else " "
+            tail = " · reviewed" if entry.reviewed else f" ·{GLUE}{counts(entry)}"
             room = width - len(indent) - len(tail) - 3
             shown_name = name if len(name) <= room else "…" + name[-max(room - 1, 1) :]
-            attr = curses.A_DIM if file.reviewed else 0
-            if (file.root, file.path) == current:
-                attr, current_row = curses.A_REVERSE if focused else curses.A_BOLD, len(rows)
-            rows.append((f" {mark} {indent}{shown_name}{tail}"[:width], attr))
-            row_files.append((file.root, file.path))
-    return (rows, current_row, row_files) if rows else ([(" No files", curses.A_DIM)], 0, [None])
+            text, attr = f" {mark} {indent}{shown_name}{tail}", curses.A_DIM if entry.reviewed else 0
+        if row_key is not None and row_key == current:
+            attr, current_row = curses.A_REVERSE if focused else curses.A_BOLD, len(rows)
+        rows.append((text[:width], attr))
+        row_keys.append(row_key)
+    return (rows, current_row, row_keys) if rows else ([(" No files", curses.A_DIM)], 0, [None])
 
 
 def review_rows(requests: list[tuple], width: int) -> list[Row]:
@@ -1935,6 +1952,8 @@ def main(screen: curses.window) -> None:
     list_selected = 0
     # The Changes tab: which changes it shows, the file whose diff is shown, and whether its file list has the focus.
     changes_scope, current_file, list_focused = "since_review", None, False
+    # A directory picked in the file list, which Ctrl+Y reviews whole; the diff shows its first file.
+    current_directory: tuple[Path, str] | None = None
     # The file list beside the diff, as /split last set it; None leaves it to the width and STATUS_PANE_DIFF.
     split_view: bool | None = None
     side_by_side = os.environ.get("STATUS_PANE_SIDE_BY_SIDE") == "on"
@@ -2025,6 +2044,8 @@ def main(screen: curses.window) -> None:
             if current_file not in file_keys:
                 current_file = next(((file.root, file.path) for file in files_in_scope if not file.reviewed), file_keys[0] if file_keys else None)
             shown_file = files_in_scope[file_keys.index(current_file)] if current_file else None
+        if current_directory and not (list_focused and files_under(files_in_scope, current_directory)):
+            current_directory = None
         if changes_shown:
             if opened_change:
                 # A commit's diff never changes; the uncommitted one is read again at most once a second.
@@ -2240,14 +2261,14 @@ def main(screen: curses.window) -> None:
         if list_covers_body:
             scroll = 0
         shown = draw(screen, [] if list_covers_body else body, bottom, scroll, header_rows, colour_counts=changes_shown, left=left)
-        # The files on the list's rows as drawn, from its first shown, so a click can pick one.
-        shown_list_files: list[tuple[Path, str] | None] = []
+        # What the list's rows as drawn stand for, from its first shown, so a click can pick a file or directory.
+        shown_row_keys: list[tuple[Path, str] | None] = []
         if left or list_covers_body:
             list_width = (left - 1) if left else width - 1
-            list_rows, current_row, row_files = file_list_rows(files_in_scope, current_file, list_focused, list_width)
+            list_rows, current_row, list_row_keys = file_list_rows(files_in_scope, current_directory or current_file, list_focused, list_width)
             list_height = height - len(bottom) - len(header_rows)
             first = max(0, min(current_row - list_height // 2, len(list_rows) - list_height))
-            shown_list_files = row_files[first : first + list_height]
+            shown_row_keys = list_row_keys[first : first + list_height]
             for y, (text, attr) in enumerate(list_rows[first : first + list_height], len(header_rows)):
                 screen.addnstr(y, 0, text.ljust(list_width), list_width, attr)
             for y in range(len(header_rows), len(header_rows) + list_height) if left else ():
@@ -2318,11 +2339,17 @@ def main(screen: curses.window) -> None:
                     plan_shown, changes_shown = clicked_tab == "Plan", clicked_tab == "Changes"
                     selected, scroll, scroll_to_selection, opened_change, plan_list_shown = 0, 0, True, None, False
                 clicked_row = None if clicked_row is None else clicked_row - len(header_rows)
-                in_list = clicked_row is not None and shown_list_files and (list_covers_body or clicked_column < left)
+                in_list = clicked_row is not None and shown_row_keys and (list_covers_body or clicked_column < left)
                 if in_list:
                     # A click on a file shows its diff; beside the diff the list keeps the focus, else the diff takes its place.
-                    if 0 <= clicked_row < len(shown_list_files) and (clicked_file := shown_list_files[clicked_row]):
-                        current_file, list_focused, selected, scroll, scroll_to_selection = clicked_file, bool(left), 0, 0, True
+                    if 0 <= clicked_row < len(shown_row_keys) and (clicked_key := shown_row_keys[clicked_row]):
+                        if clicked_key[1].endswith("/"):
+                            current_directory, list_focused = clicked_key, True
+                            first_under = files_under(files_in_scope, clicked_key)[0]
+                            clicked_key = (first_under.root, first_under.path)
+                        else:
+                            current_directory, list_focused = None, bool(left)
+                        current_file, selected, scroll, scroll_to_selection = clicked_key, 0, 0, True
                     clicked_row = None
                 elif clicked_row is not None and left and not clicked_tab:
                     list_focused = False
@@ -2465,19 +2492,32 @@ def main(screen: curses.window) -> None:
             # ← and → go between the file list and a file's diff, in place of folding a section of the diff.
             elif changes_shown and shown_file and not opened_change and not line.draft and not answer_box and key in (curses.KEY_LEFT, curses.KEY_RIGHT):
                 list_focused = key == curses.KEY_LEFT
-            elif changes_shown and shown_file and not opened_change and (key in ("\x0e", "\x10") or list_focused and not answer_box and key in (curses.KEY_UP, curses.KEY_DOWN)):
-                step = 1 if key in ("\x0e", curses.KEY_DOWN) else -1
-                current_file = file_keys[min(max(file_keys.index(current_file) + step, 0), len(file_keys) - 1)]
+            elif changes_shown and shown_file and not opened_change and list_focused and not answer_box and key in (curses.KEY_UP, curses.KEY_DOWN):
+                # ↑↓ stop on directories too, Ctrl+N/P only on files.
+                row_keys = [row_key for root, _, _, entry in file_list_entries(files_in_scope) if (row_key := list_row_key(root, entry))]
+                next_row_key = row_keys[min(max(row_keys.index(current_directory or current_file) + (1 if key == curses.KEY_DOWN else -1), 0), len(row_keys) - 1)]
+                current_directory = next_row_key if next_row_key[1].endswith("/") else None
+                first_under = files_under(files_in_scope, next_row_key)[0] if current_directory else None
+                current_file = (first_under.root, first_under.path) if first_under else next_row_key
                 selected, scroll, scroll_to_selection = 0, 0, True
+            elif changes_shown and shown_file and not opened_change and key in ("\x0e", "\x10"):
+                step = 1 if key == "\x0e" else -1
+                current_file = file_keys[min(max(file_keys.index(current_file) + step, 0), len(file_keys) - 1)]
+                current_directory, selected, scroll, scroll_to_selection = None, 0, 0, True
             elif list_focused and not line.draft.strip() and key in ("\r", "\n", curses.KEY_ENTER):
-                list_focused, selected, scroll, scroll_to_selection = False, 0, 0, True
+                list_focused, current_directory, selected, scroll, scroll_to_selection = False, None, 0, 0, True
             elif changes_shown and key == "\x19":
                 if shown_file and not opened_change:
-                    # The file as it is on disk becomes its last review, and the next file not yet reviewed is shown.
-                    if blob := store_blob_on_disk(shown_file.root, shown_file.path):
-                        mark_reviewed(path, {current_file: blob})
-                        shown_file.base, shown_file.added, shown_file.removed, shown_file.reviewed, shown_file.ever_reviewed = blob, "0", "0", True, True
-                    index = file_keys.index(current_file)
+                    # The files as they are on disk become their last review, and the next file not yet reviewed is shown.
+                    files_to_review = files_under(files_in_scope, current_directory) if current_directory else [shown_file]
+                    blobs = {}
+                    for file in files_to_review:
+                        if blob := store_blob_on_disk(file.root, file.path):
+                            blobs[(file.root, file.path)] = blob
+                            file.base, file.added, file.removed, file.reviewed, file.ever_reviewed = blob, "0", "0", True, True
+                    mark_reviewed(path, blobs)
+                    current_directory = None
+                    index = file_keys.index((files_to_review[-1].root, files_to_review[-1].path))
                     current_file = next((candidate for candidate, file in zip(file_keys[index + 1 :] + file_keys[:index], files_in_scope[index + 1 :] + files_in_scope[:index]) if not file.reviewed), current_file)
                     selected, scroll, scroll_to_selection = 0, 0, True
                 elif changes_scope == "commits" and plan_items:
@@ -2564,8 +2604,9 @@ def main(screen: curses.window) -> None:
             else:
                 draft = line.draft
                 if list_focused and shown_file and key in ("\r", "\n", curses.KEY_ENTER) and line.draft.strip() and not line.draft.startswith(("/", "@")):
-                    # Typed with the file list focused, a comment is on the file.
-                    reference = f"@file {session_changes.shown_path(shown_file.root / shown_file.path)} "
+                    # Typed with the file list focused, a comment is on the file, or the directory picked.
+                    commented = current_directory[0] / current_directory[1] if current_directory else shown_file.root / shown_file.path
+                    reference = f"@file {session_changes.shown_path(commented)}{'/' * bool(current_directory)} "
                     line.draft, line.cursor = reference + line.draft, line.cursor + len(reference)
                 selected_number = None if not selecting else len(numbered_items) - len(plan_items) + selected + 1 if plan_items else numbered_items.index(selected_key) + 1 if selected_key in numbered_items else None
                 if selected_number and key in ("\r", "\n", curses.KEY_ENTER) and line.draft.strip() and not REFERENCE_PATTERN.search(line.draft) and not line.draft.startswith("/"):

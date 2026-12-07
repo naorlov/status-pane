@@ -1276,7 +1276,7 @@ def test_the_changes_tab_opens_on_the_diff_since_the_session_started_and_moves_b
         pane.press("C-f")
         text = pane.wait_for(lambda text: "parser.py · +2 −0" in text and "notes.md · new" in text and "+notes" not in text)
         assert re.search(r"^ +tests/\n +notes\.md · new", text, flags=re.M)
-        pane.press("Up")
+        pane.press("Up", "Up")
         pane.type("and this?")
         pane.press("Enter")
         pane.wait_for(lambda text: "this?" in inbox.read_text())
@@ -1302,9 +1302,31 @@ def test_ctrl_y_marks_a_file_reviewed_and_a_later_edit_shows_only_what_changed_s
         pane.wait_for(lambda text: "✓ parser.py · reviewed" in text)
         (repo / "parser.py").write_text("one\ntwo\nthree\nfour\n")
         pane.wait_for(lambda text: "● parser.py · +1 −0" in text, seconds=5)
-        pane.press("Up", "Enter")
+        pane.press("Up", "Up", "Enter")
         text = pane.wait_for(lambda text: "+four" in text)
         assert "+three" not in text
+    finally:
+        pane.close()
+
+
+def test_a_directory_picked_in_the_file_list_takes_a_comment_and_ctrl_y_reviews_its_files(home: Path) -> None:
+    write_steps(home, 2)
+    session_with_changes(home)
+    pane = Pane(home)
+    inbox = status_file(home).with_suffix(".inbox")
+    try:
+        pane.press("C-t", "C-t")
+        pane.wait_for(lambda text: "+three" in text)
+        pane.press("C-f", "Down")
+        pane.type("why here?")
+        pane.press("Enter")
+        pane.wait_for(lambda text: inbox.exists() and "here?" in inbox.read_text())
+        assert inbox.read_text() == "@file tests/ why here?\n"
+        pane.press("C-y")
+        pane.wait_for(lambda text: re.search(r"✓ +notes\.md · reviewed", text) and "✓ tests/" in text)
+        assert "✓ parser.py" not in pane.text()
+        pane.press("Enter")
+        pane.wait_for(lambda text: "+three" in text)
     finally:
         pane.close()
 
@@ -1341,7 +1363,7 @@ def test_a_wide_pane_shows_the_file_list_beside_the_diff(home: Path) -> None:
         pane.press("Right", "Up")
         time.sleep(0.5)
         assert "+notes" in pane.text()
-        pane.press("Left", "Up")
+        pane.press("Left", "Up", "Up")
         pane.wait_for(lambda text: "+three" in text and "+notes" not in text)
         notes_row = next(i for i, row in enumerate(pane.rows()) if "notes.md · new" in row)
         pane.tmux("send-keys", "-l", click_row(notes_row))
