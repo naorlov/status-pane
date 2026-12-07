@@ -1057,7 +1057,7 @@ def test_right_or_a_click_on_a_plan_in_the_list_of_plans_opens_it(home: Path) ->
         pane.close()
 
 
-def test_new_plan_opens_a_draft_that_takes_lines_and_is_dropped_when_left_empty(home: Path) -> None:
+def test_new_plan_opens_a_draft_in_the_editor_and_an_empty_draft_is_dropped_when_left(home: Path) -> None:
     pane = open_plan(home)
     status = status_file(home)
     try:
@@ -1065,27 +1065,67 @@ def test_new_plan_opens_a_draft_that_takes_lines_and_is_dropped_when_left_empty(
         pane.wait_for(lambda text: "+ New plan" in text)
         pane.type("ignored")
         pane.press("Enter")
-        pane.wait_for(lambda text: "Draft · Ctrl+A or /ready" in text and "Type a thought" in text)
-        assert pane.input_line() == "❯"
+        pane.wait_for(lambda text: "Draft · Ctrl+A or /ready" in text and "Write your thoughts here" in text)
+        assert not any(row.startswith("❯") for row in pane.rows())
         pane.press("Left")
         pane.wait_for(lambda text: "+ New plan" in text and "✎" not in text)
         assert not list(status.parent.glob("test.plan.draft.*"))
         pane.press("Enter")
-        pane.wait_for(lambda text: "Type a thought" in text)
+        pane.wait_for(lambda text: "Write your thoughts here" in text)
         pane.type("First thought")
         pane.press("Enter")
         draft = status.with_suffix(".plan.draft.1")
         pane.wait_for(lambda text: draft.exists())
         pane.type("* an item")
-        pane.press("Enter")
         pane.wait_for(lambda text: "an item" in draft.read_text())
         assert draft.read_text() == "First thought\n\n* an item\n"
-        pane.press("Up", "Enter")
-        pane.wait_for(lambda text: "❯ First thought" in text)
-        pane.type(" again")
+        pane.press("Up", "Up", "Home")
+        pane.type("My ")
+        pane.wait_for(lambda text: draft.read_text() == "My First thought\n\n* an item\n")
+    finally:
+        pane.close()
+
+
+def test_enter_continues_a_list_and_on_an_empty_item_ends_it_and_tab_indents_an_item(home: Path) -> None:
+    write_steps(home, 2)
+    pane = Pane(home)
+    draft = status_file(home).with_suffix(".plan.draft.1")
+    try:
+        pane.type("/new-plan")
         pane.press("Enter")
-        pane.wait_for(lambda text: "again" in draft.read_text())
-        assert draft.read_text() == "First thought again\n\n* an item\n"
+        pane.wait_for(lambda text: "Write your thoughts here" in text)
+        pane.type("1. one")
+        pane.press("Enter")
+        pane.type("two")
+        pane.press("Enter", "Tab")
+        pane.type("sub")
+        pane.press("Enter", "BTab", "Enter", "Enter")
+        pane.type("after")
+        pane.wait_for(lambda text: draft.exists() and "after" in draft.read_text())
+        assert draft.read_text() == "1. one\n2. two\n  3. sub\n\nafter\n"
+    finally:
+        pane.close()
+
+
+def test_up_and_down_move_the_caret_through_a_wrapped_paragraph_row_by_row(home: Path) -> None:
+    write_steps(home, 2)
+    draft = status_file(home).with_suffix(".plan.draft.1")
+    draft.write_text("word " * 30 + "end\n")
+    pane = Pane(home)
+    try:
+        pane.press("C-t")
+        pane.press("Left", "Down", "Enter")
+        pane.wait_for(lambda text: "Draft · Ctrl+A or /ready" in text)
+        x, y = pane.cursor()
+        pane.press("Up")
+        assert pane.cursor()[1] == y - 1
+        pane.press("Down")
+        assert pane.cursor() == (x, y)
+        pane.press("Up")
+        pane.type("X")
+        pane.wait_for(lambda text: "X" in draft.read_text())
+        # A row up from the end of the last row: on the row before, the paragraph's third.
+        assert 100 <= draft.read_text().index("X") < 150 and draft.read_text().endswith("end\n")
     finally:
         pane.close()
 
@@ -1121,20 +1161,20 @@ def test_ready_moves_the_draft_to_plan_thoughts_and_approving_moves_them_with_th
         pane.close()
 
 
-def test_an_emptied_draft_line_is_deleted_and_discard_deletes_the_draft(home: Path) -> None:
+def test_backspace_joins_lines_and_discard_after_esc_deletes_the_draft(home: Path) -> None:
     write_steps(home, 2)
     status = status_file(home)
     draft = status.with_suffix(".plan.draft.1")
-    draft.write_text("One\n\nTwo\n\nThree\n")
+    draft.write_text("One\n\nTwo\n")
     pane = Pane(home)
     try:
         pane.press("C-t")
         pane.press("Left", "Down", "Enter")
         pane.wait_for(lambda text: "Draft · Ctrl+A or /ready" in text)
-        pane.press("Down", "Enter")
-        pane.wait_for(lambda text: "❯ Two" in text)
-        pane.press(*["BSpace"] * 3, "Enter")
-        pane.wait_for(lambda text: draft.read_text() == "One\n\nThree\n")
+        pane.press(*["BSpace"] * 5)
+        pane.wait_for(lambda text: draft.read_text() == "One\n")
+        pane.press("Escape")
+        pane.wait_for(lambda text: any(row.startswith("❯") for row in pane.rows()))
         pane.type("/discard")
         pane.press("Enter")
         pane.wait_for(lambda text: not draft.exists() and "opens a new draft" in text)
@@ -1148,7 +1188,7 @@ def test_slash_new_plan_opens_a_new_draft_from_the_status(home: Path) -> None:
     try:
         pane.type("/new-plan")
         pane.press("Enter")
-        pane.wait_for(lambda text: "Draft · Ctrl+A or /ready" in text and "Type a thought" in text)
+        pane.wait_for(lambda text: "Draft · Ctrl+A or /ready" in text and "Write your thoughts here" in text)
     finally:
         pane.close()
 
@@ -1165,12 +1205,15 @@ def test_stash_moves_a_draft_to_the_project_and_lists_it_under_stashed(home: Pat
         pane.press("C-t")
         pane.press("Left", "Down", "Enter")
         pane.wait_for(lambda text: "Draft · Ctrl+A or /ready" in text)
+        pane.press("Escape")
+        pane.wait_for(lambda text: any(row.startswith("❯") for row in pane.rows()))
         pane.type("/stash")
         pane.press("Enter")
         stashed = transcript.parent / "plan-drafts" / "1.md"
         pane.wait_for(lambda text: stashed.exists())
         assert stashed.read_text() == "An idea\n" and (stashed.parent / ".last").read_text() == "1\n"
         assert not status.with_suffix(".plan.draft.1").exists()
+        pane.press("Escape")
         pane.press("Left")
         pane.wait_for(lambda text: "Stashed" in text and "✎ Draft 1" in text)
     finally:

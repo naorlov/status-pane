@@ -164,11 +164,17 @@ under review first, then the decided ones, newest first, each name wrapped to sh
 pane too narrow for the list beside, ← or a click on ◀ shows it in place of the plan. A paragraph or list item
 wrapped over several lines of the file shows, and is selected and quoted, as one line.
 
-Enter or → on `+ New plan`, or `/new-plan` anywhere, opens a draft: a page to write thoughts for a plan
-on before the agent makes one of them. What is typed is added as a line after the selected one, or at the
-end with none selected, and shown as Markdown; Enter on a line with nothing typed puts its source in the
-input to edit, and a line emptied there is deleted. The draft is written to `<session id>.plan.draft.<n>`
-once its first line is, so a draft left empty leaves nothing behind. Ctrl+A and Enter, or `/ready`, hand
+Enter or → on `+ New plan`, or `/new-plan` anywhere, opens a draft in a small editor: a page to write thoughts for a plan
+on before the agent makes one of them. Typing goes in at the caret; ←→ move it a character, Ctrl+←→ or
+Alt+←→ a word, ↑↓ a row as drawn, Home and End to the ends of the row, PgUp and PgDn a page, and a click
+puts it where it lands. Backspace and Delete join lines at their ends, Ctrl+W deletes a word and Ctrl+K the
+rest of the line. Lines wrap at spaces to the pane, every line but the caret's is shown as Markdown, and
+the caret's shows its source, styled, its marks dimmed. Enter on a list item starts the next one, numbered
+on, and on an empty item ends the list; Tab and Shift+Tab indent and outdent an item; Enter after a
+paragraph leaves a blank line, so the next one is a paragraph of its own. Every change is saved at once
+to `<session id>.plan.draft.<n>`, written once there is text in it, so a draft left empty leaves nothing
+behind. Esc leaves the text for the input line, where the draft's commands are typed, and Enter goes back
+into it. There is no undo. Ctrl+A and Enter, or `/ready`, hand
 it to the agent, which writes a plan for review from it; the draft is kept as the plan's thoughts, in
 `<session id>.plan.thoughts`, and moves with the plan when it is decided. Ctrl+G or `/thoughts` shows a
 plan's thoughts in its place, and again goes back. `/discard` deletes the draft; `/stash` moves it to

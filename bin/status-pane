@@ -40,7 +40,7 @@ review, how many questions wait on the user, counting the unchecked `- [ ]` item
 questions section, how many comments are open, and how to approve. /approve, or Ctrl+A and Enter, renames the plan to
 <session id>.plan.<n>.approved, tells Claude to implement it and shows the status again.
 The list of plans starts with + New plan, shown while there is no plan, which opens a draft: the
-user's thoughts for a plan, one line after another, saved to <session id>.plan.draft.<n>. /ready
+user's thoughts for a plan, written in a small editor and saved as typed to <session id>.plan.draft.<n>. /ready
 moves it to <session id>.plan.thoughts and asks Claude to make a plan of it; /stash moves it to the
 project's plan-drafts, listed in each of its sessions. Wrapped plan lines are joined as Markdown
 joins them. The top line
@@ -117,7 +117,7 @@ LIST_ITEM_PATTERN = re.compile(r"^(\s*)[-*+] (?:\[([ xX])\] )?(.*)$")
 PLAN_OPEN_QUESTION_PATTERN = re.compile(r"^\s*[-*+] \[ \] ")
 COMMAND_PREFIX_PATTERN = re.compile(r"^/\S*$")
 NEW_PLAN_PROMPT = "Enter or → opens a new draft: write down your thoughts for a plan, then hand them to Claude to make one."
-EMPTY_DRAFT_TEXT = "Type a thought and press Enter to add it. Ctrl+A or /ready hands the draft to Claude, /stash keeps it for a later session, /discard throws it away."
+EMPTY_DRAFT_HINT = "Write your thoughts here; they are saved as you type. Ctrl+A or /ready hands them to Claude to make a plan of; after Esc, /stash keeps them for a later session and /discard throws them away."
 # Stand-in path for the list of plans' first row, + New plan; it never exists on disk.
 NEW_PLAN_ENTRY = Path("/dev/null/New plan")
 # Where a project's stashed drafts are kept, under its directory in ~/.claude/projects.
@@ -806,6 +806,320 @@ def save_plan_draft_lines(draft: Path, lines: list[str]) -> None:
 def thoughts_file(plan: Path) -> Path:
     """Where the draft a plan was made from is kept: <session id>.plan.thoughts, or .plan.<n>.thoughts beside a decided plan."""
     return plan.with_suffix(".thoughts") if plan.suffix in (".approved", ".rejected") else plan.with_name(plan.name + ".thoughts")
+
+
+# A list item's start, as Enter in a draft continues it: indent, marker (a number counts on) and checkbox.
+LIST_ITEM_START_PATTERN = re.compile(r"^(\s*)([-*+]|(\d+)([.)])) (\[[ xX]\] )?")
+# What follows the escape in the sequences terminals send for Home and End.
+HOME_KEY_REPORTS, END_KEY_REPORTS = ("[1~", "[7~", "[H", "OH"), ("[4~", "[8~", "[F", "OF")
+# Ctrl+← → and Alt+← →, which move the caret a word.
+WORD_MOVE_KEY_NAMES = (b"kLFT5", b"kRIT5", b"kLFT3", b"kRIT3")
+# The marks of bold and code spans, which the caret's line shows dimmed.
+INLINE_MARKUP_WITH_MARKS_PATTERN = re.compile(r"(\*\*)(?=\S)(.+?)(?<=\S)(\*\*)|(`)([^`]+)(`)")
+
+
+def wrap_spans(text: str, first_width: int, rest_width: int) -> list[tuple[int, int]]:
+    """
+    Where ``text`` breaks into rows, as (start, end) offsets that cover it: at the last space that
+    lets a row fit, the space ending the row; a word longer than a row is cut.
+    """
+    spans, start = [], 0
+    while len(text) - start > (width := max(first_width if not spans else rest_width, 1)):
+        space = text.rfind(" ", start, start + width + 1)
+        end = space + 1 if space > start else start + width
+        spans.append((start, end))
+        start = end
+    return spans + [(start, len(text))]
+
+
+def editor_text_indents(source: str) -> tuple[int, int]:
+    """Where a draft line's text starts on its first row and on the rows it wraps onto: a list item's under its text."""
+    first = 0 if HEADING_PATTERN.match(source) else 2
+    item = LIST_ITEM_START_PATTERN.match(source)
+    return first, first + (item.end() if item else 0)
+
+
+def caret_line_attrs(source: str, in_code: bool) -> list[int]:
+    """The curses attributes of each character of the caret's line: styled as its Markdown says, its marks dimmed."""
+    if in_code or FENCE_PATTERN.match(source):
+        return [curses.A_DIM] * len(source)
+    heading = HEADING_PATTERN.match(source)
+    attrs = [curses.A_BOLD if heading else 0] * len(source)
+    if heading:
+        attrs[: len(heading[1])] = [curses.A_BOLD | curses.A_DIM] * len(heading[1])
+    elif item := LIST_ITEM_START_PATTERN.match(source):
+        attrs[len(item[1]) : item.end()] = [curses.A_DIM] * (item.end() - len(item[1]))
+    for found in INLINE_MARKUP_WITH_MARKS_PATTERN.finditer(source):
+        marks, inner = (1, 3) if found[1] else (4, 6), 2 if found[1] else 5
+        for group in marks:
+            attrs[found.start(group) : found.end(group)] = [attrs[found.start(group)] | curses.A_DIM] * len(found[group])
+        attrs[found.start(inner) : found.end(inner)] = [attr | (curses.A_BOLD if found[1] else curses.A_UNDERLINE) for attr in attrs[found.start(inner) : found.end(inner)]]
+    return attrs
+
+
+@dataclass
+class EditorLayout:
+    """
+    A draft as drawn: its rows; for the caret's line, each row's text as runs of (column, text,
+    attributes) to draw over it; which line each row comes from; and the caret's row and column.
+    """
+
+    rows: list[Row]
+    caret_line_runs: dict[int, list[tuple[int, str, int]]]
+    line_of_row: list[int]
+    caret_row: int
+    caret_column: int
+
+
+@dataclass
+class DraftEditor:
+    """
+    A plan draft being written as text: its lines, the caret's line and column in them, and
+    whether keys go to it. Every change is written to the draft's file at once.
+    """
+
+    file: Path
+    lines: list[str]
+    caret_line: int = 0
+    caret_column: int = 0
+    has_focus: bool = True
+    # The column ↑↓ keep to across rows of different lengths, until the caret moves otherwise.
+    goal_column: int | None = None
+
+    @classmethod
+    def open(cls, file: Path) -> DraftEditor:
+        lines = (file.read_text().splitlines() if file.exists() else []) or [""]
+        return cls(file, lines, len(lines) - 1, len(lines[-1]))
+
+    def save(self) -> None:
+        # A draft with nothing in it has no file, and uses up no number.
+        if any(source.strip() for source in self.lines):
+            save_plan_draft_lines(self.file, self.lines)
+        elif self.file.exists():
+            save_plan_draft_lines(self.file, [])
+
+    def in_code(self, index: int) -> bool:
+        return sum(bool(FENCE_PATTERN.match(source)) for source in self.lines[:index]) % 2 == 1
+
+    def row_spans(self, index: int, width: int) -> list[tuple[int, int]]:
+        first, rest = editor_text_indents(self.lines[index])
+        return wrap_spans(self.lines[index], width - first, width - rest)
+
+    def caret_line_rows(self, width: int) -> tuple[list[tuple[int, int]], int]:
+        spans = self.row_spans(self.caret_line, width)
+        row = next((i for i, (start, end) in enumerate(spans) if start <= self.caret_column < end), len(spans) - 1)
+        return spans, row
+
+    def caret_screen_column(self, width: int) -> int:
+        spans, row = self.caret_line_rows(width)
+        first, rest = editor_text_indents(self.lines[self.caret_line])
+        return (rest if row else first) + self.caret_column - spans[row][0]
+
+    def place_caret(self, index: int, row: int, column: int, width: int) -> None:
+        """Puts the caret on the line's row ``row`` (the last if it has fewer) at screen ``column``."""
+        spans = self.row_spans(index, width)
+        row = max(min(row, len(spans) - 1), 0) if row >= 0 else len(spans) + max(row, -len(spans))
+        start, end = spans[row]
+        first, rest = editor_text_indents(self.lines[index])
+        last_offset = end if row == len(spans) - 1 else end - 1
+        self.caret_line, self.caret_column = index, min(max(start + column - (rest if row else first), start), last_offset)
+
+    def layout(self, width: int, title_prefix: str = "") -> EditorLayout:
+        rows: list[Row] = []
+        caret_line_runs: dict[int, list[tuple[int, str, int]]] = {}
+        line_of_row: list[int] = []
+        caret_row = caret_column = 0
+        for index, source in enumerate(self.lines):
+            in_code = self.in_code(index)
+            if index == self.caret_line and self.has_focus:
+                first, rest = editor_text_indents(source)
+                attrs = caret_line_attrs(source, in_code)
+                spans, row_in_line = self.caret_line_rows(width)
+                caret_row, caret_column = len(rows) + row_in_line, self.caret_screen_column(width)
+                for row, (start, end) in enumerate(spans):
+                    column = rest if row else first
+                    runs = [(column + offset - start, source[offset:offset_end], attrs[offset]) for offset, offset_end in attr_runs(attrs, start, end)]
+                    caret_line_runs[len(rows)] = runs
+                    rows.append(Row(" " * column + source[start:end], 0))
+                    line_of_row.append(index)
+                continue
+            if FENCE_PATTERN.match(source):
+                shown = [Row("  " + source, curses.A_DIM)]
+            else:
+                text, attr = style_plan_line(source, in_code) if source.strip() else ("", 0)
+                if index == 0 and title_prefix and HEADING_PATTERN.match(source):
+                    text = title_prefix + text
+                # Wrapped as the caret's line is, so a line keeps its shape when the caret comes to it.
+                item = LIST_ITEM_START_PATTERN.match(source)
+                rest = len(text) - len(text.lstrip()) + (2 if LIST_ITEM_PATTERN.match(source) else len(item[2]) + 1 if item else 0)
+                shown = [Row(part, attr) for part in textwrap.wrap(text, width, subsequent_indent=" " * rest) or [""]]
+            rows += shown
+            line_of_row += [index] * len(shown)
+        return EditorLayout(rows, caret_line_runs, line_of_row, caret_row, caret_column)
+
+    def after_edit(self) -> None:
+        self.goal_column = None
+        self.save()
+
+    def insert(self, text: str) -> None:
+        source = self.lines[self.caret_line]
+        self.lines[self.caret_line] = source[: self.caret_column] + text + source[self.caret_column :]
+        self.caret_column += len(text)
+        self.after_edit()
+
+    def enter(self) -> None:
+        source, column = self.lines[self.caret_line], self.caret_column
+        item = LIST_ITEM_START_PATTERN.match(source)
+        if item and not source[item.end() :].strip():
+            # Enter on an empty item ends the list.
+            self.lines[self.caret_line], self.caret_column = "", 0
+            self.after_edit()
+            return
+        before, after = source[:column], source[column:]
+        if item and column >= item.end():
+            marker = f"{int(item[3]) + 1}{item[4]}" if item[3] else item[2]
+            new_line = f"{item[1]}{marker} {'[ ] ' if item[5] else ''}"
+            added = [new_line + after.lstrip()]
+            caret = (self.caret_line + 1, len(new_line))
+        elif before.strip() and not HEADING_PATTERN.match(source) and not FENCE_PATTERN.match(source) and not self.in_code(self.caret_line):
+            # A paragraph ends at a blank line; a line straight under it would be part of it.
+            added = ["", after]
+            caret = (self.caret_line + 2, 0)
+        else:
+            added = [after]
+            caret = (self.caret_line + 1, 0)
+        self.lines[self.caret_line : self.caret_line + 1] = [before] + added
+        self.caret_line, self.caret_column = caret
+        self.after_edit()
+
+    def backspace(self) -> None:
+        if self.caret_column:
+            source = self.lines[self.caret_line]
+            self.lines[self.caret_line] = source[: self.caret_column - 1] + source[self.caret_column :]
+            self.caret_column -= 1
+        elif self.caret_line:
+            self.caret_line -= 1
+            self.caret_column = len(self.lines[self.caret_line])
+            self.lines[self.caret_line] += self.lines.pop(self.caret_line + 1)
+        self.after_edit()
+
+    def delete(self) -> None:
+        source = self.lines[self.caret_line]
+        if self.caret_column < len(source):
+            self.lines[self.caret_line] = source[: self.caret_column] + source[self.caret_column + 1 :]
+        elif self.caret_line < len(self.lines) - 1:
+            self.lines[self.caret_line] += self.lines.pop(self.caret_line + 1)
+        self.after_edit()
+
+    def delete_word(self) -> None:
+        if not self.caret_column:
+            self.backspace()
+            return
+        source = self.lines[self.caret_line]
+        before = source[: self.caret_column].rstrip()
+        kept = before[: before.rfind(" ") + 1]
+        self.lines[self.caret_line], self.caret_column = kept + source[self.caret_column :], len(kept)
+        self.after_edit()
+
+    def kill_line(self) -> None:
+        """Deletes the rest of the line, or with nothing after the caret, joins the next line to it."""
+        source = self.lines[self.caret_line]
+        if self.caret_column < len(source):
+            self.lines[self.caret_line] = source[: self.caret_column]
+        elif self.caret_line < len(self.lines) - 1:
+            self.lines[self.caret_line] += self.lines.pop(self.caret_line + 1)
+        self.after_edit()
+
+    def indent(self, outdent: bool) -> None:
+        source = self.lines[self.caret_line]
+        if not LIST_ITEM_START_PATTERN.match(source):
+            if not outdent:
+                self.insert("  ")
+            return
+        if outdent:
+            removed = min(2, len(source) - len(source.lstrip(" ")))
+            self.lines[self.caret_line], self.caret_column = source[removed:], max(self.caret_column - removed, 0)
+        else:
+            self.lines[self.caret_line], self.caret_column = "  " + source, self.caret_column + 2
+        self.after_edit()
+
+    def move_horizontally(self, step: int, by_word: bool) -> None:
+        self.goal_column = None
+        source = self.lines[self.caret_line]
+        if step < 0 and not self.caret_column and self.caret_line:
+            self.caret_line -= 1
+            self.caret_column = len(self.lines[self.caret_line])
+        elif step > 0 and self.caret_column == len(source) and self.caret_line < len(self.lines) - 1:
+            self.caret_line, self.caret_column = self.caret_line + 1, 0
+        elif by_word and step < 0:
+            before = source[: self.caret_column].rstrip()
+            self.caret_column = before.rfind(" ") + 1
+        elif by_word:
+            after_word = re.match(r"\s*\S*", source[self.caret_column :])
+            self.caret_column += after_word.end()
+        else:
+            self.caret_column = min(max(self.caret_column + step, 0), len(source))
+
+    def move_vertically(self, step: int, width: int) -> bool:
+        """Moves the caret a row up or down as drawn, keeping its column; False at the first or last row."""
+        spans, row = self.caret_line_rows(width)
+        column = self.goal_column if self.goal_column is not None else self.caret_screen_column(width)
+        if 0 <= row + step < len(spans):
+            self.place_caret(self.caret_line, row + step, column, width)
+        elif 0 <= self.caret_line + step < len(self.lines):
+            self.place_caret(self.caret_line + step, 0 if step > 0 else -1, column, width)
+        else:
+            return False
+        self.goal_column = column
+        return True
+
+    def caret_to_row_start_or_end(self, end: bool, width: int) -> None:
+        self.goal_column = None
+        spans, row = self.caret_line_rows(width)
+        start, stop = spans[row]
+        self.caret_column = (stop if row == len(spans) - 1 else stop - 1) if end else start
+
+    def press(self, key, width: int, page: int) -> bool:
+        """Handles an editing key; False for a key that isn't one, left to the rest of the pane."""
+        name = curses.keyname(key) if isinstance(key, int) else b""
+        if key in ("\r", "\n", curses.KEY_ENTER):
+            self.enter()
+        elif key in ("\x7f", "\b", curses.KEY_BACKSPACE):
+            self.backspace()
+        elif key == curses.KEY_DC:
+            self.delete()
+        elif key == "\x17":
+            self.delete_word()
+        elif key == "\x0b":
+            self.kill_line()
+        elif key in ("\t", curses.KEY_BTAB):
+            self.indent(outdent=key == curses.KEY_BTAB)
+        elif key in (curses.KEY_LEFT, curses.KEY_RIGHT) or name in WORD_MOVE_KEY_NAMES:
+            self.move_horizontally(-1 if key == curses.KEY_LEFT or name in (b"kLFT5", b"kLFT3") else 1, by_word=name in WORD_MOVE_KEY_NAMES)
+        elif key in (curses.KEY_UP, curses.KEY_DOWN):
+            self.move_vertically(-1 if key == curses.KEY_UP else 1, width)
+        elif key in (curses.KEY_PPAGE, curses.KEY_NPAGE):
+            for _ in range(max(page, 1)):
+                if not self.move_vertically(-1 if key == curses.KEY_PPAGE else 1, width):
+                    break
+        elif key in (curses.KEY_HOME, curses.KEY_END):
+            self.caret_to_row_start_or_end(key == curses.KEY_END, width)
+        elif isinstance(key, str) and key.isprintable():
+            self.insert(key)
+        else:
+            return False
+        return True
+
+
+def attr_runs(attrs: list[int], start: int, end: int) -> list[tuple[int, int]]:
+    """The runs of equal attributes in ``attrs`` from ``start`` to ``end``, as (start, end) offsets."""
+    runs = []
+    for offset in range(start, end):
+        if runs and attrs[offset] == attrs[runs[-1][0]]:
+            runs[-1] = (runs[-1][0], offset + 1)
+        else:
+            runs.append((offset, offset + 1))
+    return runs
 
 
 # Bold and code spans: a row takes one style, so they are drawn without their marks.
@@ -1548,7 +1862,7 @@ HELP_TEXT = [
     "This pane shows the session's status: its goal, what waits on you, and its steps. A line typed here and sent with Enter waits for Claude, who takes it when its turn ends.",
     "@N names item N, so the request keeps meaning it after the plan changes. Tab answers a question under Waiting on you.",
     "When Claude writes a plan for review, it shows here in place of the status: ↑↓ pick a line, and what you type is a comment on it. /approve hands the plan back to be implemented.",
-    "+ New plan in the list of plans, or /new-plan, opens a draft to write your thoughts for a plan in, a line at a time; /ready hands it to Claude to make a plan of.",
+    "+ New plan in the list of plans, or /new-plan, opens a draft to write your thoughts for a plan in, saved as you type; Esc leaves the text for the commands, and Ctrl+A or /ready hands it to Claude to make a plan of.",
     "Typing / lists the commands. /shortcuts lists the keys.",
 ]
 SHORTCUTS_TEXT = [
@@ -1564,6 +1878,7 @@ SHORTCUTS_TEXT = [
     "Shift+↑↓    the previous or next section in a plan",
     "Ctrl+A      approve the plan; /reject rejects it; in a draft, hand it to Claude",
     "Ctrl+G      a plan's thoughts, the draft it was made from, and back",
+    "In a draft  Ctrl+←→ a word, Home/End, Ctrl+W/Ctrl+K delete, Tab/Shift+Tab indent an item, Esc to the commands",
     "Ctrl+T      the next tab: Status, Plan, Changes; or ↑ from the first line, then ←→",
     "Ctrl+R      switch the tab between selecting lines and typing requests",
     "Ctrl+↑↓     earlier requests, in either mode; ↑↓ too while typing; /history lists them",
@@ -2308,8 +2623,8 @@ def main(screen: curses.window) -> None:
     unsaved_new_draft: Path | None = None
     # The plan whose thoughts, the draft it was made from, are shown in its place.
     showing_thoughts: Path | None = None
-    # The draft line whose source the input line holds to be edited, by its index among the draft's lines.
-    editing_draft_line: int | None = None
+    # The draft shown, as the text being written in it.
+    draft_editor: DraftEditor | None = None
     session_changes = SessionChanges(path.stem)
     # The reference a comment on each line of the changes is sent with, by its heading's text and its own.
     change_lines: ChangeLines = {}
@@ -2418,15 +2733,17 @@ def main(screen: curses.window) -> None:
         plan_draft_shown = plan_shown and not changes_shown and (shown_plan_file in draft_files or shown_plan_file in stashed_drafts)
         has_thoughts = plan_shown and not changes_shown and shown_plan_file in plan_files and thoughts_file(shown_plan_file).exists()
         showing_thoughts = showing_thoughts if has_thoughts and showing_thoughts == shown_plan_file else None
-        if not (plan_draft_shown and selecting_in["Plan"]):
-            editing_draft_line = None
+        if not plan_draft_shown:
+            draft_editor = None
+        elif draft_editor is None or draft_editor.file != shown_plan_file:
+            draft_editor = DraftEditor.open(shown_plan_file)
         shown_text_file = thoughts_file(shown_plan_file) if showing_thoughts else shown_plan_file
         plan_exists = shown_text_file.exists()
         if not plan_shown:
             plan_text = None
         elif not numbered or plan_text is None:
             plan_text = shown_text_file.read_text() if plan_exists else "" if plan_draft_shown else NEW_PLAN_PROMPT
-            plan_text = plan_text if plan_text.strip() or not plan_draft_shown else EMPTY_DRAFT_TEXT
+            plan_text = plan_text if plan_text.strip() or not plan_draft_shown else EMPTY_DRAFT_HINT
         # Read in the background, so a slow git never holds up a key; the first read starts with the pane.
         if changes_shown or not session_changes.has_read:
             session_changes.refresh(path)
@@ -2526,7 +2843,7 @@ def main(screen: curses.window) -> None:
         plan_list_focused = plan_list_focused and plan_list_available
         # Without room beside the plan, the list of plans takes its place while it has the focus.
         plan_list_covers_body = plan_list_focused and not left
-        selecting = selecting_in[tab] and not list_focused and not plan_list_focused
+        selecting = selecting_in[tab] and not list_focused and not plan_list_focused and not plan_draft_shown
         # In the status view, an @N in the line being typed selects its item.
         if selecting and plan_text is None and (references := REFERENCE_PATTERN.findall(line.draft)) and 0 < int(references[0]) <= len(numbered_items):
             selected_key = numbered_items[int(references[0]) - 1]
@@ -2570,6 +2887,14 @@ def main(screen: curses.window) -> None:
                 rendered = render(status, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, opened_folds, durations, picked_options, selected_key)
             lines, numbered_items, fold_key_by_line, status_selectable, status_selectable_by_line = rendered
         body = wrapped(lines, width - left - LABEL_GUTTER_WIDTH, body_sources := [])
+        editor_width = max(width - left - LABEL_GUTTER_WIDTH - 1, 8)
+        editor_layout = draft_editor.layout(editor_width, "✎ Draft · ") if draft_editor else None
+        typing_in_draft = bool(draft_editor and draft_editor.has_focus and not plan_list_focused and not tabs_focused)
+        if editor_layout:
+            body, body_sources = editor_layout.rows, list(editor_layout.line_of_row)
+            if draft_editor.lines == [""]:
+                hint = wrapped([Row("  " + EMPTY_DRAFT_HINT, curses.A_DIM)], editor_width + 1)
+                body, body_sources = body + [Row("", 0)] + hint, body_sources + [-1] * (len(hint) + 1)
         if review_in_status and plan_text is None:
             extra = review_rows(requests, width - LABEL_GUTTER_WIDTH)
             body += extra
@@ -2614,7 +2939,7 @@ def main(screen: curses.window) -> None:
         if bottom:
             bottom.insert(0, ("┄" * (width - 1), curses.A_DIM))
         rule = ("─" * (width - 1), curses.A_DIM)
-        bottom += [rule] if typing_inline else [rule, (f"❯ {draft_rows[0]}", 0), *((f"  {row}", 0) for row in draft_rows[1:]), rule]
+        bottom += [rule] if typing_inline or typing_in_draft else [rule, (f"❯ {draft_rows[0]}", 0), *((f"  {row}", 0) for row in draft_rows[1:]), rule]
         pause_file = path.with_suffix(".pause")
         # A turn that ended with no tool call to stop after is paused all the same.
         if claude.state == "idle" and pause_file.exists():
@@ -2654,6 +2979,8 @@ def main(screen: curses.window) -> None:
                 scroll = max(scroll_to_centre(body, draft_at - 1, scroll, body_height), scroll_to_show(body, draft_at - 1, draft_at - 1 + len(comment_rows), 0, body_height))
         if hunk_to_top and draft_at is not None:
             scroll, hunk_to_top = max(0, min(draft_at - 1, scroll_limit(body, body_height))), False
+        if editor_layout and typing_in_draft:
+            scroll = scroll_to_show(body, editor_layout.caret_row, editor_layout.caret_row, scroll, body_height)
         scroll_to_selection = False
         if plan_text is not None:
             footer = ""
@@ -2689,10 +3016,10 @@ def main(screen: curses.window) -> None:
                 keys = ["Shift+↑↓ hunk", "Ctrl+Y reviewed" if changes_scope != "since_review" else "Ctrl+Y hunk reviewed", "← files", "Ctrl+S scope"]
             elif new_plan_shown:
                 keys = ["Enter or → opens a draft", "← plans"]
-            elif plan_draft_shown and selecting:
-                keys = ["↑↓ line", "type to add after it" if not line.draft else "Enter saves", "Enter edits it" if not line.draft else "Esc cancels", "Ctrl+A ready"]
+            elif plan_draft_shown and typing_in_draft:
+                keys = ["Esc commands", "Ctrl+A ready", "Tab indents an item", "← at the start: plans"]
             elif plan_draft_shown:
-                keys = ["type a thought", "Ctrl+A ready", "Ctrl+R select", "← plans"]
+                keys = ["Enter edits", "Ctrl+A ready", "← plans"]
             elif showing_thoughts:
                 keys = ["↑↓ pick" if selecting else "Ctrl+R select", "Ctrl+G back to the plan", "← plans"]
             elif plan_text is not None and selecting:
@@ -2759,10 +3086,23 @@ def main(screen: curses.window) -> None:
                 screen.addstr(y, 0, text, attr)
         # The selected line shows where a comment goes; the cursor shows only once one is typed.
         try:
-            curses.curs_set(0 if typing_inline and not comment_rows else 1)
+            curses.curs_set(0 if typing_inline and not comment_rows or editor_layout and not typing_in_draft else 1)
         except curses.error:
             pass
-        if not typing_inline:
+        if editor_layout and typing_in_draft:
+            # The caret's line, styled run by run over the row draw() wrote, and the caret on it.
+            row_index = {id(row): index for index, row in enumerate(body)}
+            text_left = left + LABEL_GUTTER_WIDTH
+            caret_y = None
+            for y, row in enumerate(shown, len(header_rows)):
+                index = row_index.get(id(row))
+                for column, text, attr in editor_layout.caret_line_runs.get(index, []):
+                    if text_left + column < width - 1:
+                        screen.addnstr(y, text_left + column, text, width - 1 - text_left - column, attr)
+                caret_y = y if index == editor_layout.caret_row else caret_y
+            if caret_y is not None:
+                screen.move(caret_y, min(text_left + editor_layout.caret_column, width - 1))
+        elif not typing_inline:
             screen.move(height - 2 - len(draft_rows) + line.cursor // row_width, 2 + line.cursor % row_width)
         elif any(row is cursor_row for row in shown):
             y = len(header_rows) + next(y for y, row in enumerate(shown) if row is cursor_row)
@@ -2787,6 +3127,13 @@ def main(screen: curses.window) -> None:
                 line.save_draft()
             elif text_box and key not in ("\x1b", curses.KEY_MOUSE):
                 text_box = None
+            elif (
+                draft_editor and draft_editor.has_focus and plan_draft_shown and not plan_list_focused and not tabs_focused
+                and not (key == curses.KEY_LEFT and draft_editor.caret_line == draft_editor.caret_column == 0)
+                and draft_editor.press(key, editor_width, body_height - 2)
+            ):
+                # Emptied, it stays open, as a new draft does until it is left.
+                unsaved_new_draft = unsaved_new_draft if draft_editor.file.exists() else draft_editor.file
             elif isinstance(key, int) and curses.keyname(key) in (b"kUP5", b"kDN5"):
                 # Ctrl+↑/↓ walk the history in either mode, since ↑↓ move the selection in select mode.
                 line.press(curses.KEY_UP if curses.keyname(key) == b"kUP5" else curses.KEY_DOWN, numbered_items)
@@ -2798,8 +3145,22 @@ def main(screen: curses.window) -> None:
                     text_box = None
                 elif report is None and answer_box:
                     answer_box, answer_box_hidden = None, True
+                elif report is None and draft_editor and draft_editor.has_focus and plan_draft_shown and not plan_list_focused:
+                    # Out of the text, to the input line, where the draft's commands are typed.
+                    draft_editor.has_focus = False
+                elif report in ("[1;3D", "[1;3C", "b", "f") and draft_editor and draft_editor.has_focus and plan_draft_shown:
+                    # Alt+← → as some terminals send them, or as Alt+B and Alt+F.
+                    draft_editor.move_horizontally(-1 if report in ("[1;3D", "b") else 1, by_word=True)
+                    report = ""
+                elif report in (*HOME_KEY_REPORTS, *END_KEY_REPORTS) and draft_editor and draft_editor.has_focus and plan_draft_shown:
+                    # Home and End, when curses doesn't know the terminal's sequences for them.
+                    draft_editor.caret_to_row_start_or_end(report in END_KEY_REPORTS, editor_width)
+                    report = ""
+                elif report == "[3~" and draft_editor and draft_editor.has_focus and plan_draft_shown:
+                    draft_editor.delete()
+                    report = ""
                 elif report is None and line.draft:
-                    line.draft, line.cursor, editing_draft_line = "", 0, None
+                    line.draft, line.cursor = "", 0
                     line.save_draft()
                 elif report is None and selecting and plan_text is None:
                     selecting_in[tab] = False
@@ -2851,7 +3212,13 @@ def main(screen: curses.window) -> None:
                 scroll += rows
                 clicked_text = shown[clicked_row][0].strip() if clicked_row is not None and 0 <= clicked_row < len(shown) else ""
                 clicked_body_row = next((i for i, row in enumerate(body) if row is shown[clicked_row]), None) if clicked_text else None
-                clicked_item = item_of_line.get(body_sources[clicked_body_row]) if plan_items and clicked_body_row is not None else None
+                clicked_item = item_of_line.get(body_sources[clicked_body_row]) if plan_items and clicked_body_row is not None and not draft_editor else None
+                if draft_editor and plan_draft_shown and clicked_row is not None and 0 <= clicked_row < len(shown) and not (clicked_column < left):
+                    body_row = next((i for i, row in enumerate(body) if row is shown[clicked_row]), None)
+                    if body_row is not None and body_sources[body_row] >= 0:
+                        clicked_line = body_sources[body_row]
+                        draft_editor.has_focus = True
+                        draft_editor.place_caret(clicked_line, body_row - body_sources.index(clicked_line), clicked_column - left - LABEL_GUTTER_WIDTH, editor_width)
                 if clicked_item is not None and clicked_item == selected and selecting and changes_shown and not opened_change and (
                     change_line := selected_change_line(change_lines, plan_items, plan_heading_of, selected)
                 ) and change_line.opens is not None:
@@ -3030,6 +3397,8 @@ def main(screen: curses.window) -> None:
                 line.save_draft()
                 command_choice = 0
             elif key == "\x01" and plan_draft_shown:
+                if draft_editor:
+                    draft_editor.has_focus = False
                 line.draft, line.cursor = "/ready", len("/ready")
                 line.save_draft()
                 command_choice = 0
@@ -3060,6 +3429,8 @@ def main(screen: curses.window) -> None:
                 chosen_plan, selected, scroll, scroll_to_selection = plan_list_entries[min(max(index, 0), len(plan_list_entries) - 1)], 0, 0, True
             elif (plan_list_focused or new_plan_shown) and not line.draft.strip() and key in (curses.KEY_RIGHT, "\r", "\n", curses.KEY_ENTER):
                 plan_list_focused = False
+                # A draft opens in its editor, the caret at the end of the text.
+                draft_editor = None
                 if (chosen_plan if chosen_plan in plan_list_entries else shown_plan_file) == NEW_PLAN_ENTRY:
                     unsaved_new_draft = next_draft_file(path.with_suffix(".plan.draft.last"), lambda n: path.with_suffix(f".plan.draft.{n}"))
                     chosen_plan, selected, scroll, scroll_to_selection = unsaved_new_draft, 0, 0, True
@@ -3068,43 +3439,14 @@ def main(screen: curses.window) -> None:
             elif new_plan_shown and isinstance(key, str) and key.isprintable() and not (line.draft or key).startswith("/"):
                 # + New plan takes no request: it has to be opened first.
                 pass
-            elif plan_draft_shown and key in ("\r", "\n", curses.KEY_ENTER) and not line.draft.startswith("/"):
-                source_lines = shown_plan_file.read_text().splitlines() if shown_plan_file.exists() else []
-                spans = [(text, start, end) for text, _, start, end in plan_line_spans("\n".join(source_lines)) if text.strip()]
-                at = selected if selecting and 0 <= selected < len(spans) else None
-                typed = line.draft.rstrip()
-                if editing_draft_line is not None and editing_draft_line == at:
-                    _, start, end = spans[at]
-                    source_lines[start:end] = [typed] if typed.strip() else []
-                    if not typed.strip() and 0 < start < len(source_lines) and not source_lines[start - 1].strip() and not source_lines[start].strip():
-                        # The blank lines that stood either side of a deleted line become one.
-                        del source_lines[start]
-                    save_plan_draft_lines(shown_plan_file, source_lines if any(source.strip() for source in source_lines) else [])
-                    # Emptied, it stays open, as a new draft does until it is left.
-                    unsaved_new_draft = unsaved_new_draft if shown_plan_file.exists() else shown_plan_file
-                    selected = min(at, max(len(spans) - 2, 0)) if not typed.strip() else at
-                    editing_draft_line = None
-                    line.draft, line.cursor = "", 0
-                elif typed.strip():
-                    insert_at = spans[at][2] if at is not None else len(source_lines)
-                    previous = source_lines[insert_at - 1] if insert_at else ""
-                    following = source_lines[insert_at] if insert_at < len(source_lines) else ""
-                    is_item = bool(LIST_ITEM_PATTERN.match(typed))
-                    # A blank line either side, so the line doesn't join a paragraph; list items stay together.
-                    before = [""] * bool(previous.strip() and not (is_item and LIST_ITEM_PATTERN.match(previous)))
-                    after = [""] * bool(following.strip() and not (is_item and LIST_ITEM_PATTERN.match(following)))
-                    source_lines[insert_at:insert_at] = before + [typed] + after
-                    save_plan_draft_lines(shown_plan_file, source_lines)
-                    selected = at + 1 if at is not None else len(spans)
-                    selecting_in["Plan"] = True
-                    line.draft, line.cursor = "", 0
-                elif at is not None and shown_plan_file.exists():
-                    # Its Markdown source, to edit; Enter saves it, and an emptied line is deleted.
-                    editing_draft_line = at
-                    line.draft = spans[at][0]
-                    line.cursor = len(line.draft)
+            elif draft_editor and plan_draft_shown and key in ("\r", "\n", curses.KEY_ENTER) and not line.draft.startswith("/"):
+                # Back into the text; what was typed in the input line goes in at the caret.
+                if line.draft.strip():
+                    draft_editor.insert(line.draft)
+                    unsaved_new_draft = unsaved_new_draft if draft_editor.file.exists() else draft_editor.file
+                draft_editor.has_focus = True
+                line.draft, line.cursor = "", 0
                 line.save_draft()
-                scroll_to_selection = True
             elif plan_list_available and not plan_list_focused and not line.draft and not answer_box and key == curses.KEY_LEFT:
                 # The list of plans: beside the plan on a wide pane, else in its place.
                 plan_list_focused = True
