@@ -717,6 +717,55 @@ def style_plan_line(source: str, in_code: bool) -> tuple[str, int]:
     return "  " + source.strip(), 0
 
 
+# Around the part of a changed line that differs from the line it replaced or was replaced by.
+CHANGED_SPAN_START, CHANGED_SPAN_END = "\x0e", "\x0f"
+
+
+def changed_spans(old: str, new: str) -> tuple[tuple[int, int], tuple[int, int]] | None:
+    """
+    Where a removed line and the added line after it differ, as a span of each, between the words
+    both start and end with; None when they share too little for the span to help.
+    """
+    start = 0
+    while start < min(len(old), len(new)) and old[start] == new[start]:
+        start += 1
+    end = 0
+    while end < min(len(old), len(new)) - start and old[-1 - end] == new[-1 - end]:
+        end += 1
+    # Out to whole words, where the shared start or end stops inside one.
+    while start and start < len(old) and old[start - 1].isalnum() and old[start].isalnum():
+        start -= 1
+    while end and end < len(old) and old[len(old) - end - 1].isalnum() and old[len(old) - end].isalnum():
+        end -= 1
+    if start + end < 4:
+        return None
+    return (start, len(old) - end), (start, len(new) - end)
+
+
+def diff_line_spans(visible: list[tuple[str, bool, bool]]) -> dict[int, tuple[int, int]]:
+    """For each run of removed lines followed by as many added lines, where each pair differs, by line index."""
+    spans: dict[int, tuple[int, int]] = {}
+    kinds = [source.lstrip("\u200b")[:1] if in_code else "" for source, in_code, _ in visible]
+    index = 0
+    while index < len(visible):
+        removed = 0
+        while index + removed < len(visible) and kinds[index + removed] == "-":
+            removed += 1
+        added = 0
+        while removed and index + removed + added < len(visible) and kinds[index + removed + added] == "+":
+            added += 1
+        if removed and removed == added:
+            for old, new in zip(range(index, index + removed), range(index + removed, index + 2 * removed)):
+                old_source, new_source = visible[old][0], visible[new][0]
+                # Past the + or - (and a zero-width space before it) that the two never share.
+                old_skip, new_skip = (len(source) - len(source.lstrip("\u200b")) + 1 for source in (old_source, new_source))
+                if found := changed_spans(old_source[old_skip:], new_source[new_skip:]):
+                    spans[old] = (found[0][0] + old_skip, found[0][1] + old_skip)
+                    spans[new] = (found[1][0] + new_skip, found[1][1] + new_skip)
+        index += max(removed + added, 1)
+    return spans
+
+
 def render_plan(
     text: str,
     numbered_items: list[str],
@@ -727,6 +776,7 @@ def render_plan(
     folded_sections: Collection[str] = (),
     item_rows: list[int] | None = None,
     plain_subheadings: bool = False,
+    diff_colours: bool = False,
 ) -> tuple[list[Row], list[str], list[int | None], int]:
     """
     The plan as lines; the text of each line that can be selected, which are also added to
@@ -751,12 +801,19 @@ def render_plan(
     selectable: list[str] = []
     heading_of: list[int | None] = []
     current_heading = None
-    for source, in_code, is_plan_heading in visible:
+    spans = diff_line_spans(visible) if diff_colours else {}
+    for index, (source, in_code, is_plan_heading) in enumerate(visible):
         if not source.strip():
             if lines and (lines[-1].text or lines[-1].label == COMMENT_DRAFT_LABEL):
                 lines.append(Row("", 0))
             continue
         shown, attr = style_plan_line(source, in_code)
+        if diff_colours and in_code and (kind := source.lstrip("\u200b")[:1]) in ("+", "-"):
+            # Green or red, every row it wraps onto too, and not dimmed like the context.
+            attr = curses.color_pair(ADDED if kind == "+" else CONTRADICTED)
+            if index in spans:
+                start, end = (2 + at for at in spans[index])
+                shown = shown[:start] + CHANGED_SPAN_START + shown[start:end] + CHANGED_SPAN_END + shown[end:]
         if plain_subheadings and is_plan_heading and not source.startswith("# "):
             shown, attr = "  " + shown, 0
         item = source.strip()
@@ -1514,6 +1571,11 @@ def wrapped(lines: list[Row], width: int, sources: list[int] | None = None) -> l
     for index, line in enumerate(lines):
         indent = " " * (len(line.text) - len(line.text.lstrip()) + 2)
         parts = textwrap.wrap(line.text, width - 1, subsequent_indent=indent) or [""]
+        for i in range(len(parts) - 1):
+            # A changed span that goes on to the next row ends on this one and starts again there.
+            if parts[i].rfind(CHANGED_SPAN_START) > parts[i].rfind(CHANGED_SPAN_END):
+                parts[i] += CHANGED_SPAN_END
+                parts[i + 1] = parts[i + 1].replace(indent, indent + CHANGED_SPAN_START, 1) if parts[i + 1].startswith(indent) else CHANGED_SPAN_START + parts[i + 1]
         rows += [Row(part, line.attr) if i else line._replace(text=part) for i, part in enumerate(parts)]
         if sources is not None:
             sources += [index] * len(parts)
@@ -1938,18 +2000,20 @@ def draw(
         # mark from a fallback font it sits at another height than under the text.
         starts_with_request_mark = text.lstrip()[:1] in REQUEST_MARKS
         plain_width = len(text) - len(text.lstrip()) + (MARK_WIDTH if attr & curses.A_UNDERLINE and starts_with_request_mark else 0)
+        spans_text, text = text, text.replace(CHANGED_SPAN_START, "").replace(CHANGED_SPAN_END, "")
         screen.addnstr(y, gutter, text[:plain_width], max(width - gutter - 1, 0), attr & ~curses.A_UNDERLINE)
         screen.addnstr(y, gutter + plain_width, text[plain_width:], max(width - gutter - 1 - plain_width, 0), attr)
+        for found in re.finditer(f"{CHANGED_SPAN_START}([^{CHANGED_SPAN_END}]*){CHANGED_SPAN_END}", spans_text):
+            # Where a changed line differs from its pair, reversed.
+            x = gutter + found.start() - 2 * spans_text[: found.start()].count(CHANGED_SPAN_START)
+            if x < width - 1:
+                screen.addnstr(y, x, found[1], width - 1 - x, attr ^ curses.A_REVERSE)
         if colour_counts and text.startswith("  " + SIDE_BY_SIDE_MARK) and SIDE_BY_SIDE_DIVIDER in text:
             # A side-by-side row: the old half red where it was removed, the new half green where added.
             divider = text.index(SIDE_BY_SIDE_DIVIDER)
             for start, end, pair in ((3, divider, CONTRADICTED), (divider + len(SIDE_BY_SIDE_DIVIDER), len(text), ADDED)):
                 if text[start : start + 1] in "+-" and text[start : start + 1].strip() and gutter + start < width - 1:
                     screen.addnstr(y, gutter + start, text[start:end], max(width - gutter - start - 1, 0), attr & ~(curses.A_COLOR | curses.A_DIM) | curses.color_pair(pair))
-        elif colour_counts and text.startswith(("  +", "  -")) and attr & curses.A_DIM:
-            # An added or removed line of a diff, drawn as code: green or red, and not dimmed like the context.
-            pair = ADDED if text[2] == "+" else CONTRADICTED
-            screen.addnstr(y, gutter, text, max(width - gutter - 1, 0), attr & ~(curses.A_COLOR | curses.A_DIM) | curses.color_pair(pair))
         elif colour_counts and (counts := CHANGE_COUNTS_PATTERN.search(text)):
             for group, pair in ((1, ADDED), (2, CONTRADICTED)):
                 x = gutter + counts.start(group)
@@ -2298,7 +2362,7 @@ def main(screen: curses.window) -> None:
             # Only the status shows the questions, but they keep their numbers, so an @N names the same line in every tab.
             _, numbered_items, fold_key_by_line, _ = render(questions_only, width - left - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, picked_options=picked_options)
             lines = []
-            plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items, numbered, request_lines_by_item, selected if selecting and not tabs_focused else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change)
+            plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items, numbered, request_lines_by_item, selected if selecting and not tabs_focused else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change, diff_colours=changes_shown)
             if pending_hunk_index is not None and changes_shown:
                 hunk_indexes = [i for i, item in enumerate(plan_items) if item.startswith("### ")]
                 select_line = plan_items[hunk_indexes[pending_hunk_index if pending_hunk_index < 0 else min(pending_hunk_index, len(hunk_indexes) - 1)]] if hunk_indexes else None
@@ -2306,12 +2370,12 @@ def main(screen: curses.window) -> None:
             if select_line in plan_items:
                 selected, select_line, selected_plan_line, scroll_to_selection = plan_items.index(select_line), None, None, True
                 selecting = selecting_in[tab] = True
-                plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected if selecting and not tabs_focused else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change)
+                plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected if selecting and not tabs_focused else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change, diff_colours=changes_shown)
             if selecting and selected_plan_line is not None and plan_items[shown_selected] != selected_plan_line and (moved_to := plan_line_moved_to(selected_plan_line, selected, plan_items)) is not None:
                 # Claude rewrote the plan: the selection, and the comment being typed under it, stay on their line.
                 selected, scroll_to_selection = moved_to, True
                 # Drawn again; its lines are in numbered_items already.
-                plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected if selecting and not tabs_focused else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change)
+                plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected if selecting and not tabs_focused else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change, diff_colours=changes_shown)
             selected = shown_selected if selecting and not tabs_focused else min(selected, max(len(plan_items) - 1, 0))
             # Which selectable line each line of the plan is, by its index in lines, for a click to select it.
             item_of_line = {len(lines) + row: item for item, row in enumerate(plan_item_rows)}

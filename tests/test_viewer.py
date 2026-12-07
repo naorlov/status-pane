@@ -1462,6 +1462,33 @@ def session_with_two_hunks(home: Path) -> Path:
     return repo
 
 
+def test_a_long_changed_line_is_coloured_on_every_row_and_reverses_the_words_that_changed(home: Path) -> None:
+    write_steps(home, 2)
+    repo = session_with_two_hunks(home)
+    long_line = "the quick brown fox jumps over the lazy dog and keeps on running far beyond the {} hills\n"
+    (repo / "a.py").write_text(long_line.format("green"))
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "commit", "-qam", "Long line"], check=True)
+    head = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    status_file(home).with_suffix(".repos").write_text(json.dumps({str(repo): head}))
+    (repo / "a.py").write_text(long_line.format("purple"))
+    pane = Pane(home)
+    try:
+        pane.press("C-t", "C-t")
+        pane.wait_for(lambda text: "purple" in text)
+        styled = pane.text_with_styles().split("\n")
+        plain = [re.sub(r"\x1b\[[0-9;]*m", "", row) for row in styled]
+        added = next(i for i, row in enumerate(plain) if row.strip().startswith("+the quick"))
+        # The row the added line wraps onto is green too.
+        assert re.search(r"\x1b\[(\d+;)*32m", styled[added + 1]) and plain[added + 1].strip()
+        purple_row = next(row for row in styled if "purple" in re.sub(r"\x1b\[[0-9;]*m", "", row))
+        assert re.search(r"\x1b\[(\d+;)*7(;\d+)*mpurple", purple_row)
+        green_row = next(row for row in styled if "green" in re.sub(r"\x1b\[[0-9;]*m", "", row))
+        assert re.search(r"\x1b\[(\d+;)*7(;\d+)*mgreen", green_row)
+    finally:
+        pane.close()
+
+
 def selected_row(pane: Pane) -> str:
     row = next((row for row in pane.text_with_styles().split("\n")[1:] if re.search(r"\x1b\[(\d+;)*7m", row)), "")
     # Without the marks the gutter may draw on it: ◀ for the hidden file list, ↑↓ for more lines.
