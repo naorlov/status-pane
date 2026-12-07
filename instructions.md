@@ -30,6 +30,10 @@ watches it live. Keep the status file consistent, not only up to date:
 - Tick a step `[x]` in the same edit that ticks its last substep.
 - While you work, keep exactly one top-level step at `[>]`; when your turn ends with work
   left, mark that step `[~]` instead, and `[>]` again when you resume.
+- Don't end a turn with work left just because a request from the pane was handled: go back to
+  the current step. End it only when you need something from the user, and then say what under
+  Waiting on you; the status-gate hook blocks a turn that ends with a step in progress and
+  nothing there.
 - Don't number steps.
 - When a step finishes, read the whole file and rewrite it, rather than patching one line.
 
