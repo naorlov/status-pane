@@ -1343,6 +1343,9 @@ def test_a_wide_pane_shows_the_file_list_beside_the_diff(home: Path) -> None:
         assert "+notes" in pane.text()
         pane.press("Left", "Up")
         pane.wait_for(lambda text: "+three" in text and "+notes" not in text)
+        notes_row = next(i for i, row in enumerate(pane.rows()) if "notes.md · new" in row)
+        pane.tmux("send-keys", "-l", click_row(notes_row))
+        pane.wait_for(lambda text: "+notes" in text and "+three" not in text)
     finally:
         pane.close()
 

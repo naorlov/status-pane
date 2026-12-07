@@ -1050,22 +1050,28 @@ def directory_tree(files: list[ChangesTabFile]) -> list[tuple[int, str, ChangesT
     return rows
 
 
-def file_list_rows(files: list[ChangesTabFile], current: tuple[Path, str] | None, focused: bool, width: int) -> tuple[list[tuple[str, int]], int]:
+def file_list_rows(
+    files: list[ChangesTabFile], current: tuple[Path, str] | None, focused: bool, width: int
+) -> tuple[list[tuple[str, int]], int, list[tuple[Path, str] | None]]:
     """
     The Changes tab's list of files as a directory tree: ● on one changed since its review, ✓ on
     one reviewed as it is, each with its counts; under a heading per repo when there are several.
-    The current file is reversed while the list has the focus, else bold. Also returns its row.
+    The current file is reversed while the list has the focus, else bold. Also returns its row,
+    and the file on each row, None on a heading or a directory.
     """
     rows: list[tuple[str, int]] = []
+    row_files: list[tuple[Path, str] | None] = []
     current_row = 0
     several_repos = len({file.root for file in files}) > 1
     for root in dict.fromkeys(file.root for file in files):
         if several_repos:
             rows.append((f" {root.name}", curses.A_BOLD | curses.A_UNDERLINE))
+            row_files.append(None)
         for depth, name, file in directory_tree([file for file in files if file.root == root]):
             indent = "  " * depth
             if file is None:
                 rows.append((f"   {indent}{name}"[:width], curses.A_DIM))
+                row_files.append(None)
                 continue
             mark = "✓" if file.reviewed else "●" if file.ever_reviewed else " "
             tail = " · reviewed" if file.reviewed else f" ·{GLUE}{counts(file)}"
@@ -1075,7 +1081,8 @@ def file_list_rows(files: list[ChangesTabFile], current: tuple[Path, str] | None
             if (file.root, file.path) == current:
                 attr, current_row = curses.A_REVERSE if focused else curses.A_BOLD, len(rows)
             rows.append((f" {mark} {indent}{shown_name}{tail}"[:width], attr))
-    return rows or [(" No files", curses.A_DIM)], current_row
+            row_files.append((file.root, file.path))
+    return (rows, current_row, row_files) if rows else ([(" No files", curses.A_DIM)], 0, [None])
 
 
 def review_rows(requests: list[tuple], width: int) -> list[Row]:
@@ -2233,11 +2240,14 @@ def main(screen: curses.window) -> None:
         if list_covers_body:
             scroll = 0
         shown = draw(screen, [] if list_covers_body else body, bottom, scroll, header_rows, colour_counts=changes_shown, left=left)
+        # The files on the list's rows as drawn, from its first shown, so a click can pick one.
+        shown_list_files: list[tuple[Path, str] | None] = []
         if left or list_covers_body:
             list_width = (left - 1) if left else width - 1
-            list_rows, current_row = file_list_rows(files_in_scope, current_file, list_focused, list_width)
+            list_rows, current_row, row_files = file_list_rows(files_in_scope, current_file, list_focused, list_width)
             list_height = height - len(bottom) - len(header_rows)
             first = max(0, min(current_row - list_height // 2, len(list_rows) - list_height))
+            shown_list_files = row_files[first : first + list_height]
             for y, (text, attr) in enumerate(list_rows[first : first + list_height], len(header_rows)):
                 screen.addnstr(y, 0, text.ljust(list_width), list_width, attr)
             for y in range(len(header_rows), len(header_rows) + list_height) if left else ():
@@ -2308,6 +2318,14 @@ def main(screen: curses.window) -> None:
                     plan_shown, changes_shown = clicked_tab == "Plan", clicked_tab == "Changes"
                     selected, scroll, scroll_to_selection, opened_change, plan_list_shown = 0, 0, True, None, False
                 clicked_row = None if clicked_row is None else clicked_row - len(header_rows)
+                in_list = clicked_row is not None and shown_list_files and (list_covers_body or clicked_column < left)
+                if in_list:
+                    # A click on a file shows its diff; beside the diff the list keeps the focus, else the diff takes its place.
+                    if 0 <= clicked_row < len(shown_list_files) and (clicked_file := shown_list_files[clicked_row]):
+                        current_file, list_focused, selected, scroll, scroll_to_selection = clicked_file, bool(left), 0, 0, True
+                    clicked_row = None
+                elif clicked_row is not None and left and not clicked_tab:
+                    list_focused = False
                 scroll += rows
                 clicked_text = shown[clicked_row][0].strip() if clicked_row is not None and 0 <= clicked_row < len(shown) else ""
                 clicked_body_row = next((i for i, row in enumerate(body) if row is shown[clicked_row]), None) if clicked_text else None
