@@ -1227,7 +1227,7 @@ SHORTCUTS_TEXT = [
     "Ctrl+T      the next tab: Status, Plan, Changes",
     "Ctrl+R      switch the tab between selecting lines and typing requests",
     "Ctrl+↑↓     earlier requests, in either mode; ↑↓ too while typing; /history lists them",
-    "Ctrl+F      Changes: the file list, and back to the diff",
+    "Ctrl+F      Changes: the file list, and back to the diff; ← and → too",
     "Ctrl+N/P    Changes: the next or previous file",
     "Ctrl+Y      Changes: mark the file, or the commit, reviewed",
     "Ctrl+S      Changes: since review, uncommitted, commits",
@@ -2444,6 +2444,9 @@ def main(screen: curses.window) -> None:
                 current_file, list_focused, opened_change, selected, scroll, scroll_to_selection = None, False, None, 0, 0, True
             elif changes_shown and shown_file and not opened_change and key == "\x06":
                 list_focused = not list_focused
+            # ← and → go between the file list and a file's diff, in place of folding a section of the diff.
+            elif changes_shown and shown_file and not opened_change and not line.draft and not answer_box and key in (curses.KEY_LEFT, curses.KEY_RIGHT):
+                list_focused = key == curses.KEY_LEFT
             elif changes_shown and shown_file and not opened_change and (key in ("\x0e", "\x10") or list_focused and not answer_box and key in (curses.KEY_UP, curses.KEY_DOWN)):
                 step = 1 if key in ("\x0e", curses.KEY_DOWN) else -1
                 current_file = file_keys[min(max(file_keys.index(current_file) + step, 0), len(file_keys) - 1)]

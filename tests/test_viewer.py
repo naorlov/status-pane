@@ -1338,6 +1338,11 @@ def test_a_wide_pane_shows_the_file_list_beside_the_diff(home: Path) -> None:
         assert any("parser.py · +2 −0" in row and "│" in row for row in rows)
         pane.press("C-f", "Down")
         pane.wait_for(lambda text: "+notes" in text and "+three" not in text)
+        pane.press("Right", "Up")
+        time.sleep(0.5)
+        assert "+notes" in pane.text()
+        pane.press("Left", "Up")
+        pane.wait_for(lambda text: "+three" in text and "+notes" not in text)
     finally:
         pane.close()
 
