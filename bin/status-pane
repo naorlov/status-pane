@@ -3094,7 +3094,11 @@ def main(screen: curses.window) -> None:
         if text_box:
             draw_answer_box(screen, text_box_rows(*text_box, width - 1), height - len(bottom))
         if commands:
-            for y, (text, attr) in enumerate(command_rows(commands, command_choice, width - 1), height - len(bottom) - len(commands)):
+            # On a short pane the menu shows as many commands as fit, scrolled to the one chosen.
+            menu_height = min(len(commands), max(height - len(bottom) - len(header_rows), 1))
+            menu_scroll = min(max(command_choice - menu_height + 1, 0), len(commands) - menu_height)
+            menu_rows = command_rows(commands, command_choice, width - 1)[menu_scroll : menu_scroll + menu_height]
+            for y, (text, attr) in enumerate(menu_rows, max(height - len(bottom) - menu_height, 0)):
                 screen.addstr(y, 0, text, attr)
         # The selected line shows where a comment goes; the cursor shows only once one is typed.
         try:

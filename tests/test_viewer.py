@@ -1183,6 +1183,19 @@ def test_backspace_joins_lines_and_discard_after_esc_deletes_the_draft(home: Pat
         pane.close()
 
 
+def test_the_command_menu_fits_a_pane_too_short_for_all_its_commands(home: Path) -> None:
+    write_steps(home, 2)
+    pane = Pane(home)
+    try:
+        pane.tmux("resize-window", "-y", "10")
+        pane.type("/")
+        pane.wait_for(lambda text: "/new-plan" in text and "/shortcuts" not in text)
+        pane.press(*["Down"] * 12)
+        pane.wait_for(lambda text: "❯ /dev-update        Restart the pane" in text)
+    finally:
+        pane.close()
+
+
 def test_slash_new_plan_opens_a_new_draft_from_the_status(home: Path) -> None:
     write_steps(home, 2)
     pane = Pane(home)
