@@ -1022,27 +1022,59 @@ def changes_status_rows(
     return [(" " * LABEL_GUTTER_WIDTH + " · ".join(parts), curses.A_BOLD), ("─" * width, curses.A_DIM)]
 
 
+def directory_tree(files: list[ChangesTabFile]) -> list[tuple[int, str, ChangesTabFile | None]]:
+    """
+    The files, sorted by path, as a tree: (depth, name, file) for a file, (depth, "dir/", None) for
+    a directory; a directory whose only entry is another directory shares its row, as "a/b/".
+    """
+    tree: dict = {}
+    for file in files:
+        *directories, name = file.path.split("/")
+        node = tree
+        for directory in directories:
+            node = node.setdefault(directory + "/", {})
+        node[name] = file
+    rows: list[tuple[int, str, ChangesTabFile | None]] = []
+
+    def walk(node: dict, depth: int) -> None:
+        for name, entry in node.items():
+            if isinstance(entry, ChangesTabFile):
+                rows.append((depth, name, entry))
+                continue
+            while len(entry) == 1 and isinstance(only := next(iter(entry.values())), dict):
+                name, entry = name + next(iter(entry)), only
+            rows.append((depth, name, None))
+            walk(entry, depth + 1)
+
+    walk(tree, 0)
+    return rows
+
+
 def file_list_rows(files: list[ChangesTabFile], current: tuple[Path, str] | None, focused: bool, width: int) -> tuple[list[tuple[str, int]], int]:
     """
-    The Changes tab's list of files: ● on one changed since its review, ✓ on one reviewed as it is,
-    each with its counts; under a heading per repo when there are several. The current file is
-    reversed while the list has the focus, else bold. Also returns the current file's row.
+    The Changes tab's list of files as a directory tree: ● on one changed since its review, ✓ on
+    one reviewed as it is, each with its counts; under a heading per repo when there are several.
+    The current file is reversed while the list has the focus, else bold. Also returns its row.
     """
     rows: list[tuple[str, int]] = []
     current_row = 0
     several_repos = len({file.root for file in files}) > 1
-    root = None
-    for file in files:
-        if several_repos and file.root != root:
-            root = file.root
+    for root in dict.fromkeys(file.root for file in files):
+        if several_repos:
             rows.append((f" {root.name}", curses.A_BOLD | curses.A_UNDERLINE))
-        mark = "✓" if file.reviewed else "●" if file.ever_reviewed else " "
-        tail = " · reviewed" if file.reviewed else f" ·{GLUE}{counts(file)}"
-        name = file.path if len(file.path) + len(tail) + 3 <= width else "…" + file.path[-max(width - len(tail) - 4, 1) :]
-        attr = curses.A_DIM if file.reviewed else 0
-        if (file.root, file.path) == current:
-            attr, current_row = curses.A_REVERSE if focused else curses.A_BOLD, len(rows)
-        rows.append((f" {mark} {name}{tail}"[:width], attr))
+        for depth, name, file in directory_tree([file for file in files if file.root == root]):
+            indent = "  " * depth
+            if file is None:
+                rows.append((f"   {indent}{name}"[:width], curses.A_DIM))
+                continue
+            mark = "✓" if file.reviewed else "●" if file.ever_reviewed else " "
+            tail = " · reviewed" if file.reviewed else f" ·{GLUE}{counts(file)}"
+            room = width - len(indent) - len(tail) - 3
+            shown_name = name if len(name) <= room else "…" + name[-max(room - 1, 1) :]
+            attr = curses.A_DIM if file.reviewed else 0
+            if (file.root, file.path) == current:
+                attr, current_row = curses.A_REVERSE if focused else curses.A_BOLD, len(rows)
+            rows.append((f" {mark} {indent}{shown_name}{tail}"[:width], attr))
     return rows or [(" No files", curses.A_DIM)], current_row
 
 
@@ -1976,7 +2008,11 @@ def main(screen: curses.window) -> None:
             files_in_scope = [
                 file
                 for repo in repos
-                for file in (repo.files_since_review if changes_scope == "since_review" else [ChangesTabFile(repo.root, f.path, f.added, f.removed, "HEAD") for f in repo.uncommitted])
+                # By path, so Ctrl+N goes through the files in the order of the tree.
+                for file in sorted(
+                    repo.files_since_review if changes_scope == "since_review" else [ChangesTabFile(repo.root, f.path, f.added, f.removed, "HEAD") for f in repo.uncommitted],
+                    key=lambda file: file.path,
+                )
             ]
             file_keys = [(file.root, file.path) for file in files_in_scope]
             if current_file not in file_keys:

@@ -94,7 +94,8 @@ from the version you last reviewed, or from where the session started if you hav
 uncommitted work together. It shows the first file you haven't reviewed.
 
 - Ctrl+N and Ctrl+P show the next and previous file.
-- Ctrl+F switches to the file list and back: ↑↓ pick a file, Enter shows its diff, typing comments on
+- Ctrl+F switches to the file list and back. The list is a directory tree, a chain of directories
+  with nothing else in them on one row, and Ctrl+N goes through it in order. ↑↓ pick a file, Enter shows its diff, typing comments on
   the file. From 120 columns the list stays on the left beside the diff, and Ctrl+F moves the focus
   between them; `STATUS_PANE_DIFF=wide`, `narrow` or a width overrides where that starts, and `/split` turns the
   list beside the diff on or off in a running pane.

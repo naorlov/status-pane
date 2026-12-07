@@ -1213,9 +1213,10 @@ def session_with_changes(home: Path, subject: str = "Add the parser") -> tuple[P
     run("commit", "-q", "-am", subject)
     session_commit = run("rev-parse", "--short", "HEAD").strip()
     (repo / "parser.py").write_text("one\ntwo\nthree\n")
-    (repo / "notes.md").write_text("notes\n")
+    (repo / "tests").mkdir()
+    (repo / "tests" / "notes.md").write_text("notes\n")
     status_file(home).with_suffix(".repos").write_text(json.dumps({str(repo): start}))
-    edits = [{"type": "tool_use", "name": "Edit", "input": {"file_path": str(repo / "parser.py")}}, {"type": "tool_use", "name": "Write", "input": {"file_path": str(repo / "notes.md")}}]
+    edits = [{"type": "tool_use", "name": "Edit", "input": {"file_path": str(repo / "parser.py")}}, {"type": "tool_use", "name": "Write", "input": {"file_path": str(repo / "tests" / "notes.md")}}]
     transcript = home / ".claude" / "projects" / "p" / f"{SESSION}.jsonl"
     transcript.parent.mkdir(parents=True)
     transcript.write_text(json.dumps({"cwd": str(repo), "timestamp": "2026-12-07T10:00:00Z", "message": {"content": edits}}) + "\n")
@@ -1274,6 +1275,7 @@ def test_the_changes_tab_opens_on_the_diff_since_the_session_started_and_moves_b
         pane.wait_for(lambda text: "+notes" in text and "+three" not in text)
         pane.press("C-f")
         text = pane.wait_for(lambda text: "parser.py · +2 −0" in text and "notes.md · new" in text and "+notes" not in text)
+        assert re.search(r"^ +tests/\n +notes\.md · new", text, flags=re.M)
         pane.press("Up")
         pane.type("and this?")
         pane.press("Enter")
@@ -1517,7 +1519,7 @@ def test_slash_review_all_marks_every_file_reviewed(home: Path) -> None:
         pane.type("/review-all")
         pane.press("Enter")
         pane.press("C-f")
-        pane.wait_for(lambda text: "✓ parser.py · reviewed" in text and "✓ notes.md · reviewed" in text)
+        pane.wait_for(lambda text: "✓ parser.py · reviewed" in text and re.search(r"✓ +notes\.md · reviewed", text))
     finally:
         pane.close()
 
