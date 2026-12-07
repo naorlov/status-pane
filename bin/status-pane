@@ -262,6 +262,20 @@ def store_blob_on_disk(root: Path, path: str) -> str:
     return git(root, "hash-object", "-w", "--", path).strip() if (root / path).is_file() else ""
 
 
+def store_blobs_on_disk(files: list[ChangesTabFile]) -> dict[tuple[Path, str], str]:
+    """``store_blob_on_disk()`` for many files, one git call per repo; files that are gone are left out."""
+    blobs: dict[tuple[Path, str], str] = {}
+    for root, in_repo in itertools.groupby(sorted({(file.root, file.path) for file in files}), key=lambda key: key[0]):
+        paths = [path for _, path in in_repo if (root / path).is_file()]
+        try:
+            stored = subprocess.run(["git", "-C", str(root), "hash-object", "-w", "--stdin-paths"], input="\n".join(paths), capture_output=True, text=True, timeout=10).stdout.split()
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if len(stored) == len(paths):
+            blobs.update({(root, path): blob for path, blob in zip(paths, stored)})
+    return blobs
+
+
 def file_diff(file: ChangesTabFile, scope: str) -> str:
     """The file's diff: against HEAD for the uncommitted scope, else from its base to what is on disk."""
     root, path = file.root, file.path
@@ -2197,6 +2211,15 @@ def main(screen: curses.window) -> None:
     def mark_reviewed_now(versions: dict[tuple[Path, str], str]) -> None:
         mark_reviewed(path, versions)
         reviewed_at.update(dict.fromkeys(versions, time.time()))
+
+    def review_files_now(files: list[ChangesTabFile]) -> None:
+        """The files as they are on disk become their last review, shown so before the next read."""
+        blobs = store_blobs_on_disk(files)
+        for file in files:
+            if blob := blobs.get((file.root, file.path)):
+                file.base, file.added, file.removed, file.reviewed, file.ever_reviewed = blob, "0", "0", True, True
+        mark_reviewed_now(blobs)
+        session_changes.read_at = 0
     diffs: dict[tuple[Path, str], tuple[float, tuple[str, ChangeLines]]] = {}
     selected = command_choice = 0
     # The title and paragraphs of the box /help or /shortcuts opened, until a key closes it.
@@ -2619,8 +2642,7 @@ def main(screen: curses.window) -> None:
                 elif report is None and plan_shown and not line.draft:
                     plan_shown, selected, scroll, scroll_to_selection = False, 0, 0, True
                 if report in REVIEW_ALL_KEY_REPORTS and changes_shown and files_in_scope:
-                    mark_reviewed_now({(file.root, file.path): blob for file in files_in_scope if (blob := store_blob_on_disk(file.root, file.path))})
-                    session_changes.read_at = 0
+                    review_files_now(files_in_scope)
                 rows, clicked_row, clicked_column = parse_mouse_report(report or "")
                 clicked_tab = next((tab for start, end, tab in tab_spans if start <= clicked_column < end), None) if clicked_row == 0 else None
                 if clicked_tab:
@@ -2721,9 +2743,7 @@ def main(screen: curses.window) -> None:
                     line.save_draft()
                 elif command == "/review-all":
                     # Every file in the list, as it is on disk now.
-                    blobs = {(file.root, file.path): store_blob_on_disk(file.root, file.path) for file in files_in_scope}
-                    mark_reviewed_now({key: blob for key, blob in blobs.items() if blob})
-                    session_changes.read_at = 0
+                    review_files_now(files_in_scope)
                     line.draft, line.cursor = "", 0
                     line.save_draft()
                 elif command == "/side-by-side":
@@ -2880,12 +2900,7 @@ def main(screen: curses.window) -> None:
                 elif shown_file and not opened_change:
                     # The files as they are on disk become their last review, and the next file not yet reviewed is shown.
                     files_to_review = files_under(files_in_scope, current_directory) if current_directory else [shown_file]
-                    blobs = {}
-                    for file in files_to_review:
-                        if blob := store_blob_on_disk(file.root, file.path):
-                            blobs[(file.root, file.path)] = blob
-                            file.base, file.added, file.removed, file.reviewed, file.ever_reviewed = blob, "0", "0", True, True
-                    mark_reviewed_now(blobs)
+                    review_files_now(files_to_review)
                     current_directory = None
                     index = file_keys.index((files_to_review[-1].root, files_to_review[-1].path))
                     current_file = next((candidate for candidate, file in zip(file_keys[index + 1 :] + file_keys[:index], files_in_scope[index + 1 :] + files_in_scope[:index]) if not file.reviewed), current_file)
