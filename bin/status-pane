@@ -577,6 +577,7 @@ def render_plan(
     selected: int,
     mentioned: Collection[int] = (),
     folded_sections: Collection[str] = (),
+    item_rows: list[int] | None = None,
 ) -> tuple[list[Row], list[str], list[int | None], int]:
     """
     The plan as lines; the text of each line that can be selected, which are also added to
@@ -584,7 +585,8 @@ def render_plan(
     kept within them. The pending requests about a line are drawn under it, and after them, under
     the ``selected`` line, a placeholder labelled COMMENT_DRAFT_LABEL for the comment being typed. The
     lines at the ``mentioned`` indexes are highlighted like the selected one. A heading in
-    ``folded_sections`` hides its section, up to the next heading of its level or above.
+    ``folded_sections`` hides its section, up to the next heading of its level or above. ``item_rows``,
+    if given, gets the index in the lines of each line that can be selected.
     """
     visible: list[tuple[str, bool, bool]] = []
     folded_level = None
@@ -611,6 +613,8 @@ def render_plan(
         if len(selectable) == selected or len(selectable) in mentioned:
             attr |= curses.A_REVERSE
         folded = is_plan_heading and item in folded_sections
+        if item_rows is not None:
+            item_rows.append(len(lines))
         lines.append(Row(shown, attr, f"@{len(numbered_items)}" if numbered else "", "▶" if folded else ""))
         lines.extend(Row(f"{indent}{words}", request_attr, "", note) for words, request_attr, note in request_lines_by_item.get(item, []))
         if len(selectable) == selected:
@@ -1022,13 +1026,18 @@ def clipboard_image() -> tuple[bytes, str] | None:
     return (image, "jpg" if kind == "jpeg" else kind) if image else None
 
 
-def wrapped(lines: list[Row], width: int) -> list[Row]:
-    """The lines as rows that fit ``width``; a line's label and margin note stay with its first row."""
+def wrapped(lines: list[Row], width: int, sources: list[int] | None = None) -> list[Row]:
+    """
+    The lines as rows that fit ``width``; a line's label and margin note stay with its first row.
+    ``sources``, if given, gets the index of the line each row comes from.
+    """
     rows = []
-    for line in lines:
+    for index, line in enumerate(lines):
         indent = " " * (len(line.text) - len(line.text.lstrip()) + 2)
         parts = textwrap.wrap(line.text, width - 1, subsequent_indent=indent) or [""]
         rows += [Row(part, line.attr) if i else line._replace(text=part) for i, part in enumerate(parts)]
+        if sources is not None:
+            sources += [index] * len(parts)
     return rows
 
 
@@ -1633,15 +1642,17 @@ def main(screen: curses.window) -> None:
         if plan_text is not None:
             questions_only = Status(waiting_on_you=status.waiting_on_you if status else [])
             lines, numbered_items, fold_key_by_line, _ = render(questions_only, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, picked_options=picked_options)
-            plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items, numbered, request_lines_by_item, selected, mentioned, folded_sections)
+            plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items, numbered, request_lines_by_item, selected, mentioned, folded_sections, item_rows=(plan_item_rows := []))
             if select_line in plan_items:
                 selected, select_line, selected_plan_line, scroll_to_selection = plan_items.index(select_line), None, None, True
-                plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected, mentioned, folded_sections)
+                plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected, mentioned, folded_sections, item_rows=(plan_item_rows := []))
             if selected_plan_line is not None and plan_items[selected] != selected_plan_line and (moved_to := plan_line_moved_to(selected_plan_line, selected, plan_items)) is not None:
                 # Claude rewrote the plan: the selection, and the comment being typed under it, stay on their line.
                 selected, scroll_to_selection = moved_to, True
                 # Drawn again; its lines are in numbered_items already.
-                plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected, mentioned, folded_sections)
+                plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected, mentioned, folded_sections, item_rows=(plan_item_rows := []))
+            # Which selectable line each line of the plan is, by its index in lines, for a click to select it.
+            item_of_line = {len(lines) + row: item for item, row in enumerate(plan_item_rows)}
             lines += plan_rows
         else:
             durations = step_times.durations(status, time.time()) if status else {}
@@ -1653,7 +1664,7 @@ def main(screen: curses.window) -> None:
                 selected_key = question if question in rendered[3] else current_step if current_step in rendered[3] else rendered[3][0]
                 rendered = render(status, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, opened_folds, durations, picked_options, selected_key)
             lines, numbered_items, fold_key_by_line, status_selectable = rendered
-        body = wrapped(lines, width - LABEL_GUTTER_WIDTH)
+        body = wrapped(lines, width - LABEL_GUTTER_WIDTH, body_sources := [])
         # The comment being typed goes under the selected line, in place of the placeholder render_plan left there.
         draft_at = next((i for i, row in enumerate(body) if row.label == COMMENT_DRAFT_LABEL), None)
         # A command is no comment on a line, so it is typed in the input line at the bottom.
@@ -1666,6 +1677,7 @@ def main(screen: curses.window) -> None:
                 for i in range(0, len(line.draft) + 1, draft_width)
             ] if line.draft and typing_inline else []
             body[draft_at : draft_at + 1] = comment_rows
+            body_sources[draft_at : draft_at + 1] = body_sources[draft_at : draft_at + 1] * len(comment_rows)
             cursor_row = comment_rows[0] if comment_rows else body[draft_at - 1]
             cursor_x = LABEL_GUTTER_WIDTH + (draft_indent + MARK_WIDTH + line.cursor % draft_width if comment_rows else draft_indent - 2)
         # A comment on the plan shows only with the plan, and any other request only with the status.
@@ -1780,6 +1792,16 @@ def main(screen: curses.window) -> None:
                 clicked_row = None if clicked_row is None else clicked_row - len(header_rows)
                 scroll += rows
                 clicked_text = shown[clicked_row][0].strip() if clicked_row is not None and 0 <= clicked_row < len(shown) else ""
+                clicked_body_row = next((i for i, row in enumerate(body) if row is shown[clicked_row]), None) if clicked_text else None
+                clicked_item = item_of_line.get(body_sources[clicked_body_row]) if plan_items and clicked_body_row is not None else None
+                if clicked_item is not None and clicked_item == selected and changes_shown and not opened_change and (
+                    change_line := selected_change_line(change_lines, plan_items, plan_heading_of, selected)
+                ) and change_line.opens is not None:
+                    # A click on the selected line opens it, as Enter does.
+                    opened_change, list_selected, selected, scroll = (change_line.root, change_line.opens), selected, 0, 0
+                    select_line, scroll_to_selection = f"## {change_line.path}" if change_line.path else None, True
+                elif clicked_item is not None:
+                    selected = clicked_item
                 # A row that a long step wraps onto is the start of that step's line only on its first row.
                 fold_key = next((key for line, key in fold_key_by_line.items() if clicked_text and line.startswith(clicked_text)), None)
                 if fold_key:

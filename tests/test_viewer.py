@@ -1296,3 +1296,19 @@ def test_with_selection_on_a_comment_typed_straight_after_a_reference_drops_the_
         assert status_file(home).with_suffix(".inbox").read_text() == '@6 ("D1") why?\n'
     finally:
         pane.close()
+
+
+def test_a_click_selects_a_line_of_the_changes_and_a_second_click_opens_its_commit(home: Path) -> None:
+    write_steps(home, 2)
+    _, session_commit = session_with_changes(home)
+    pane = Pane(home)
+    try:
+        pane.press("C-d")
+        rows = pane.wait_for(lambda text: "Add the parser" in text).split("\n")
+        commit_row = next(i for i, row in enumerate(rows) if "Add the parser" in row)
+        pane.tmux("send-keys", "-l", click_row(commit_row))
+        pane.wait_for(lambda text: any("Add the parser" in row for row in highlighted_rows(pane)))
+        pane.tmux("send-keys", "-l", click_row(commit_row))
+        pane.wait_for(lambda text: f"Commit {session_commit}" in text)
+    finally:
+        pane.close()

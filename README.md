@@ -83,6 +83,8 @@ each hunk, added lines green and removed ones red. A comment on a line names it,
 `@commit <hash> <path>:<line> ("the line") …`, or `@file <path>:<line> …` for an uncommitted one;
 on a removed line, the line number is the old one, marked `(old)`. Esc goes back to the list.
 
+In the plan and the changes, a click selects a line; a click on a selected commit opens it.
+
 ## Plan mode
 
 Ask the agent for a plan to review and it writes one, ADR-like, to
