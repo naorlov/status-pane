@@ -147,7 +147,8 @@ newest first; Enter opens one.
 The top line holds three tabs, Status, Plan and Changes, the one shown underlined, each with how many
 things wait in it: questions in the status, open questions in the plan, comments on the changes.
 Ctrl+T moves to the next tab, round from the last; a click on a tab, or `/status`, `/plan` or
-`/changes`, goes straight to it. The Plan tab is there even before there is a plan. Typing `/` lists the commands that apply, as in Claude Code: ↑/↓ choose, Tab completes, Enter
+`/changes`, goes straight to it. In select mode, ↑ from the first line selects the tabs: ←→ show
+the one before or after, and ↓ or Enter go back to its lines. The Plan tab is there even before there is a plan. Typing `/` lists the commands that apply, as in Claude Code: ↑/↓ choose, Tab completes, Enter
 runs. `/help` and `/shortcuts`, in the status view too, show what the pane does and its keys in a box
 that any key closes.
 

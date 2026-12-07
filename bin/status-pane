@@ -1248,7 +1248,7 @@ SHORTCUTS_TEXT = [
     "Ctrl+V      paste an image",
     "Ctrl+O      open or fold every run of finished steps, or every section of the plan or a diff",
     "Ctrl+A      approve the plan; /reject rejects it",
-    "Ctrl+T      the next tab: Status, Plan, Changes",
+    "Ctrl+T      the next tab: Status, Plan, Changes; or ↑ from the first line, then ←→",
     "Ctrl+R      switch the tab between selecting lines and typing requests",
     "Ctrl+↑↓     earlier requests, in either mode; ↑↓ too while typing; /history lists them",
     "Ctrl+F      Changes: the file list, and back to the diff; ← and → too",
@@ -1863,10 +1863,10 @@ TABS = ("Status", "Plan", "Changes")
 TAB_DIVIDER = "  │  "
 
 
-def tab_bar(current: str, waiting: dict[str, int]) -> tuple[list[tuple[str, int]], list[tuple[int, int, str]]]:
+def tab_bar(current: str, waiting: dict[str, int], focused: bool = False) -> tuple[list[tuple[str, int]], list[tuple[int, int, str]]]:
     """
-    The top line: each tab, the current one bold and underlined, with how many things wait in it; and
-    where each tab starts and ends, for a click.
+    The top line: each tab, the current one bold and underlined, reversed while ↑ has moved the
+    selection up to the tabs, with how many things wait in it; and where each tab starts and ends, for a click.
     """
     segments: list[tuple[str, int]] = [(" " * LABEL_GUTTER_WIDTH, 0)]
     spans = []
@@ -1875,7 +1875,7 @@ def tab_bar(current: str, waiting: dict[str, int]) -> tuple[list[tuple[str, int]
             segments.append(("   ", 0))
         start = sum(len(text) for text, _ in segments)
         label = tab + (f" ·{waiting[tab]}" if waiting.get(tab) else "")
-        segments.append((label, curses.A_BOLD | curses.A_UNDERLINE if tab == current else curses.A_DIM))
+        segments.append((label, (curses.A_REVERSE if focused else curses.A_BOLD | curses.A_UNDERLINE) if tab == current else curses.A_DIM))
         spans.append((start, start + len(label), tab))
     return segments, spans
 
@@ -1942,6 +1942,8 @@ def main(screen: curses.window) -> None:
     # The plan headings whose sections ← folded, by their text.
     folded_sections: set[str] = set()
     plan_shown = plan_was_under_review = scroll_to_selection = changes_shown = plan_list_shown = False
+    # Whether ↑ from the first line moved the selection up to the tabs, where ←→ pick one.
+    tabs_focused = False
     # The plan picked from the list of the session's plans; None shows the latest.
     chosen_plan: Path | None = None
     session_changes = SessionChanges(path.stem)
@@ -2195,7 +2197,7 @@ def main(screen: curses.window) -> None:
             "Plan": plan_open_question_count(plan_file.read_text()) if plan_under_review and plan_file.exists() else 0,
             "Changes": sum(bool(CHANGE_REFERENCE_PATTERN.match(request)) for request, *_ in requests),
         }
-        tabs, tab_spans = tab_bar(tab, waiting_in)
+        tabs, tab_spans = tab_bar(tab, waiting_in, tabs_focused)
         # The tabs, then the pause's line and the plan's or the changes', under one rule.
         view_rows = []
         if plan_text is not None:
@@ -2298,7 +2300,12 @@ def main(screen: curses.window) -> None:
                 key = screen.get_wch()
             except curses.error:
                 break
-            if text_box and text_box[0] == HISTORY_BOX_TITLE and isinstance(key, str) and key in "123456789" and int(key) <= len(line.history[-9:]):
+            # Any key but ←→ leaves the tabs, and ↓ or Enter do nothing else.
+            leaving_tabs = tabs_focused and key in (curses.KEY_DOWN, "\r", "\n", curses.KEY_ENTER)
+            tabs_focused = tabs_focused and key in (curses.KEY_LEFT, curses.KEY_RIGHT)
+            if leaving_tabs:
+                pass
+            elif text_box and text_box[0] == HISTORY_BOX_TITLE and isinstance(key, str) and key in "123456789" and int(key) <= len(line.history[-9:]):
                 # A request picked from the history box goes on the line, to edit or send.
                 line.draft = line.history[-9:][::-1][int(key) - 1]
                 line.cursor, text_box = len(line.draft), None
@@ -2484,6 +2491,23 @@ def main(screen: curses.window) -> None:
                 line.draft, line.cursor = "/approve", len("/approve")
                 line.save_draft()
                 command_choice = 0
+            elif tabs_focused and key in (curses.KEY_LEFT, curses.KEY_RIGHT):
+                shown_tab = TABS[min(max(TABS.index(tab) + (1 if key == curses.KEY_RIGHT else -1), 0), len(TABS) - 1)]
+                plan_shown, changes_shown = shown_tab == "Plan", shown_tab == "Changes"
+                selected, scroll, scroll_to_selection, opened_change, plan_list_shown = 0, 0, True, None, False
+                tab = shown_tab
+            elif (
+                key == curses.KEY_UP
+                and not line.draft
+                and not answer_box
+                and (selecting or list_focused)
+                and (
+                    (list_focused and (current_directory or current_file) == next((row_key for root, _, _, entry in file_list_entries(files_in_scope) if (row_key := list_row_key(root, entry))), None))
+                    or (not list_focused and plan_items and selected == 0)
+                    or (not list_focused and not plan_items and (not status_selectable or selected_key not in status_selectable or status_selectable.index(selected_key) == 0))
+                )
+            ):
+                tabs_focused = True
             elif changes_shown and key == "\x13":
                 changes_scope = SCOPES[(SCOPES.index(changes_scope) + 1) % len(SCOPES)]
                 current_file, list_focused, opened_change, selected, scroll, scroll_to_selection = None, False, None, 0, 0, True

@@ -875,6 +875,26 @@ def test_ctrl_t_without_a_plan_says_there_is_none(pane: Pane) -> None:
     pane.wait_for(lambda text: "/status" in text)
 
 
+def test_up_from_the_first_line_selects_the_tabs_and_left_and_right_pick_one(home: Path) -> None:
+    write_steps(home, 2)
+    session_with_changes(home)
+    pane = Pane(home)
+    try:
+        pane.press("C-t", "C-t")
+        pane.wait_for(lambda text: "+three" in text)
+        pane.press("Up")
+        pane.wait_for(lambda text: "Changes" in pane.text_with_styles().split("\n")[0] and re.search(r"\x1b\[(\d+;)*7m\s*Changes", pane.text_with_styles().split("\n")[0]))
+        pane.press("Left")
+        pane.wait_for(lambda text: "No plan in this session yet" in text)
+        pane.press("Right", "Down")
+        pane.wait_for(lambda text: "+three" in text and not re.search(r"\x1b\[(\d+;)*7m\s*Changes", pane.text_with_styles().split("\n")[0]))
+        pane.press("Down")
+        time.sleep(0.5)
+        assert "+three" in pane.text()
+    finally:
+        pane.close()
+
+
 def test_a_command_typed_in_a_plan_goes_in_the_input_line_at_the_bottom(home: Path) -> None:
     pane = open_plan(home)
     try:
