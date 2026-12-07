@@ -337,6 +337,8 @@ class SessionChanges:
     root_of_directory: dict[Path, Path | None] = field(default_factory=dict)
     read_at: float = 0
     repos: list[RepoChanges] = field(default_factory=list)
+    # Each repo's starting commit, by its root as a string, as kept in <session id>.repos.
+    start_commits: dict[str, str] = field(default_factory=dict)
     # Whether a read has finished, so an empty list means no changes rather than none read yet.
     has_read: bool = False
     reader: threading.Thread | None = None
@@ -447,7 +449,7 @@ class SessionChanges:
                 commits.append(Commit(commit_hash, subject, numstat_files(files)))
             if uncommitted or commits:
                 repos.append(RepoChanges(root, uncommitted, commits, self.read_files_since_review(root, start, uncommitted, reviewed_versions(status_file))))
-        self.repos, self.has_read = repos, True
+        self.repos, self.start_commits, self.has_read = repos, starts, True
         self.generation += 1
         return self.repos
 
@@ -710,6 +712,8 @@ def style_plan_line(source: str, in_code: bool) -> tuple[str, int]:
         return f"  {indent}{mark} {text}", curses.A_DIM if mark == "✓" else 0
     if source.startswith(">"):
         return "  │ " + source[1:].strip(), curses.A_DIM
+    if GRAPH_ROW_PATTERN.match(source):
+        return "  " + source.rstrip(), 0
     return "  " + source.strip(), 0
 
 
@@ -844,41 +848,114 @@ def add_change_line(change_lines: ChangeLines, heading: str, item: str, line: Ch
     change_lines[(heading, item, occurrence)] = line
 
 
-def changes_document(repos: list[RepoChanges], shown_path) -> tuple[str, ChangeLines]:
+# The characters of a commit graph's rows; a plan line starting with one keeps its indent.
+GRAPH_ROW_PATTERN = re.compile(r"^[│├┤╯╰╮╭─◉○◆@×~]")
+GIT_TO_JJ_GRAPH_CHARACTERS = str.maketrans({"*": "○", "o": "◆", "|": "│", "/": "╯", "\\": "╮", "_": "─"})
+JJ_GRAPH_TEMPLATE = (
+    'separate("\\x1f", change_id.shortest(8).prefix(), change_id.shortest(8).rest(), commit_id.shortest(8).prefix(),'
+    ' commit_id.shortest(8).rest(), author.name(), committer.timestamp().format("%H:%M"), commit_id) ++ "\\n"'
+    ' ++ if(description, description.first_line(), "(no description)") ++ "\\n"'
+)
+
+
+@dataclass
+class GraphRow:
+    """A row of a commit graph: its graph characters, and for a commit's first row its ids and the rest."""
+
+    graph: str
+    text: str = ""
+    commit: str = ""
+    # Each id shown, with how many of its first characters tell it apart in the repo.
+    ids: list[tuple[str, int]] = field(default_factory=list)
+
+
+def jj_graph_rows(root: Path, start: str) -> list[GraphRow] | None:
+    """The commits from ``start`` to the working copy as ``jj log`` draws them; None when jj can't."""
+    try:
+        output = subprocess.run(
+            ["jj", "log", "--no-pager", "--color", "never", "--ignore-working-copy", "-r", f"{start}::@", "-T", JJ_GRAPH_TEMPLATE],
+            cwd=root, capture_output=True, text=True, timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if output.returncode != 0:
+        return None
+    rows = []
+    for line in output.stdout.splitlines():
+        graph = re.match(r"[│├┤╯╰╮╭─◉○◆@×~ ]*", line)[0]
+        if "\x1f" not in line:
+            rows.append(GraphRow(graph, line[len(graph) :]))
+            continue
+        change_prefix, change_rest, commit_prefix, commit_rest, author, time_of_day, commit = line[len(graph) :].split("\x1f")
+        change_id, commit_id = change_prefix + change_rest, commit_prefix + commit_rest
+        rows.append(GraphRow(graph, f"{change_id} {commit_id}  {author} {time_of_day}", commit, [(change_id, len(change_prefix)), (commit_id, len(commit_prefix))]))
+    return rows
+
+
+def git_graph_rows(root: Path, start: str) -> list[GraphRow]:
+    """The commits from ``start`` to HEAD as ``git log --graph`` draws them, in jj's characters."""
+    output = git(root, "log", "--graph", "--boundary", "--abbrev=4", "--format=%x1f%h%x1f%H%x1f%an%x1f%ad%x1f%s", "--date=format:%H:%M", f"{start}..HEAD")
+    head = git(root, "rev-parse", "HEAD").strip()
+    rows = []
+    for line in output.splitlines():
+        graph, _, fields = line.partition("\x1f")
+        graph = graph.translate(GIT_TO_JJ_GRAPH_CHARACTERS)
+        if not fields:
+            rows.append(GraphRow(graph))
+            continue
+        short, commit, author, time_of_day, subject = fields.split("\x1f")
+        if commit == head:
+            graph = graph.replace("○", "@", 1)
+        rows.append(GraphRow(graph, f"{commit[:8]}  {author} {time_of_day}", commit, [(commit[:8], len(short))]))
+        rows.append(GraphRow(re.sub(r"[○◆@]", "│", graph).replace("╯", " ").replace("╮", " "), subject or "(no description)"))
+    return rows
+
+
+def commit_graph_document(
+    repos: list[RepoChanges], starts: dict[str, str], opened_commits: Collection[str], shown_path
+) -> tuple[str, ChangeLines, set[str], dict[str, int]]:
     """
-    The session's changes as Markdown, for render_plan: a heading for each repo, then its
-    uncommitted files and its commits, each a heading over its files; and what each line is.
+    The session's commits as a graph, for render_plan, from the commit before its first: each commit
+    a row with its ids, author and time, then its description, then, once opened with →, its files.
+    Also what each line is, the rows that start a commit, and the bold prefix of each id.
     """
-    if not repos:
-        return NO_CHANGES_TEXT, {}
     lines: list[str] = []
     change_lines: ChangeLines = {}
-
-    def add_files(heading: str, prefix: str, root: Path, files: list[ChangedFile], opens: str) -> None:
-        for file in files:
-            item = f"  - {file.path} ·{GLUE}{counts(file)}"
-            lines.append(item)
-            add_change_line(change_lines, heading, item.strip(), ChangeLine(f"{prefix}{shown_path(root / file.path)}", root, opens, file.path))
-        lines.append("")
-
+    commit_rows: set[str] = set()
+    unique_prefix_lengths: dict[str, int] = {}
     for repo in repos:
+        start = starts.get(str(repo.root), "")
+        if not start:
+            continue
         where = str(repo.root).replace(str(Path.home()), "~", 1)
         heading = f"# {repo.root.name} · {where}"
         lines += [heading, ""]
         add_change_line(change_lines, heading, heading, ChangeLine(f"@repo {where}", repo.root))
-        if repo.uncommitted:
-            heading = f"## {repo.root.name}: uncommitted · {len(repo.uncommitted)} file{'s' * (len(repo.uncommitted) > 1)}"
-            lines.append(heading)
-            add_change_line(change_lines, heading, heading, ChangeLine(f"@uncommitted {where}", repo.root, ""))
-            add_files(heading, "@file ", repo.root, repo.uncommitted, "")
-        for commit in repo.commits:
-            added = sum(int(file.added) for file in commit.files if file.added.isdigit())
-            removed = sum(int(file.removed) for file in commit.files if file.removed.isdigit())
-            heading = f"## {commit.hash} {commit.subject} ·{GLUE}+{added}{GLUE}−{removed}"
-            lines.append(heading)
-            add_change_line(change_lines, heading, heading, ChangeLine(f"@commit {commit.hash}", repo.root, commit.hash))
-            add_files(heading, f"@commit {commit.hash} ", repo.root, commit.files, commit.hash)
-    return "\n".join(lines), change_lines
+        rows = (jj_graph_rows(repo.root, start) if (repo.root / ".jj").is_dir() else None) or git_graph_rows(repo.root, start)
+        commit = ""
+        for row in rows:
+            item = (row.graph + row.text).rstrip()
+            lines.append(item)
+            if row.commit:
+                commit = row.commit[:8]
+                commit_rows.add(item)
+                unique_prefix_lengths.update(row.ids)
+                add_change_line(change_lines, heading, item, ChangeLine(f"@commit {commit}", repo.root, commit))
+                continue
+            if not row.text or not commit:
+                continue
+            add_change_line(change_lines, heading, item, ChangeLine(f"@commit {commit}:message", repo.root, commit))
+            if commit in opened_commits:
+                # The files under the description, as the graph's lines go on beside them.
+                indent = re.sub(r"[^│ ]", " ", row.graph)
+                touched = numstat_files(git(repo.root, "diff-tree", "--root", "--no-commit-id", "--numstat", "-r", commit))
+                for file in touched:
+                    file_item = f"{indent}  {file.path} ·{GLUE}{counts(file)}"
+                    lines.append(file_item)
+                    add_change_line(change_lines, heading, file_item.rstrip(), ChangeLine(f"@commit {commit} {shown_path(repo.root / file.path)}", repo.root, commit, file.path))
+            commit = ""
+        lines.append("")
+    return "\n".join(lines), change_lines, commit_rows, unique_prefix_lengths
 
 
 HUNK_PATTERN = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)")
@@ -1832,12 +1909,13 @@ def draw(
     header_rows: list[tuple[str, int]] = (),
     colour_counts: bool = False,
     left: int = 0,
+    unique_prefix_lengths: dict[str, int] | None = None,
 ) -> list[Row]:
     """
     The status from row ``scroll`` between the fixed ``header_rows`` and the fixed input area, with
     the rows visible_rows pins; returns the rows of ``body`` drawn. With ``colour_counts``, a line's
     closing +/− counts are drawn green and red. The body starts ``left`` columns in, leaving room
-    for a panel beside it.
+    for a panel beside it. Each id in ``unique_prefix_lengths`` has that many of its first characters bold.
     """
     height, width = usable_size(screen)
     screen.erase()
@@ -1872,6 +1950,9 @@ def draw(
                 x = gutter + counts.start(group)
                 if x < width - 1:
                     screen.addnstr(y, x, counts[group], width - 1 - x, attr & ~curses.A_COLOR | curses.color_pair(pair))
+        for found in re.finditer(r"\b[0-9a-z]{8}\b", text) if unique_prefix_lengths else ():
+            if (length := unique_prefix_lengths.get(found[0])) and gutter + found.start() < width - 1:
+                screen.addnstr(y, gutter + found.start(), found[0][:length], width - 1 - gutter - found.start(), attr | curses.A_BOLD)
         if label:
             screen.addstr(y, left, label.rjust(gutter - 1), curses.color_pair(ITEM_NUMBER))
         draw_margin_note(screen, y, margin_note, curses.A_DIM)
@@ -2032,6 +2113,11 @@ def main(screen: curses.window) -> None:
     hunk_to_top = False
     # Whether the list of plans beside the plan has the focus, as the file list beside a diff can.
     plan_list_focused = False
+    # The commits opened in the graph to show their files, by full hash; and the graph last built.
+    opened_commits: set[str] = set()
+    commit_graph: tuple[tuple, tuple[str, ChangeLines, set[str], dict[str, int]]] | None = None
+    commit_rows: set[str] = set()
+    unique_prefix_lengths: dict[str, int] = {}
     # When each file was reviewed in this pane, so it leaves Since review a while after.
     reviewed_at: dict[tuple[Path, str], float] = {}
 
@@ -2039,15 +2125,13 @@ def main(screen: curses.window) -> None:
         mark_reviewed(path, versions)
         reviewed_at.update(dict.fromkeys(versions, time.time()))
     diffs: dict[tuple[Path, str], tuple[float, tuple[str, ChangeLines]]] = {}
-    # Commit headings start folded, once each, so a fold opened by hand stays open.
-    seen_change_headings: set[str] = set()
     selected = command_choice = 0
     # The title and paragraphs of the box /help or /shortcuts opened, until a key closes it.
     text_box: tuple[str, list[str]] | None = None
     # What the viewer was showing before it reloaded itself on new code.
     if reloaded := json.loads(os.environ.pop(RELOAD_STATE_VARIABLE, "{}")):
         plan_shown, plan_was_under_review, selected, scroll = reloaded["plan_shown"], reloaded["plan_was_under_review"], reloaded["selected"], reloaded["scroll"]
-        changes_shown, seen_change_headings = reloaded.get("changes_shown", False), set(reloaded.get("seen_change_headings", []))
+        changes_shown = reloaded.get("changes_shown", False)
         plan_list_shown, chosen_plan = reloaded.get("plan_list_shown", False), Path(reloaded["chosen_plan"]) if reloaded.get("chosen_plan") else None
         selecting_in, selected_key, centred_scrolling, notify_level = reloaded["selecting_in"], reloaded["selected_key"], reloaded["centred_scrolling"], reloaded["notify_level"]
         review_in_status = reloaded.get("review_in_status", review_in_status)
@@ -2065,7 +2149,7 @@ def main(screen: curses.window) -> None:
             line, session_title, step_times = InputLine.for_status_file(path), SessionTitle(path.stem), StepTimes.for_status_file(path)
             scroll, status, answer_box = 0, None, None
             plan_text, plan_shown, plan_was_under_review, selected = None, False, False, 0
-            changes_shown, session_changes, seen_change_headings = False, SessionChanges(path.stem), set()
+            changes_shown, session_changes = False, SessionChanges(path.stem)
         title = session_title.read()
         if title != shown_title:
             sys.stdout.write(f"\x1b]0;{title}\x07")
@@ -2155,10 +2239,11 @@ def main(screen: curses.window) -> None:
                         file_diffs = {diff_key: file_diff_document(shown_file, file_diff(shown_file, changes_scope), session_changes.shown_path, half_width)}
                     plan_text, change_lines = file_diffs[diff_key]
             else:
-                plan_text, change_lines = changes_document([RepoChanges(repo.root, [], repo.commits) for repo in repos if repo.commits], session_changes.shown_path)
-                commit_headings = {heading for heading, item, _ in change_lines if heading == item and heading.startswith("## ") and ": uncommitted · " not in heading}
-                folded_sections |= commit_headings - seen_change_headings
-                seen_change_headings |= commit_headings
+                graph_key = (session_changes.generation, frozenset(opened_commits))
+                if commit_graph is None or commit_graph[0] != graph_key:
+                    commit_graph = (graph_key, commit_graph_document([repo for repo in repos if repo.commits], session_changes.start_commits, opened_commits, session_changes.shown_path))
+                plan_text, change_lines, commit_rows, unique_prefix_lengths = commit_graph[1]
+                plan_text = plan_text or NO_CHANGES_TEXT
         change_items_by_reference = {line.reference: item for (_, item, _), line in change_lines.items()} if changes_shown else {}
         queued = line.inbox.read_text().splitlines() if line.inbox.exists() else []
         # Requests delivered to Claude stay shown until it rewrites the status after them.
@@ -2361,7 +2446,7 @@ def main(screen: curses.window) -> None:
         bottom.append((f"  {footer[3:] if footer.startswith(' · ') else footer}", curses.A_DIM))
         if list_covers_body:
             scroll = 0
-        shown = draw(screen, [] if list_covers_body else body, bottom, scroll, header_rows, colour_counts=changes_shown, left=left)
+        shown = draw(screen, [] if list_covers_body else body, bottom, scroll, header_rows, colour_counts=changes_shown, left=left, unique_prefix_lengths=unique_prefix_lengths if changes_shown and changes_scope == "commits" and not opened_change else None)
         list_arrow_shown = bool((changes_shown and shown_file and not opened_change or plan_list_available) and not left and not list_covers_body)
         if list_arrow_shown:
             # The file list, or the list of plans, is out of sight: an arrow in the corner says ← brings it.
@@ -2544,7 +2629,7 @@ def main(screen: curses.window) -> None:
                                 "plan_shown": plan_shown, "plan_was_under_review": plan_was_under_review, "selected": selected, "scroll": scroll,
                                 "selecting_in": selecting_in, "selected_key": selected_key, "centred_scrolling": centred_scrolling, "notify_level": notify_level, "review_in_status": review_in_status,
                                 "folded_sections": sorted(folded_sections), "opened_folds": sorted(opened_folds),
-                                "changes_shown": changes_shown, "seen_change_headings": sorted(seen_change_headings),
+                                "changes_shown": changes_shown,
                                 "plan_list_shown": plan_list_shown, "chosen_plan": str(chosen_plan) if chosen_plan else None,
                             }
                         )
@@ -2661,14 +2746,25 @@ def main(screen: curses.window) -> None:
                 # The next or previous hunk; past the file's last, the next file's first, and back the same way.
                 forward = key == curses.KEY_SF
                 at = selected if selecting else -1
-                hunks_ahead = [i for i, item in enumerate(plan_items) if item.startswith("### ") and (i > at if forward else i < at)]
+                in_graph = changes_scope == "commits" and not opened_change
+                jump_targets = [i for i, item in enumerate(plan_items) if (item in commit_rows if in_graph else item.startswith("### ")) and (i > at if forward else i < at)]
                 selecting_in[tab] = True
-                if hunks_ahead:
-                    selected, scroll_to_selection, hunk_to_top = hunks_ahead[0] if forward else hunks_ahead[-1], True, True
+                if jump_targets:
+                    selected, scroll_to_selection, hunk_to_top = jump_targets[0] if forward else jump_targets[-1], True, True
                 elif shown_file and not opened_change and 0 <= (following := file_keys.index(current_file) + (1 if forward else -1)) < len(file_keys):
                     current_file, current_directory, pending_hunk_index, scroll, hunk_to_top = file_keys[following], None, 0 if forward else -1, 0, True
             elif (changes_shown or plan_shown) and key == "\x02":
                 split_view, list_focused, plan_list_focused = not left, False, False
+            elif (
+                changes_shown and changes_scope == "commits" and not opened_change and selecting and plan_items and not line.draft and key in (curses.KEY_RIGHT, curses.KEY_LEFT)
+                and (graph_line := selected_change_line(change_lines, plan_items, plan_heading_of, selected)) and graph_line.opens
+            ):
+                # → shows a commit's files under it in the graph, ← folds them, back on its first row.
+                if key == curses.KEY_RIGHT:
+                    opened_commits.add(graph_line.opens)
+                else:
+                    opened_commits.discard(graph_line.opens)
+                    select_line = next((item for (_, item, _), line in change_lines.items() if line.opens == graph_line.opens and item in commit_rows), None)
             elif changes_shown and key == "\x13":
                 changes_scope = SCOPES[(SCOPES.index(changes_scope) + 1) % len(SCOPES)]
                 current_file, list_focused, opened_change, selected, scroll, scroll_to_selection = None, False, None, 0, 0, True

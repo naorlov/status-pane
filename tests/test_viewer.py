@@ -1508,8 +1508,9 @@ def test_ctrl_s_shows_the_uncommitted_changes_then_the_commits(home: Path) -> No
         text = pane.wait_for(lambda text: "Uncommitted · 2 files · +1 −0" in text and "+three" in text)
         assert "+two" not in text
         pane.press("C-s")
-        text = pane.wait_for(lambda text: "Commits in 1 repo" in text and f"{session_commit} Add the parser" in text)
-        assert "Before the session" not in text
+        text = pane.wait_for(lambda text: "Commits in 1 repo" in text and session_commit in text and "Add the parser" in text)
+        # The commit the session started from shows too, as context.
+        assert "Before the session" in text
         pane.press("Down", "C-y", "C-s")
         pane.wait_for(lambda text: "Since review" in text and "+three" in text and "+two" not in text)
     finally:
@@ -1566,7 +1567,7 @@ def test_enter_opens_a_commit_whose_lines_take_comments_and_esc_goes_back(home: 
     pane = Pane(home)
     try:
         pane.press("C-t", "C-t", "C-s", "C-s")
-        pane.wait_for(lambda text: f"{session_commit} Add the parser · +1 −0" in text)
+        pane.wait_for(lambda text: session_commit in text and "Add the parser" in text)
         pane.press("Down")
         pane.press("Enter")
         pane.wait_for(lambda text: f"Commit {session_commit}" in text and "+two" in text)
@@ -1576,22 +1577,28 @@ def test_enter_opens_a_commit_whose_lines_take_comments_and_esc_goes_back(home: 
         rows = pane.wait_for(lambda text: "▶ why two?" in text).split("\n")
         sent = next(i for i, row in enumerate(rows) if "▶ why two?" in row)
         assert "+two" in rows[sent - 1]
-        assert status_file(home).with_suffix(".inbox").read_text() == f'@commit {session_commit} parser.py:2 ("two") why two?\n'
+        assert re.fullmatch(rf'@commit {session_commit}\w* parser.py:2 \("two"\) why two\?\n', status_file(home).with_suffix(".inbox").read_text())
         pane.press("Escape")
         pane.wait_for(lambda text: "Commits in 1 repo" in text)
     finally:
         pane.close()
 
 
-def test_a_commit_line_that_wraps_keeps_its_counts_together_and_coloured(home: Path) -> None:
+def test_the_commit_graph_bolds_each_ids_prefix_and_right_shows_its_files_with_coloured_counts(home: Path) -> None:
     write_steps(home, 2)
-    session_with_changes(home, "Add the parser, which reads every line the session wrote, and a few more words")
+    _, session_commit = session_with_changes(home)
     pane = Pane(home)
     try:
         pane.press("C-t", "C-t", "C-s", "C-s")
-        pane.wait_for(lambda text: "Commits in 1 repo" in text and "+1 −0" in text)
-        row = next(row for row in pane.text_with_styles().split("\n") if "−0" in row and "more words" in re.sub(r"\x1b\[[0-9;]*m", "", row) or re.sub(r"\x1b\[[0-9;]*m", "", row).strip().startswith("words"))
+        pane.wait_for(lambda text: "Commits in 1 repo" in text and session_commit in text)
+        commit_row = next(row for row in pane.text_with_styles().split("\n") if session_commit[:4] in re.sub(r"\x1b\[[0-9;]*m", "", row))
+        assert re.search(rf"\x1b\[(\d+;)*1m{session_commit[:4]}", commit_row)
+        pane.press("Down", "Right")
+        pane.wait_for(lambda text: "parser.py · +1 −0" in text)
+        row = next(row for row in pane.text_with_styles().split("\n") if "parser.py" in row)
         assert re.search(r"\x1b\[(\d+;)*32m\+1", row) and re.search(r"\x1b\[(\d+;)*31m−0", row)
+        pane.press("Left")
+        pane.wait_for(lambda text: "parser.py · +1 −0" not in text)
     finally:
         pane.close()
 
