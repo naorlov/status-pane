@@ -6,7 +6,10 @@ and a `# Steps` checklist of `- [x]` done, `- [>]` in progress, `- [~]` paused (
 current step while the session is idle) and `- [ ]` planned items, one short line each,
 with substeps indented under the current step. Keep finished steps in the file; the viewer
 folds them. Show it in a pane beside yours with `~/.claude/bin/status-pane <session id>`;
-in Rex, `rex split -b "$REX_BLOCK" --split=right -- ~/.claude/bin/status-pane <session id>`.
+in Rex, `rex split -b "$REX_BLOCK" --split=right -- ~/.claude/bin/status-pane <session id>`, then
+give it two thirds of the width with `rex api call session.resize_pane` (`direction` horizontal,
+`before_block_id` your block, `after_block_id` the one split returned, `ratio` 0.33, and the
+`session_id` from `rex whoami --json`); split's `--ratio` is ignored.
 
 Once the file exists, the `status-gate` Stop hook won't let a turn that used tools end until
 the file is rewritten after the turn's last tool call (reading files doesn't count). What the
