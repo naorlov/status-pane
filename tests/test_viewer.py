@@ -1222,6 +1222,40 @@ def session_with_changes(home: Path, subject: str = "Add the parser") -> tuple[P
     return repo, session_commit
 
 
+def test_the_changes_tab_shows_the_working_directorys_repo_and_not_the_status_files_repo(home: Path) -> None:
+    write_steps(home, 2)
+
+    def git(repo: Path, *args: str) -> str:
+        return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args], capture_output=True, text=True, check=True).stdout
+
+    claude_dir, repo = home / ".claude", home / "repo"
+    repo.mkdir()
+    for each in (claude_dir, repo):
+        git(each, "init", "-q")
+        (each / "kept.txt").write_text("one\n")
+        git(each, "add", "kept.txt")
+        git(each, "commit", "-q", "-m", "Before the session")
+    (claude_dir / "kept.txt").write_text("unrelated\n")
+    status_file(home).with_suffix(".repos").write_text(json.dumps({str(repo): git(repo, "rev-parse", "HEAD").strip()}))
+    (repo / "kept.txt").write_text("one\ntwo\n")
+    git(repo, "commit", "-q", "-am", "Edited through Bash")
+    bash = {"type": "tool_use", "name": "Bash", "input": {"command": "sed -i s/x/y/ kept.txt"}}
+    status_write = {"type": "tool_use", "name": "Write", "input": {"file_path": str(status_file(home))}}
+    transcript = home / ".claude" / "projects" / "p" / f"{SESSION}.jsonl"
+    transcript.parent.mkdir(parents=True)
+    records = [{"cwd": str(repo), "timestamp": "2026-12-07T10:00:00Z", "message": {"content": [bash]}}, {"timestamp": "2026-12-07T10:01:00Z", "message": {"content": [status_write]}}]
+    transcript.write_text("".join(json.dumps(record) + "\n" for record in records))
+    pane = Pane(home)
+    try:
+        pane.press("C-t", "C-t")
+        text = pane.wait_for(lambda text: "+two" in text)
+        assert "unrelated" not in text
+        pane.press("C-s", "C-s")
+        pane.wait_for(lambda text: "Commits in 1 repo" in text and "Edited through Bash" in text)
+    finally:
+        pane.close()
+
+
 def test_the_changes_tab_opens_on_the_diff_since_the_session_started_and_moves_between_files(home: Path) -> None:
     write_steps(home, 2)
     session_with_changes(home)

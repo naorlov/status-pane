@@ -288,6 +288,7 @@ class SessionChanges:
     transcript: Path | None = None
     transcript_offset: int = 0
     cwd: Path | None = None
+    started_at: str = ""
     first_touched: dict[Path, str] = field(default_factory=dict)
     root_of_directory: dict[Path, Path | None] = field(default_factory=dict)
     read_at: float = 0
@@ -344,15 +345,16 @@ class SessionChanges:
             except ValueError:
                 continue
             if self.cwd is None and record.get("cwd"):
-                self.cwd = Path(record["cwd"])
+                self.cwd, self.started_at = Path(record["cwd"]), record.get("timestamp", "")
             content = (record.get("message") or {}).get("content")
             for part in content if isinstance(content, list) else []:
                 if isinstance(part, dict) and part.get("type") == "tool_use" and part.get("name") in EDITING_TOOLS:
-                    if file_path := (part.get("input") or {}).get("file_path"):
+                    file_path = (part.get("input") or {}).get("file_path")
+                    # The viewer's own files are no change of the session's, though ~/.claude is often a repo.
+                    if file_path and not Path(file_path).is_relative_to(STATUS_DIR):
                         self.first_touched.setdefault(Path(file_path), record.get("timestamp", ""))
 
-    def root_of(self, file: Path) -> Path | None:
-        directory = file.parent
+    def root_of(self, directory: Path) -> Path | None:
         while not directory.exists() and directory != directory.parent:
             directory = directory.parent
         if directory not in self.root_of_directory:
@@ -368,8 +370,12 @@ class SessionChanges:
         self.read_transcript()
         first_touch_by_root: dict[Path, str] = {}
         for file, timestamp in self.first_touched.items():
-            if root := self.root_of(file):
+            if root := self.root_of(file.parent):
                 first_touch_by_root[root] = min(first_touch_by_root.get(root, timestamp), timestamp)
+        # Claude often edits through Bash, which the transcript names no file for, so the working
+        # directory's repo counts as touched from the session's start.
+        if self.cwd and self.started_at and (root := self.root_of(self.cwd)):
+            first_touch_by_root[root] = self.started_at
         repos_file = status_file.with_suffix(".repos")
         try:
             starts = json.loads(repos_file.read_text())
@@ -395,7 +401,8 @@ class SessionChanges:
                 header, _, files = entry.partition("\n")
                 commit_hash, _, subject = header.partition("\t")
                 commits.append(Commit(commit_hash, subject, numstat_files(files)))
-            repos.append(RepoChanges(root, uncommitted, commits, self.read_files_since_review(root, start, uncommitted, reviewed_versions(status_file))))
+            if uncommitted or commits:
+                repos.append(RepoChanges(root, uncommitted, commits, self.read_files_since_review(root, start, uncommitted, reviewed_versions(status_file))))
         self.repos, self.has_read = repos, True
         self.generation += 1
         return self.repos
@@ -759,7 +766,7 @@ def plan_status_rows(
     return [(" " * LABEL_GUTTER_WIDTH + " · ".join(parts), curses.A_BOLD), ("─" * width, curses.A_DIM)]
 
 
-NO_CHANGES_TEXT = "No changes in this session yet: Claude has not written or edited a file in a git repo."
+NO_CHANGES_TEXT = "No changes in this session yet: none in its working directory's repo or a repo Claude edited a file in."
 
 
 def counts(file: ChangedFile) -> str:

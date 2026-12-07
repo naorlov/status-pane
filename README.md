@@ -87,7 +87,8 @@ the item has now.
 ## Changes view
 
 The Changes tab, reached with Ctrl+T, a click on it or `/changes`, shows what the session changed in
-every repo it wrote or edited a file in, one file's diff at a time, added lines green and removed ones
+the repo of its working directory and every repo it wrote or edited a file in (but not
+`~/.claude/status`, where the pane's own files live), one file's diff at a time, added lines green and removed ones
 red. It opens on **since review**: each file changed since the session first touched its repo, diffed
 from the version you last reviewed, or from where the session started if you haven't, commits and
 uncommitted work together. It shows the first file you haven't reviewed.
