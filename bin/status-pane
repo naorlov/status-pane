@@ -249,6 +249,14 @@ def mark_reviewed(status_file: Path, versions: dict[tuple[Path, str], str]) -> N
     status_file.with_suffix(".reviewed").write_text(json.dumps(reviewed, indent=1))
 
 
+def store_blob_of_content(root: Path, content: str) -> str:
+    """The blob of ``content``, stored in the repo so a diff can start from it."""
+    try:
+        return subprocess.run(["git", "-C", str(root), "hash-object", "-w", "--stdin"], input=content, capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
 def store_blob_on_disk(root: Path, path: str) -> str:
     """The blob of the file as it is on disk, stored so a later diff can start from it; "" if it is gone."""
     return git(root, "hash-object", "-w", "--", path).strip() if (root / path).is_file() else ""
@@ -265,6 +273,42 @@ def file_diff(file: ChangesTabFile, scope: str) -> str:
         current = store_blob_on_disk(root, path)
         return git(root, "diff", file.base, current) if current else ""
     return git(root, "diff", file.base, "--", path)
+
+
+def base_content(file: ChangesTabFile) -> str:
+    """The file as its diff starts from: the reviewed blob, the file in the base commit, or nothing for a new file."""
+    if not file.base or file.added == "new":
+        return ""
+    if git(file.root, "cat-file", "-t", file.base).strip() == "blob":
+        return git(file.root, "cat-file", "blob", file.base)
+    return git(file.root, "show", f"{file.base}:{file.path}")
+
+
+def with_hunk_applied(content: str, diff: str, hunk_index: int) -> str | None:
+    """``content`` with only the ``hunk_index``-th hunk of ``diff``, a diff from it, applied; None if there is no such hunk."""
+    hunks: list[tuple[int, int, list[str]]] = []
+    for row in diff.splitlines():
+        if found := re.match(r"^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@", row):
+            hunks.append((int(found[1]), int(found[2] if found[2] is not None else 1), []))
+        elif hunks:
+            hunks[-1][2].append(row)
+    if not 0 <= hunk_index < len(hunks):
+        return None
+    old_start, old_count, rows = hunks[hunk_index]
+    new_side: list[str] = []
+    last_kind = ""
+    for row in rows:
+        if row.startswith("\\"):
+            # "\ No newline at end of file" is about the line before it.
+            if last_kind in (" ", "+") and new_side:
+                new_side[-1] = new_side[-1].removesuffix("\n")
+            continue
+        last_kind = row[:1]
+        if last_kind in (" ", "+"):
+            new_side.append(row[1:] + "\n")
+    lines = content.splitlines(keepends=True)
+    start = old_start if old_count == 0 else old_start - 1
+    return "".join(lines[:start] + new_side + lines[start + old_count :])
 
 
 def numstat_files(output: str) -> list[ChangedFile]:
@@ -1253,7 +1297,9 @@ SHORTCUTS_TEXT = [
     "Ctrl+↑↓     earlier requests, in either mode; ↑↓ too while typing; /history lists them",
     "Ctrl+F      Changes: the file list, and back to the diff; ← and → too",
     "Ctrl+N/P    Changes: the next or previous file",
-    "Ctrl+Y      Changes: mark the file, or the commit, reviewed",
+    "Shift+↑↓    Changes: the previous or next hunk, on into the next file",
+    "Ctrl+Y      Changes: mark the hunk reviewed in a file's diff; the file, directory or commit elsewhere",
+    "Alt+Y       Changes: mark every file reviewed; Ctrl+Shift+Y too where the terminal tells it apart",
     "Ctrl+S      Changes: since review, uncommitted, commits",
     "↑           on an empty line, take back the last request Claude hasn't read, to edit",
     "PgUp PgDn   scroll a page, taking the selection along; the wheel scrolls too",
@@ -1839,9 +1885,12 @@ def read_mouse_report(screen: curses.window, prefix: str = "") -> str | None:
     report = prefix
     screen.timeout(50)
     try:
-        while not report.endswith(("M", "m")):
+        while not report.endswith(("M", "m", "u", "~")):
             key = screen.get_wch()
             report += key if isinstance(key, str) else ""
+            if len(report) == 1 and report != "[":
+                # Alt and a key: the escape and that key alone.
+                break
     except curses.error:
         # A bare Escape has nothing after it.
         return None if not report else ""
@@ -1858,6 +1907,12 @@ def parse_mouse_report(report: str) -> tuple[int, int | None, int]:
     button, column, row = fields[0], int(fields[1]) - 1, int(fields[2]) - 1
     return {"64": -3, "65": 3}.get(button, 0), row if button == "0" and report.endswith("M") else None, column
 
+
+# How long a file reviewed in Since review stays in its list before it leaves.
+REVIEWED_FILE_LINGER_SECONDS = 15
+# Alt+Y, and Ctrl+Shift+Y from a terminal that reports it (kitty's protocol, xterm's modifyOtherKeys),
+# as read after the escape: each reviews every file in the list.
+REVIEW_ALL_KEY_REPORTS = ("y", "Y", "[121;6u", "[89;6u", "[27;6;121~", "[27;6;89~")
 
 TABS = ("Status", "Plan", "Changes")
 TAB_DIVIDER = "  │  "
@@ -1962,6 +2017,16 @@ def main(screen: curses.window) -> None:
     file_diffs: dict[tuple, tuple[str, ChangeLines]] = {}
     # A line to select once the document it is in is drawn: the file a commit was opened at.
     select_line: str | None = None
+    # A hunk to select once the next file's diff is drawn: 0 its first, -1 its last.
+    pending_hunk_index: int | None = None
+    # Whether the selected line, a hunk just moved to, goes to the top, so the hunk below it shows.
+    hunk_to_top = False
+    # When each file was reviewed in this pane, so it leaves Since review a while after.
+    reviewed_at: dict[tuple[Path, str], float] = {}
+
+    def mark_reviewed_now(versions: dict[tuple[Path, str], str]) -> None:
+        mark_reviewed(path, versions)
+        reviewed_at.update(dict.fromkeys(versions, time.time()))
     diffs: dict[tuple[Path, str], tuple[float, tuple[str, ChangeLines]]] = {}
     # Commit headings start folded, once each, so a fold opened by hand stays open.
     seen_change_headings: set[str] = set()
@@ -2030,6 +2095,7 @@ def main(screen: curses.window) -> None:
             session_changes.refresh(path)
         repos = session_changes.repos
         files_in_scope: list[ChangesTabFile] = []
+        all_reviewed = False
         file_keys: list[tuple[Path, str]] = []
         shown_file = None
         if changes_shown and changes_scope != "commits":
@@ -2042,6 +2108,14 @@ def main(screen: curses.window) -> None:
                     key=lambda file: file.path,
                 )
             ]
+            if changes_scope == "since_review":
+                # A reviewed file leaves the list a while after its review, unless it is the one shown.
+                listed = [
+                    file
+                    for file in files_in_scope
+                    if not file.reviewed or (file.root, file.path) == current_file or time.time() - reviewed_at.get((file.root, file.path), 0) < REVIEWED_FILE_LINGER_SECONDS
+                ]
+                all_reviewed, files_in_scope = bool(files_in_scope) and not listed, listed
             file_keys = [(file.root, file.path) for file in files_in_scope]
             if current_file not in file_keys:
                 current_file = next(((file.root, file.path) for file in files_in_scope if not file.reviewed), file_keys[0] if file_keys else None)
@@ -2060,7 +2134,7 @@ def main(screen: curses.window) -> None:
                 plan_text, change_lines = "Reading the session's changes…", {}
             elif changes_scope != "commits":
                 if shown_file is None:
-                    plan_text, change_lines = ("Nothing changed since the session started." if changes_scope == "since_review" else "Nothing uncommitted."), {}
+                    plan_text, change_lines = ("Everything is reviewed." if all_reviewed else "Nothing changed since the session started." if changes_scope == "since_review" else "Nothing uncommitted."), {}
                 else:
                     # Read again only after the changes are; a file's diff is one git call.
                     # Each half of a side-by-side row: the diff's width, less the gutter, the code indent and the divider.
@@ -2122,6 +2196,10 @@ def main(screen: curses.window) -> None:
             _, numbered_items, fold_key_by_line, _ = render(questions_only, width - left - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, picked_options=picked_options)
             lines = []
             plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items, numbered, request_lines_by_item, selected if selecting and not tabs_focused else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change)
+            if pending_hunk_index is not None and changes_shown:
+                hunk_indexes = [i for i, item in enumerate(plan_items) if item.startswith("### ")]
+                select_line = plan_items[hunk_indexes[pending_hunk_index if pending_hunk_index < 0 else min(pending_hunk_index, len(hunk_indexes) - 1)]] if hunk_indexes else None
+                pending_hunk_index = None
             if select_line in plan_items:
                 selected, select_line, selected_plan_line, scroll_to_selection = plan_items.index(select_line), None, None, True
                 selecting = selecting_in[tab] = True
@@ -2223,6 +2301,8 @@ def main(screen: curses.window) -> None:
             scroll = scroll_to_show(body, draft_at - 1, draft_at - 1 + len(comment_rows), scroll, body_height)
             if centred_scrolling:
                 scroll = max(scroll_to_centre(body, draft_at - 1, scroll, body_height), scroll_to_show(body, draft_at - 1, draft_at - 1 + len(comment_rows), 0, body_height))
+        if hunk_to_top and draft_at is not None:
+            scroll, hunk_to_top = max(0, min(draft_at - 1, scroll_limit(body, body_height))), False
         scroll_to_selection = False
         if plan_text is not None:
             footer = ""
@@ -2251,7 +2331,7 @@ def main(screen: curses.window) -> None:
             elif changes_shown and changes_scope == "commits":
                 keys = ["↑↓ pick", "Enter opens", "Ctrl+Y reviewed", "Ctrl+S scope"]
             elif changes_shown:
-                keys = ["Ctrl+N/P file", "Ctrl+F files", "Ctrl+Y reviewed", "Ctrl+S scope"]
+                keys = ["Shift+↑↓ hunk", "Ctrl+N/P file", "Ctrl+Y reviewed", "Ctrl+S scope"]
             elif plan_text is not None and selecting:
                 keys = ["↑↓ pick", "type to comment", "Ctrl+A approve" if plan_under_review and shown_plan_file == plan_file else "←→ fold", "Ctrl+R input"]
             elif plan_text is not None:
@@ -2345,6 +2425,9 @@ def main(screen: curses.window) -> None:
                     # Up a level, to the list of the session's plans, at the one that was shown.
                     plan_list_shown, scroll_to_selection = True, True
                     selected = plan_files.index(shown_plan_file) + 1 if shown_plan_file in plan_files else 0
+                if report in REVIEW_ALL_KEY_REPORTS and changes_shown and files_in_scope:
+                    mark_reviewed_now({(file.root, file.path): blob for file in files_in_scope if (blob := store_blob_on_disk(file.root, file.path))})
+                    session_changes.read_at = 0
                 rows, clicked_row, clicked_column = parse_mouse_report(report or "")
                 clicked_tab = next((tab for start, end, tab in tab_spans if start <= clicked_column < end), None) if clicked_row == 0 else None
                 if clicked_tab:
@@ -2433,7 +2516,7 @@ def main(screen: curses.window) -> None:
                 elif command == "/review-all":
                     # Every file in the list, as it is on disk now.
                     blobs = {(file.root, file.path): store_blob_on_disk(file.root, file.path) for file in files_in_scope}
-                    mark_reviewed(path, {key: blob for key, blob in blobs.items() if blob})
+                    mark_reviewed_now({key: blob for key, blob in blobs.items() if blob})
                     session_changes.read_at = 0
                     line.draft, line.cursor = "", 0
                     line.save_draft()
@@ -2513,6 +2596,16 @@ def main(screen: curses.window) -> None:
                 )
             ):
                 tabs_focused = True
+            elif changes_shown and plan_items and not list_focused and not answer_box and key in (curses.KEY_SF, curses.KEY_SR):
+                # The next or previous hunk; past the file's last, the next file's first, and back the same way.
+                forward = key == curses.KEY_SF
+                at = selected if selecting else -1
+                hunks_ahead = [i for i, item in enumerate(plan_items) if item.startswith("### ") and (i > at if forward else i < at)]
+                selecting_in[tab] = True
+                if hunks_ahead:
+                    selected, scroll_to_selection, hunk_to_top = hunks_ahead[0] if forward else hunks_ahead[-1], True, True
+                elif shown_file and not opened_change and 0 <= (following := file_keys.index(current_file) + (1 if forward else -1)) < len(file_keys):
+                    current_file, current_directory, pending_hunk_index, scroll, hunk_to_top = file_keys[following], None, 0 if forward else -1, 0, True
             elif changes_shown and key == "\x13":
                 changes_scope = SCOPES[(SCOPES.index(changes_scope) + 1) % len(SCOPES)]
                 current_file, list_focused, opened_change, selected, scroll, scroll_to_selection = None, False, None, 0, 0, True
@@ -2536,7 +2629,19 @@ def main(screen: curses.window) -> None:
             elif list_focused and not line.draft.strip() and key in ("\r", "\n", curses.KEY_ENTER):
                 list_focused, current_directory, selected, scroll, scroll_to_selection = False, None, 0, 0, True
             elif changes_shown and key == "\x19":
-                if shown_file and not opened_change:
+                hunk_headings = [i for i, item in enumerate(plan_items) if item.startswith("### ") and i <= selected]
+                reviewed_content = (
+                    with_hunk_applied(base_content(shown_file), file_diff(shown_file, changes_scope), len(hunk_headings) - 1)
+                    if shown_file and not opened_change and changes_scope == "since_review" and not list_focused and selecting and hunk_headings
+                    else None
+                )
+                if reviewed_content is not None and (blob := store_blob_of_content(shown_file.root, reviewed_content)) != store_blob_on_disk(shown_file.root, shown_file.path):
+                    # The hunk under the selection, applied to the file's last review, becomes its review; the next hunk is selected.
+                    mark_reviewed_now({current_file: blob})
+                    shown_file.base, shown_file.ever_reviewed = blob, True
+                    file_diffs, pending_hunk_index, scroll_to_selection, hunk_to_top = {}, len(hunk_headings) - 1, True, True
+                    session_changes.read_at = 0
+                elif shown_file and not opened_change:
                     # The files as they are on disk become their last review, and the next file not yet reviewed is shown.
                     files_to_review = files_under(files_in_scope, current_directory) if current_directory else [shown_file]
                     blobs = {}
@@ -2544,7 +2649,7 @@ def main(screen: curses.window) -> None:
                         if blob := store_blob_on_disk(file.root, file.path):
                             blobs[(file.root, file.path)] = blob
                             file.base, file.added, file.removed, file.reviewed, file.ever_reviewed = blob, "0", "0", True, True
-                    mark_reviewed(path, blobs)
+                    mark_reviewed_now(blobs)
                     current_directory = None
                     index = file_keys.index((files_to_review[-1].root, files_to_review[-1].path))
                     current_file = next((candidate for candidate, file in zip(file_keys[index + 1 :] + file_keys[:index], files_in_scope[index + 1 :] + files_in_scope[:index]) if not file.reviewed), current_file)
@@ -2555,7 +2660,7 @@ def main(screen: curses.window) -> None:
                     if change_line and change_line.opens:
                         touched = git(change_line.root, "diff-tree", "--no-commit-id", "--name-only", "-r", change_line.opens).split()
                         blobs = {(change_line.root, file): git(change_line.root, "rev-parse", "-q", "--verify", f"{change_line.opens}:{file}").strip() for file in touched}
-                        mark_reviewed(path, {key: blob for key, blob in blobs.items() if blob})
+                        mark_reviewed_now({key: blob for key, blob in blobs.items() if blob})
                 session_changes.read_at = 0
             elif key == "\x12":
                 selecting_in[tab] = not selecting

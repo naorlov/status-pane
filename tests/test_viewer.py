@@ -1367,6 +1367,86 @@ def test_a_directory_picked_in_the_file_list_takes_a_comment_and_ctrl_y_reviews_
         pane.close()
 
 
+def session_with_two_hunks(home: Path) -> Path:
+    """Writes a repo whose a.py changed in two places far apart, a new b.py, and the session's transcript; returns the repo."""
+    repo = home / "repo"
+    repo.mkdir()
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args], capture_output=True, text=True, check=True).stdout
+
+    git("init", "-q")
+    lines = [f"line {n}\n" for n in range(1, 31)]
+    (repo / "a.py").write_text("".join(lines))
+    git("add", ".")
+    git("commit", "-q", "-m", "Before the session")
+    status_file(home).with_suffix(".repos").write_text(json.dumps({str(repo): git("rev-parse", "HEAD").strip()}))
+    lines[2], lines[24] = "early change\n", "late change\n"
+    (repo / "a.py").write_text("".join(lines))
+    (repo / "b.py").write_text("new file\n")
+    edits = [{"type": "tool_use", "name": "Write", "input": {"file_path": str(repo / name)}} for name in ("a.py", "b.py")]
+    transcript = home / ".claude" / "projects" / "p" / f"{SESSION}.jsonl"
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text(json.dumps({"cwd": str(repo), "timestamp": "2026-12-07T10:00:00Z", "message": {"content": edits}}) + "\n")
+    return repo
+
+
+def selected_row(pane: Pane) -> str:
+    row = next((row for row in pane.text_with_styles().split("\n")[1:] if re.search(r"\x1b\[(\d+;)*7m", row)), "")
+    # Without the marks the gutter may draw on it: ◀ for the hidden file list, ↑↓ for more lines.
+    return re.sub(r"^[◀↑↓]", "", re.sub(r"\x1b\[[0-9;]*m", "", row)).strip()
+
+
+def test_shift_arrows_go_from_hunk_to_hunk_and_on_to_the_next_file(home: Path) -> None:
+    write_steps(home, 2)
+    session_with_two_hunks(home)
+    pane = Pane(home)
+    try:
+        pane.press("C-t", "C-t")
+        pane.wait_for(lambda text: "+early change" in text)
+        pane.press("S-Down")
+        pane.wait_for(lambda text: selected_row(pane).startswith("a.py:1"))
+        pane.press("S-Down")
+        pane.wait_for(lambda text: selected_row(pane).startswith("a.py:22"))
+        pane.press("S-Down")
+        pane.wait_for(lambda text: "+new file" in text and selected_row(pane).startswith("b.py:1"))
+        pane.press("S-Up")
+        pane.wait_for(lambda text: "+late change" in text and selected_row(pane).startswith("a.py:22"))
+    finally:
+        pane.close()
+
+
+def test_ctrl_y_in_the_diff_reviews_the_hunk_and_the_last_one_the_file(home: Path) -> None:
+    write_steps(home, 2)
+    session_with_two_hunks(home)
+    pane = Pane(home)
+    try:
+        pane.press("C-t", "C-t")
+        pane.wait_for(lambda text: "+early change" in text)
+        pane.press("S-Down", "C-y")
+        pane.wait_for(lambda text: "+early change" not in text and "+late change" in text and selected_row(pane).startswith("a.py:22"))
+        pane.press("C-y")
+        pane.wait_for(lambda text: "+new file" in text)
+        pane.press("C-f")
+        pane.wait_for(lambda text: "✓ a.py · reviewed" in text)
+        pane.wait_for(lambda text: "a.py" not in text, seconds=20)
+    finally:
+        pane.close()
+
+
+def test_alt_y_reviews_every_file(home: Path) -> None:
+    write_steps(home, 2)
+    session_with_two_hunks(home)
+    pane = Pane(home)
+    try:
+        pane.press("C-t", "C-t")
+        pane.wait_for(lambda text: "+early change" in text)
+        pane.press("M-y", "C-f")
+        pane.wait_for(lambda text: "✓ a.py · reviewed" in text and "✓ b.py · reviewed" in text)
+    finally:
+        pane.close()
+
+
 def test_ctrl_s_shows_the_uncommitted_changes_then_the_commits(home: Path) -> None:
     write_steps(home, 2)
     _, session_commit = session_with_changes(home)

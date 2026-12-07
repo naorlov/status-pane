@@ -95,17 +95,23 @@ red. It opens on **since review**: each file changed since the session first tou
 from the version you last reviewed, or from where the session started if you haven't, commits and
 uncommitted work together. It shows the first file you haven't reviewed.
 
-- Ctrl+N and Ctrl+P show the next and previous file.
+- Ctrl+N and Ctrl+P show the next and previous file. Shift+↓ and Shift+↑ go to the next and previous
+  hunk, on into the next or previous file past the last one.
 - Ctrl+F switches to the file list and back. The list is a directory tree, a chain of directories
   with nothing else in them on one row, and Ctrl+N goes through it in order. ↑↓ pick a file, Enter shows its diff, typing comments on
   the file. ← goes to the list too, and → back to the diff. From 120 columns the list stays on the left beside the diff, and Ctrl+F moves the focus
   between them; `STATUS_PANE_DIFF=wide`, `narrow` or a width overrides where that starts, and `/split` turns the
   list beside the diff on or off in a running pane.
-- Ctrl+Y marks the file reviewed as it is on disk and moves to the next one not yet reviewed. In the
+- In Since review, Ctrl+Y in a file's diff marks the hunk under the selection reviewed: it leaves the
+  diff and the next hunk is selected, and the last one marks the file. Elsewhere, Ctrl+Y marks the
+  file reviewed as it is on disk and moves to the next one not yet reviewed. In the
   list it shows ✓, and ● once it changes again, when its diff shows only what changed since. In the
   list ↑↓ stop on directories too: Ctrl+Y on one marks every file under it reviewed, and a comment
   typed there is on the directory.
-- `/review-all` marks every file in the list reviewed.
+- `/review-all`, Alt+Y, or Ctrl+Shift+Y where the terminal tells it from Ctrl+Y, marks every file in
+  the list reviewed.
+- A reviewed file leaves Since review 15 seconds after its review, unless it is the one shown, and
+  comes back with ● if it changes again.
 - `/side-by-side`, or `STATUS_PANE_SIDE_BY_SIDE=on`, shows the old lines on the left and the new on the
   right, each run of removed lines beside the added lines after it; a comment on a row names its new
   line, or its old one when it has none.
