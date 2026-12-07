@@ -112,6 +112,10 @@ a commit to the commits, then to the status.
 
 In the plan and the changes, a click selects a line; a click on a selected commit opens it.
 
+Comments on the changes show only in the Changes tab. `/review-in-status`, or
+`STATUS_PANE_REVIEW_IN_STATUS=on`, shows them in the status too, under a Review heading after the
+steps, grouped by the file or commit they are on, until Claude has them.
+
 ## Plan mode
 
 Ask the agent for a plan to review and it writes one, ADR-like, to

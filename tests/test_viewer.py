@@ -1530,3 +1530,19 @@ def test_esc_clears_the_line_before_it_leaves_the_tab(home: Path) -> None:
         assert "Plan under review" in text
     finally:
         pane.close()
+
+
+def test_with_review_in_status_on_comments_on_the_changes_show_under_review_in_the_status(home: Path) -> None:
+    write_steps(home, 2)
+    session_with_changes(home)
+    status_file(home).with_suffix(".inbox").write_text('@file parser.py:3 ("three") why three?\n')
+    pane = Pane(home)
+    try:
+        assert "why three?" not in pane.text()
+        pane.type("/review-in-status")
+        pane.press("Enter")
+        rows = pane.wait_for(lambda text: "Review" in text and "why three?" in text).split("\n")
+        place = next(i for i, row in enumerate(rows) if row.strip() == "parser.py")
+        assert ':3 ("three") why three?' in rows[place + 1]
+    finally:
+        pane.close()

@@ -965,6 +965,24 @@ def file_list_rows(files: list[ReviewedFile], current: tuple[Path, str] | None, 
     return rows or [(" No files", curses.A_DIM)], current_row
 
 
+def review_rows(requests: list[tuple], width: int) -> list[Row]:
+    """The comments on the changes still on their way to Claude, under a Review heading, grouped by the file or commit they are on."""
+    by_place: dict[str, list[tuple[str, str, int, str]]] = {}
+    for request, mark, attr, margin_note in requests:
+        if found := re.match(r"(@(?:file|uncommitted|repo) [^\s:]+|@commit \S+(?: [^\s:]+(?=:))?)(\S*) ?(.*)", request):
+            place = found[1].removeprefix("@").replace("file ", "", 1)
+            by_place.setdefault(place, []).append((f"{found[2]} {found[3]}".strip(), mark, attr, margin_note))
+    if not by_place:
+        return []
+    rows = [Row("", 0), Row("Review", curses.A_BOLD)]
+    for place, comments in by_place.items():
+        rows.append(Row(f"  {place}", 0))
+        for comment, mark, attr, margin_note in comments:
+            for i, part in enumerate(textwrap.wrap(comment, max(width - 6, 10)) or [""]):
+                rows.append(Row(f"    {mark if i == 0 else ' '} {part}", attr, "", margin_note if i == 0 else ""))
+    return rows
+
+
 def wide_changes_layout(width: int) -> bool:
     """Whether the Changes tab shows the file list beside the diff: from 120 columns, or as STATUS_PANE_DIFF says."""
     setting = os.environ.get("STATUS_PANE_DIFF", "")
@@ -1017,6 +1035,7 @@ def slash_commands(
     found += [] if plan_shown else [("/plan", "Switch to the plan")]
     found += [("/scope", "Show the changes since review, the uncommitted ones or the commits: /scope commits"), ("/review-all", "Mark every file shown reviewed")] if changes_shown else [("/changes", "Switch to the files and commits Claude changed")]
     found += [("/edit", "Take back the last request Claude hasn't read yet, to edit it")] if queued else []
+    found += [("/review-in-status", "Show comments on the changes in the status too, or stop")] if not plan_shown and not changes_shown else []
     found.append(("/centre", "Scroll the selected line to the edge, as before" if centred_scrolling else "Keep the selected line in the middle as the text scrolls"))
     following = NOTIFY_LEVELS[(NOTIFY_LEVELS.index(notify_level) + 1) % len(NOTIFY_LEVELS)]
     found.append(("/notify", {"questions": "Notify on questions only", "all": "Also notify when Claude stops with steps left", "off": "Stop notifying"}[following]))
@@ -1765,6 +1784,7 @@ def main(screen: curses.window) -> None:
     selecting_in = {"Status": os.environ.get("STATUS_PANE_SELECTION") == "on", "Plan": True, "Changes": True}
     # Keeps the selected line in the middle while the text scrolls under it, rather than at the edge.
     centred_scrolling = os.environ.get("STATUS_PANE_SCROLL") == "centre"
+    review_in_status = os.environ.get("STATUS_PANE_REVIEW_IN_STATUS") == "on"
     notify_level = os.environ.get("STATUS_PANE_NOTIFY", "questions")
     notify_level = notify_level if notify_level in NOTIFY_LEVELS else "questions"
     notified_status: Status | None = None
@@ -1799,6 +1819,7 @@ def main(screen: curses.window) -> None:
         changes_shown, seen_change_headings = reloaded.get("changes_shown", False), set(reloaded.get("seen_change_headings", []))
         plan_list_shown, chosen_plan = reloaded.get("plan_list_shown", False), Path(reloaded["chosen_plan"]) if reloaded.get("chosen_plan") else None
         selecting_in, selected_key, centred_scrolling, notify_level = reloaded["selecting_in"], reloaded["selected_key"], reloaded["centred_scrolling"], reloaded["notify_level"]
+        review_in_status = reloaded.get("review_in_status", review_in_status)
         folded_sections, opened_folds = set(reloaded["folded_sections"]), set(reloaded["opened_folds"])
         scroll_to_selection = True
     while True:
@@ -1960,6 +1981,10 @@ def main(screen: curses.window) -> None:
                 rendered = render(status, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, opened_folds, durations, picked_options, selected_key)
             lines, numbered_items, fold_key_by_line, status_selectable = rendered
         body = wrapped(lines, width - left - LABEL_GUTTER_WIDTH, body_sources := [])
+        if review_in_status and plan_text is None:
+            extra = review_rows(requests, width - LABEL_GUTTER_WIDTH)
+            body += extra
+            body_sources += [-1] * len(extra)
         # The comment being typed goes under the selected line, in place of the placeholder render_plan left there.
         draft_at = next((i for i, row in enumerate(body) if row.label == COMMENT_DRAFT_LABEL), None)
         # A command is no comment on a line, so it is typed in the input line at the bottom.
@@ -2204,7 +2229,7 @@ def main(screen: curses.window) -> None:
                         raise Reload(
                             {
                                 "plan_shown": plan_shown, "plan_was_under_review": plan_was_under_review, "selected": selected, "scroll": scroll,
-                                "selecting_in": selecting_in, "selected_key": selected_key, "centred_scrolling": centred_scrolling, "notify_level": notify_level,
+                                "selecting_in": selecting_in, "selected_key": selected_key, "centred_scrolling": centred_scrolling, "notify_level": notify_level, "review_in_status": review_in_status,
                                 "folded_sections": sorted(folded_sections), "opened_folds": sorted(opened_folds),
                                 "changes_shown": changes_shown, "seen_change_headings": sorted(seen_change_headings),
                                 "plan_list_shown": plan_list_shown, "chosen_plan": str(chosen_plan) if chosen_plan else None,
@@ -2226,6 +2251,10 @@ def main(screen: curses.window) -> None:
                     named = line.draft.split()[1:2]
                     changes_scope = named[0] if named and named[0] in SCOPES else SCOPES[(SCOPES.index(changes_scope) + 1) % len(SCOPES)]
                     current_file, list_focused, opened_change, selected, scroll, scroll_to_selection = None, False, None, 0, 0, True
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
+                elif command == "/review-in-status":
+                    review_in_status = not review_in_status
                     line.draft, line.cursor = "", 0
                     line.save_draft()
                 elif command == "/centre":
