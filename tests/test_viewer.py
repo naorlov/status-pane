@@ -771,7 +771,7 @@ def open_plan(home: Path) -> Pane:
     pane = Pane(home)
     status_file(home).with_suffix(".plan").write_text(PLAN)
     try:
-        pane.wait_for(lambda text: "Plan under review" in text)
+        pane.wait_for(lambda text: "Under review · Plan" in text)
     except AssertionError:
         pane.close()
         raise
@@ -784,7 +784,7 @@ def test_a_plan_for_review_replaces_the_status_and_counts_its_open_questions(hom
         text = pane.text()
         assert "Decision" in text and "## Decision" not in text
         assert "○ Keep every approved plan?" in text and "✓ Name of the file" in text
-        assert "Plan under review · 1 unanswered question · Ctrl+A" in text
+        assert "Under review · Plan" in text and "1 unanswered question · Ctrl+A" in text
         assert "Step 1" not in text
     finally:
         pane.close()
@@ -833,7 +833,7 @@ def test_ctrl_a_and_enter_approve_the_plan_and_ctrl_t_reopens_it(home: Path) -> 
         assert status_file(home).with_suffix(".inbox").read_text().startswith("The plan is approved")
         assert "looks good" in status_file(home).with_suffix(".inbox").read_text()
         pane.press("C-t")
-        pane.wait_for(lambda text: "Approved plan" in text and "Decision" in text)
+        pane.wait_for(lambda text: "✓ Approved ·" in text and "Decision" in text)
     finally:
         pane.close()
 
@@ -901,7 +901,7 @@ def test_the_questions_show_only_in_the_status_tab(home: Path) -> None:
     pane = Pane(home)
     status_file(home).with_suffix(".plan").write_text(PLAN.replace("- [ ] Keep every approved plan?", "- [x] Keep every approved plan?"))
     try:
-        text = pane.wait_for(lambda text: "Plan under review" in text)
+        text = pane.wait_for(lambda text: "Under review · Plan" in text)
         assert "Which colour?" not in text and "unanswered" not in text
         pane.type("/status")
         pane.press("Enter")
@@ -929,7 +929,7 @@ def test_slash_reject_saves_the_plan_as_rejected_and_shows_the_status(home: Path
         assert status_file(home).with_suffix(".plan.1.rejected").read_text() == PLAN
         assert status_file(home).with_suffix(".inbox").read_text().startswith("The plan is rejected: don't implement it.")
         pane.press("C-t")
-        pane.wait_for(lambda text: "Rejected plan" in text)
+        pane.wait_for(lambda text: "✗ Rejected ·" in text)
     finally:
         pane.close()
 
@@ -951,7 +951,7 @@ def test_a_selected_heading_keeps_the_blank_line_after_it(home: Path) -> None:
     pane = open_plan(home)
     try:
         rows = [row.removeprefix("◀").strip() for row in pane.rows()]
-        assert rows[rows.index("Plan") + 1] == ""
+        assert rows[rows.index("● Under review · Plan") + 1] == ""
     finally:
         pane.close()
 
@@ -998,7 +998,7 @@ def test_left_focuses_the_list_of_plans_beside_a_plan(home: Path) -> None:
     status_file(home).with_suffix(".plan.1.approved").write_text("# Earlier plan\n\nDone before.\n")
     status_file(home).with_suffix(".plan").write_text(PLAN)
     try:
-        rows = pane.wait_for(lambda text: "Plan under review" in text and "✓ Earlier plan" in text).split("\n")
+        rows = pane.wait_for(lambda text: "Under review · Plan" in text and "✓ Earlier plan" in text).split("\n")
         assert any("● Plan" in row and "│" in row for row in rows)
         pane.press("Left", "Down")
         pane.wait_for(lambda text: "Done before." in text)
@@ -1062,7 +1062,7 @@ def test_the_pause_line_shows_above_the_plan_status_line(home: Path) -> None:
         pane.type("/pause")
         pane.press("Enter")
         rows = pane.wait_for(lambda text: "Pausing" in text).split("\n")
-        assert "Plan" in rows[0] and "Plan under review" in rows[1] and "Pausing" in rows[2] and rows[3].startswith("─")
+        assert "Plan" in rows[0] and "Ctrl+A to approve" in rows[1] and "Pausing" in rows[2] and rows[3].startswith("─")
     finally:
         pane.close()
 
@@ -1228,7 +1228,7 @@ def test_with_centred_scrolling_the_selected_plan_line_stays_in_the_middle_until
     long_plan = "# Plan\n\n" + "".join(f"Line {n}\n\n" for n in range(1, 41))
     status_file(home).with_suffix(".plan").write_text(long_plan)
     try:
-        pane.wait_for(lambda text: "Plan under review" in text)
+        pane.wait_for(lambda text: "Under review · Plan" in text)
 
         def selected_row() -> int:
             return next(y for y, row in enumerate(pane.text_with_styles().split("\n")) if re.search(r"\x1b\[(\d+;)*7m", row))
@@ -1253,7 +1253,7 @@ def test_page_down_moves_the_selection_a_page_and_the_arrows_go_on_from_there(ho
     pane = Pane(home)
     status_file(home).with_suffix(".plan").write_text("# Plan\n\n" + "".join(f"Line {n}\n\n" for n in range(1, 61)))
     try:
-        pane.wait_for(lambda text: "Plan under review" in text)
+        pane.wait_for(lambda text: "Under review · Plan" in text)
 
         def selected_text() -> str:
             row = next(row for row in pane.text_with_styles().split("\n") if re.search(r"\x1b\[(\d+;)*7m", row))
@@ -1280,20 +1280,20 @@ def test_dev_update_restarts_the_viewer_on_new_code_and_keeps_what_it_showed(hom
     pane = Pane(home, viewer=viewer)
     status_file(home).with_suffix(".plan").write_text(PLAN)
     try:
-        pane.wait_for(lambda text: "Plan under review" in text)
+        pane.wait_for(lambda text: "Under review · Plan" in text)
         pane.press("Down", "Down")
-        viewer.write_text(VIEWER.read_text().replace('"Plan under review"', '"Plan in review"'))
+        viewer.write_text(VIEWER.read_text().replace('"Under review"', '"In review"'))
         time.sleep(1)
-        assert "Plan under review" in pane.text()
+        assert "Under review · Plan" in pane.text()
         viewer.write_text(VIEWER.read_text() + "\nundefined_name\n")
         pane.type("/dev-update")
         pane.press("Enter")
         pane.wait_for(lambda text: "fails to load" in text and "undefined_name" in text)
         pane.press("Escape")
-        viewer.write_text(VIEWER.read_text().replace('"Plan under review"', '"Plan in review"'))
+        viewer.write_text(VIEWER.read_text().replace('"Under review"', '"In review"'))
         pane.type("/dev-update")
         pane.press("Enter")
-        pane.wait_for(lambda text: "Plan in review" in text)
+        pane.wait_for(lambda text: "In review · Plan" in text)
         pane.type("x")
         rows = pane.rows()
         comment = next(i for i, row in enumerate(rows) if "❯ x" in row)
@@ -1726,12 +1726,12 @@ def test_each_decided_plan_is_kept_and_the_list_of_plans_opens_one(home: Path) -
         assert status_file(home).with_suffix(".plan.1.approved").read_text() == PLAN
         assert "Second plan" in status_file(home).with_suffix(".plan.1.rejected").read_text()
         pane.press("C-t")
-        pane.wait_for(lambda text: "Rejected plan" in text and "Second plan" in text)
+        pane.wait_for(lambda text: "✗ Rejected ·" in text and "Second plan" in text)
         pane.press("Left")
         pane.wait_for(lambda text: "✗ Second plan" in text and "✓ Plan" in text)
         pane.press("Down")
         pane.press("Enter")
-        pane.wait_for(lambda text: "Approved plan" in text and "Second plan" not in text)
+        pane.wait_for(lambda text: "✓ Approved ·" in text and "Second plan" not in text)
     finally:
         pane.close()
 
@@ -1844,7 +1844,7 @@ def test_esc_clears_the_line_before_it_leaves_the_tab(home: Path) -> None:
         pane.type("half a comment")
         pane.press("Escape")
         text = pane.wait_for(lambda text: "half a comment" not in text)
-        assert "Plan under review" in text
+        assert "Under review · Plan" in text
     finally:
         pane.close()
 

@@ -855,23 +855,27 @@ def mentioned_plan_lines(draft: str, first_plan_number: int, plan_line_count: in
     return sorted(index for index in numbers if 0 <= index < plan_line_count)
 
 
+# Each plan's state, by its file's suffix: the mark the list of plans gives it, and the word before its name.
+PLAN_STATES = {".plan": ("●", "Under review"), ".approved": ("✓", "Approved"), ".rejected": ("✗", "Rejected")}
+
+
 def plan_status_rows(
     plan_text: str, under_review: bool, plan_file: Path, requests: list[tuple], plan_items: list[str], width: int
 ) -> list[tuple[str, int]]:
     """
-    The line above the plan: whether it is under review, how many of the plan's Open questions are
+    The line above the plan, if it has anything to say: how many of the plan's Open questions are
     unanswered (those under Waiting on you count in the Status tab), how many comments on its lines
-    Claude hasn't answered yet, and how to approve it.
+    Claude hasn't answered yet, and how to approve it. The plan's state goes before its name.
     """
     def counted(count: int, noun: str) -> list[str]:
         return [f"{count} {noun}{'s' * (count > 1)}"] if count else []
 
     unanswered = plan_open_question_count(plan_text) if under_review else 0
     comments = sum(bool(set(words_by_item(request[0])) & set(plan_items)) for request in requests)
-    decision = plan_file.suffix[1:].capitalize()
-    parts = ["Plan under review" if under_review else f"{decision} plan" if plan_file.exists() else "No plan"]
-    parts += counted(unanswered, "unanswered question") + counted(comments, "open comment")
+    parts = counted(unanswered, "unanswered question") + counted(comments, "open comment")
     parts += ["Ctrl+A to approve"] if under_review else []
+    if not parts:
+        return []
     return [(" " * LABEL_GUTTER_WIDTH + " · ".join(parts), curses.A_BOLD), ("─" * width, curses.A_DIM)]
 
 
@@ -2368,6 +2372,10 @@ def main(screen: curses.window) -> None:
                 # Drawn again; its lines are in numbered_items already.
                 plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected if selecting and not tabs_focused else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change, diff_colours=changes_shown)
             selected = shown_selected if selecting and not tabs_focused else min(selected, max(len(plan_items) - 1, 0))
+            if plan_shown and not changes_shown and shown_plan_file.exists() and plan_item_rows and plan_items[0].startswith("# "):
+                mark, state = PLAN_STATES[shown_plan_file.suffix]
+                title_row = plan_item_rows[0]
+                plan_rows[title_row] = plan_rows[title_row]._replace(text=f"{mark} {state} · {plan_rows[title_row].text}")
             # Which selectable line each line of the plan is, by its index in lines, for a click to select it.
             item_of_line = {len(lines) + row: item for item, row in enumerate(plan_item_rows)}
             lines += plan_rows
@@ -2514,10 +2522,9 @@ def main(screen: curses.window) -> None:
         shown_plan_rows: list[Path] = []
         if (left or plan_list_covers_body) and plan_list_available:
             list_width, list_height = (left - 1 if left else width - 1), height - len(bottom) - len(header_rows)
-            plan_marks = {".plan": "●", ".approved": "✓", ".rejected": "✗"}
             # Each plan's name in full, over as many rows as it needs.
             plan_rows = [
-                (file, f" {plan_marks[file.suffix] if not i else ' '} {part}")
+                (file, f" {PLAN_STATES[file.suffix][0] if not i else ' '} {part}")
                 for file in plan_files
                 for i, part in enumerate(textwrap.wrap(plan_title(file), max(list_width - 3, 8)) or [""])
             ]
