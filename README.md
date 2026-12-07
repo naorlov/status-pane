@@ -156,9 +156,10 @@ the open comments, and says how to approve.
 `/reject` saves the plan as `<session id>.plan.<n>.rejected` and tells the agent not to implement it.
 Type `/approve`, or press Ctrl+A and Enter, to approve the plan: words after the command go to the
 agent with the approval. The pane renames the plan to `<session id>.plan.<n>.approved`, numbered so
-no decided plan replaces another, tells the agent to implement it and shows the status again. In the
-plan view, Esc lists all the session's plans, the one under review first, then the decided ones,
-newest first; a click, → or Enter opens one.
+no decided plan replaces another, tells the agent to implement it and shows the status again. The
+session's plans are listed beside the plan, the one under review first, then the decided ones, newest
+first, each name wrapped to show in full; ← moves to the list, and a click, → or Enter opens one. On a
+pane too narrow for the list beside, ← or a click on ◀ shows it in place of the plan.
 
 The top line holds three tabs, Status, Plan and Changes, the one shown underlined, each with how many
 things wait in it: questions in the status, open questions in the plan, comments on the changes.

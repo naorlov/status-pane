@@ -872,7 +872,6 @@ def plan_status_rows(
     parts = ["Plan under review" if under_review else f"{decision} plan" if plan_file.exists() else "No plan"]
     parts += counted(unanswered, "unanswered question") + counted(comments, "open comment")
     parts += ["Ctrl+A to approve"] if under_review else []
-    parts += ["Esc lists all plans"] if plan_file.exists() else []
     return [(" " * LABEL_GUTTER_WIDTH + " · ".join(parts), curses.A_BOLD), ("─" * width, curses.A_DIM)]
 
 
@@ -1334,14 +1333,6 @@ def plan_title(file: Path) -> str:
         return next((heading[2].strip() for source in file.read_text().splitlines() if (heading := HEADING_PATTERN.match(source))), file.name)
     except OSError:
         return file.name
-
-
-def plans_document(plan_files: list[Path]) -> str:
-    """The list of the session's plans, for render_plan: one line each, with whether it is under review, approved or rejected."""
-    if not plan_files:
-        return NO_PLAN_TEXT
-    state = {".plan": "under review", ".approved": "approved", ".rejected": "rejected"}
-    return "# Plans · a click, → or Enter opens one\n\n" + "\n".join(f"- {plan_title(file)} · {state[file.suffix]}" for file in plan_files)
 
 
 def plan_open_question_count(text: str) -> int:
@@ -2155,7 +2146,7 @@ def main(screen: curses.window) -> None:
     status_selectable: list[str] = []
     # The plan headings whose sections ← folded, by their text.
     folded_sections: set[str] = set()
-    plan_shown = plan_was_under_review = scroll_to_selection = changes_shown = plan_list_shown = False
+    plan_shown = plan_was_under_review = scroll_to_selection = changes_shown = False
     # Whether ↑ from the first line moved the selection up to the tabs, where ←→ pick one.
     tabs_focused = False
     # The plan picked from the list of the session's plans; None shows the latest.
@@ -2201,7 +2192,7 @@ def main(screen: curses.window) -> None:
     if reloaded := json.loads(os.environ.pop(RELOAD_STATE_VARIABLE, "{}")):
         plan_shown, plan_was_under_review, selected, scroll = reloaded["plan_shown"], reloaded["plan_was_under_review"], reloaded["selected"], reloaded["scroll"]
         changes_shown = reloaded.get("changes_shown", False)
-        plan_list_shown, chosen_plan = reloaded.get("plan_list_shown", False), Path(reloaded["chosen_plan"]) if reloaded.get("chosen_plan") else None
+        chosen_plan = Path(reloaded["chosen_plan"]) if reloaded.get("chosen_plan") else None
         selecting_in, selected_key, centred_scrolling, notify_level = reloaded["selecting_in"], reloaded["selected_key"], reloaded["centred_scrolling"], reloaded["notify_level"]
         review_in_status = reloaded.get("review_in_status", review_in_status)
         folded_sections, opened_folds = set(reloaded["folded_sections"]), set(reloaded["opened_folds"])
@@ -2238,7 +2229,7 @@ def main(screen: curses.window) -> None:
         # A plan Claude has just written for review is shown in place of the status.
         if plan_under_review and not plan_was_under_review:
             plan_shown, changes_shown, selected, scroll_to_selection = True, False, 0, True
-            chosen_plan, plan_list_shown = None, False
+            chosen_plan = None
         if not numbered:
             turn_ended = notified_state == "busy" and claude.state == "idle"
             for message in notifications_to_send(notified_status, status, plan_under_review and not plan_was_under_review and notified_status is not None, turn_ended, notify_level):
@@ -2250,8 +2241,6 @@ def main(screen: curses.window) -> None:
         plan_exists = shown_plan_file.exists()
         if not plan_shown:
             plan_text = None
-        elif plan_list_shown:
-            plan_text = plans_document(plan_files)
         elif not numbered or plan_text is None:
             plan_text = shown_plan_file.read_text() if plan_exists else NO_PLAN_TEXT
         # Read in the background, so a slow git never holds up a key; the first read starts with the pane.
@@ -2347,10 +2336,12 @@ def main(screen: curses.window) -> None:
         tab = "Changes" if changes_shown else "Plan" if plan_shown else "Status"
         list_focused = list_focused and changes_shown and shown_file is not None and not opened_change
         # The file list beside the diff on a wide pane; on a narrow one it takes the place of the diff while it has the focus.
-        plan_list_available = plan_shown and not plan_list_shown and bool(plan_files)
+        plan_list_available = plan_shown and bool(plan_files)
         left = changes_list_width(width, split_view) if changes_shown and changes_scope != "commits" and not opened_change or plan_list_available else 0
         list_covers_body = list_focused and not left
-        plan_list_focused = plan_list_focused and plan_list_available and bool(left)
+        plan_list_focused = plan_list_focused and plan_list_available
+        # Without room beside the plan, the list of plans takes its place while it has the focus.
+        plan_list_covers_body = plan_list_focused and not left
         selecting = selecting_in[tab] and not list_focused and not plan_list_focused
         # In the status view, an @N in the line being typed selects its item.
         if selecting and plan_text is None and (references := REFERENCE_PATTERN.findall(line.draft)) and 0 < int(references[0]) <= len(numbered_items):
@@ -2451,8 +2442,6 @@ def main(screen: curses.window) -> None:
             view_rows = (
                 changes_status_rows(changes_scope, files_in_scope, sum(bool(repo.commits) for repo in repos), change_comment_count, width - 1, opened_change)
                 if changes_shown
-                else [(" " * LABEL_GUTTER_WIDTH + f"{len(plan_files)} plan{'s' * (len(plan_files) != 1)} · Esc back to the status", curses.A_BOLD), ("─" * (width - 1), curses.A_DIM)]
-                if plan_list_shown
                 else plan_status_rows(plan_text, plan_under_review and shown_plan_file == plan_file, shown_plan_file, requests, plan_items, width - 1)
             )[:1]
         # What the tab shown says goes beside the tabs, or under them when the two don't fit on one line.
@@ -2479,7 +2468,7 @@ def main(screen: curses.window) -> None:
             footer += f" · Claude is {CLAUDE_STATE_WORDS[claude.state]}"
         if queued:
             footer += f" · {len(queued)} not yet seen by Claude"
-        commands = [c for c in slash_commands(plan_under_review and shown_plan_file == plan_file and not plan_list_shown, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued)) if c[0].startswith(line.draft)] if COMMAND_PREFIX_PATTERN.match(line.draft) else []
+        commands = [c for c in slash_commands(plan_under_review and shown_plan_file == plan_file, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued)) if c[0].startswith(line.draft)] if COMMAND_PREFIX_PATTERN.match(line.draft) else []
         command_choice = min(command_choice, max(len(commands) - 1, 0))
         if not answer_box_hidden:
             answer_box = answer_box_at_cursor(line, numbered_items, open_questions, answer_box)
@@ -2515,23 +2504,30 @@ def main(screen: curses.window) -> None:
         bottom.append((f"  {footer[3:] if footer.startswith(' · ') else footer}", curses.A_DIM))
         if list_covers_body:
             scroll = 0
-        shown = draw(screen, [] if list_covers_body else body, bottom, scroll, header_rows, colour_counts=changes_shown, left=left, unique_prefix_lengths=unique_prefix_lengths if changes_shown and changes_scope == "commits" and not opened_change else None)
-        list_arrow_shown = bool((changes_shown and shown_file and not opened_change or plan_list_available) and not left and not list_covers_body)
+        shown = draw(screen, [] if list_covers_body or plan_list_covers_body else body, bottom, scroll, header_rows, colour_counts=changes_shown, left=left, unique_prefix_lengths=unique_prefix_lengths if changes_shown and changes_scope == "commits" and not opened_change else None)
+        list_arrow_shown = bool((changes_shown and shown_file and not opened_change or plan_list_available) and not left and not list_covers_body and not plan_list_covers_body)
         if list_arrow_shown:
             # The file list, or the list of plans, is out of sight: an arrow in the corner says ← brings it.
             screen.addstr(len(header_rows), 0, "◀", curses.A_DIM)
         # What the list's rows as drawn stand for, from its first shown, so a click can pick a file or directory.
         shown_row_keys: list[tuple[Path, str] | None] = []
         shown_plan_rows: list[Path] = []
-        if left and plan_list_available:
-            list_width, list_height = left - 1, height - len(bottom) - len(header_rows)
+        if (left or plan_list_covers_body) and plan_list_available:
+            list_width, list_height = (left - 1 if left else width - 1), height - len(bottom) - len(header_rows)
             plan_marks = {".plan": "●", ".approved": "✓", ".rejected": "✗"}
-            first = max(0, min(plan_files.index(shown_plan_file) - list_height // 2 if shown_plan_file in plan_files else 0, len(plan_files) - list_height))
-            shown_plan_rows = plan_files[first : first + list_height]
-            for y, file in enumerate(shown_plan_rows, len(header_rows)):
+            # Each plan's name in full, over as many rows as it needs.
+            plan_rows = [
+                (file, f" {plan_marks[file.suffix] if not i else ' '} {part}")
+                for file in plan_files
+                for i, part in enumerate(textwrap.wrap(plan_title(file), max(list_width - 3, 8)) or [""])
+            ]
+            shown_rows = [i for i, (file, _) in enumerate(plan_rows) if file == shown_plan_file]
+            first = max(0, min((shown_rows[0] + len(shown_rows) // 2 - list_height // 2) if shown_rows else 0, len(plan_rows) - list_height))
+            shown_plan_rows = [file for file, _ in plan_rows[first : first + list_height]]
+            for y, (file, text) in enumerate(plan_rows[first : first + list_height], len(header_rows)):
                 attr = (curses.A_REVERSE if plan_list_focused else curses.A_BOLD) if file == shown_plan_file and not tabs_focused else 0
-                screen.addnstr(y, 0, f" {plan_marks[file.suffix]} {plan_title(file)}".ljust(list_width), list_width, attr)
-            for y in range(len(header_rows), len(header_rows) + list_height):
+                screen.addnstr(y, 0, text.ljust(list_width), list_width, attr)
+            for y in range(len(header_rows), len(header_rows) + list_height) if left else ():
                 screen.addstr(y, left - 1, "│", curses.A_DIM)
         elif left or list_covers_body:
             list_width = (left - 1) if left else width - 1
@@ -2604,12 +2600,8 @@ def main(screen: curses.window) -> None:
                     opened_change, selected, scroll_to_selection = None, list_selected, True
                 elif report is None and changes_shown and not line.draft:
                     changes_shown, selected, scroll, scroll_to_selection = False, 0, 0, True
-                elif report is None and plan_shown and plan_list_shown:
-                    plan_shown, plan_list_shown, selected, scroll = False, False, 0, 0
-                elif report is None and plan_shown and not plan_list_shown and plan_files:
-                    # Up a level, to the list of the session's plans, at the one that was shown.
-                    plan_list_shown, scroll_to_selection = True, True
-                    selected = plan_files.index(shown_plan_file) + 1 if shown_plan_file in plan_files else 0
+                elif report is None and plan_shown and not line.draft:
+                    plan_shown, selected, scroll, scroll_to_selection = False, 0, 0, True
                 if report in REVIEW_ALL_KEY_REPORTS and changes_shown and files_in_scope:
                     mark_reviewed_now({(file.root, file.path): blob for file in files_in_scope if (blob := store_blob_on_disk(file.root, file.path))})
                     session_changes.read_at = 0
@@ -2617,22 +2609,18 @@ def main(screen: curses.window) -> None:
                 clicked_tab = next((tab for start, end, tab in tab_spans if start <= clicked_column < end), None) if clicked_row == 0 else None
                 if clicked_tab:
                     plan_shown, changes_shown = clicked_tab == "Plan", clicked_tab == "Changes"
-                    selected, scroll, scroll_to_selection, opened_change, plan_list_shown = 0, 0, True, None, False
+                    selected, scroll, scroll_to_selection, opened_change = 0, 0, True, None
                 clicked_row = None if clicked_row is None else clicked_row - len(header_rows)
                 if clicked_row is not None and list_arrow_shown and clicked_row == 0 and clicked_column == 0 and not changes_list_width(width, True):
                     # Too narrow for the list beside: the ◀ shows it in place, as ← does.
-                    if changes_shown:
-                        list_focused = True
-                    else:
-                        plan_list_shown, scroll_to_selection = True, True
-                        selected = plan_files.index(shown_plan_file) + 1 if shown_plan_file in plan_files else 0
-                    clicked_row = None
+                    list_focused, plan_list_focused, clicked_row = changes_shown, not changes_shown, None
                 elif clicked_row is not None and (list_arrow_shown and clicked_row == 0 and clicked_column == 0 or left and clicked_row >= 0 and clicked_column == left - 1):
                     # The ◀ shows the list beside, and its divider hides it, as Ctrl+B does.
                     split_view, list_focused, plan_list_focused, clicked_row = not left, False, False, None
-                elif clicked_row is not None and shown_plan_rows and clicked_column < left:
+                elif clicked_row is not None and shown_plan_rows and (plan_list_covers_body or clicked_column < left):
+                    # Beside the plan the list keeps the focus; in its place, the plan clicked takes it back.
                     if 0 <= clicked_row < len(shown_plan_rows):
-                        chosen_plan, plan_list_focused, selected, scroll, scroll_to_selection = shown_plan_rows[clicked_row], True, 0, 0, True
+                        chosen_plan, plan_list_focused, selected, scroll, scroll_to_selection = shown_plan_rows[clicked_row], bool(left), 0, 0, True
                     clicked_row = None
                 elif clicked_row is not None and shown_plan_rows:
                     plan_list_focused = False
@@ -2660,9 +2648,6 @@ def main(screen: curses.window) -> None:
                     # A click on the selected line opens it, as Enter does.
                     opened_change, list_selected, selected, scroll = (change_line.root, change_line.opens), selected, 0, 0
                     select_line, scroll_to_selection = f"## {change_line.path}" if change_line.path else None, True
-                elif clicked_item is not None and plan_list_shown and plan_shown and 0 < clicked_item <= len(plan_files):
-                    # A click on a plan in the list opens it.
-                    chosen_plan, plan_list_shown, selected, scroll, scroll_to_selection = plan_files[clicked_item - 1], False, 0, 0, True
                 elif clicked_item is not None:
                     # A click selects the line, in select mode if the tab was in input mode.
                     selected, selecting_in[tab] = clicked_item, True
@@ -2688,7 +2673,7 @@ def main(screen: curses.window) -> None:
                 line.cursor = len(line.draft)
                 line.save_draft()
             elif key in ("\r", "\n", curses.KEY_ENTER) and (
-                command := commands[command_choice][0] if commands else next((name for name, _ in slash_commands(plan_under_review and shown_plan_file == plan_file and not plan_list_shown, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued)) if line.draft.split(" ")[0] == name), None)
+                command := commands[command_choice][0] if commands else next((name for name, _ in slash_commands(plan_under_review and shown_plan_file == plan_file, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued)) if line.draft.split(" ")[0] == name), None)
             ):
                 note = line.draft.partition(" ")[2].strip()
                 if command == "/edit":
@@ -2710,7 +2695,7 @@ def main(screen: curses.window) -> None:
                                 "selecting_in": selecting_in, "selected_key": selected_key, "centred_scrolling": centred_scrolling, "notify_level": notify_level, "review_in_status": review_in_status,
                                 "folded_sections": sorted(folded_sections), "opened_folds": sorted(opened_folds),
                                 "changes_shown": changes_shown,
-                                "plan_list_shown": plan_list_shown, "chosen_plan": str(chosen_plan) if chosen_plan else None,
+                                "chosen_plan": str(chosen_plan) if chosen_plan else None,
                             }
                         )
                 elif command == "/select":
@@ -2780,14 +2765,14 @@ def main(screen: curses.window) -> None:
                     scroll_to_selection, selected, scroll = True, 0, 0
                     line.draft, line.cursor = "", 0
                     line.save_draft()
-            elif key == "\x01" and plan_under_review and shown_plan_file == plan_file and not changes_shown and not plan_list_shown:
+            elif key == "\x01" and plan_under_review and shown_plan_file == plan_file and not changes_shown:
                 line.draft, line.cursor = "/approve", len("/approve")
                 line.save_draft()
                 command_choice = 0
             elif tabs_focused and key in (curses.KEY_LEFT, curses.KEY_RIGHT):
                 shown_tab = TABS[min(max(TABS.index(tab) + (1 if key == curses.KEY_RIGHT else -1), 0), len(TABS) - 1)]
                 plan_shown, changes_shown = shown_tab == "Plan", shown_tab == "Changes"
-                selected, scroll, scroll_to_selection, opened_change, plan_list_shown = 0, 0, True, None, False
+                selected, scroll, scroll_to_selection, opened_change = 0, 0, True, None
                 tab = shown_tab
             elif (
                 key == curses.KEY_UP
@@ -2810,12 +2795,8 @@ def main(screen: curses.window) -> None:
                 plan_list_focused = False
             elif plan_list_available and not plan_list_focused and not line.draft and not answer_box and key == curses.KEY_LEFT:
                 # The list of plans: beside the plan on a wide pane, else in its place.
-                if left:
-                    plan_list_focused = True
-                else:
-                    plan_list_shown, scroll_to_selection = True, True
-                    selected = plan_files.index(shown_plan_file) + 1 if shown_plan_file in plan_files else 0
-            elif plan_shown and not plan_list_shown and plan_items and not answer_box and key in (curses.KEY_SF, curses.KEY_SR):
+                plan_list_focused = True
+            elif plan_shown and plan_items and not answer_box and key in (curses.KEY_SF, curses.KEY_SR):
                 # The next or previous section.
                 forward, at = key == curses.KEY_SF, selected if selecting else -1
                 sections = [i for i, item in enumerate(plan_items) if HEADING_PATTERN.match(item) and (i > at if forward else i < at)]
@@ -2933,8 +2914,6 @@ def main(screen: curses.window) -> None:
             elif key == curses.KEY_UP and not line.draft and queued and not selecting and not answer_box and line.unqueue_last_request(numbered_items):
                 # Up on an empty line takes back the last request Claude hasn't read yet, before it walks the history.
                 pass
-            elif selecting and plan_list_shown and plan_shown and 0 < selected <= len(plan_files) and not line.draft.strip() and key in ("\r", "\n", curses.KEY_ENTER, curses.KEY_RIGHT):
-                chosen_plan, plan_list_shown, selected, scroll, scroll_to_selection = plan_files[selected - 1], False, 0, 0, True
             elif selecting and changes_shown and not opened_change and plan_items and not line.draft.strip() and key in ("\r", "\n", curses.KEY_ENTER) and (
                 change_line := selected_change_line(change_lines, plan_items, plan_heading_of, selected)
             ) and change_line.opens is not None:
@@ -2945,7 +2924,7 @@ def main(screen: curses.window) -> None:
                 current_tab = "Changes" if changes_shown else "Plan" if plan_shown else "Status"
                 following = TABS[(TABS.index(current_tab) + 1) % len(TABS)]
                 plan_shown, changes_shown = following == "Plan", following == "Changes"
-                selected, scroll, scroll_to_selection, opened_change, plan_list_shown = 0, 0, True, None, False
+                selected, scroll, scroll_to_selection, opened_change = 0, 0, True, None
             elif selecting and plan_items and not line.draft and key in (curses.KEY_LEFT, curses.KEY_SLEFT) and plan_heading_of[selected] is not None:
                 selected = plan_heading_of[selected]
                 folded_sections.add(plan_items[selected])

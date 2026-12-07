@@ -1014,13 +1014,13 @@ def test_left_or_a_click_on_the_arrow_on_a_narrow_pane_shows_the_list_of_plans_i
     pane = open_plan(home)
     try:
         pane.press("Left")
-        pane.wait_for(lambda text: "Enter opens one" in text)
+        pane.wait_for(lambda text: "● Plan" in text and "Keep the plan apart" not in text)
         pane.press("Enter")
         pane.tmux("resize-window", "-x", "45")
-        rows = pane.wait_for(lambda text: "Enter opens one" not in text and "◀" in text).split("\n")
+        rows = pane.wait_for(lambda text: "Keep the plan apart" in text and "◀" in text).split("\n")
         hint_row = next(i for i, row in enumerate(rows) if row.startswith("◀"))
         pane.tmux("send-keys", "-l", f"\x1b[<0;1;{hint_row + 1}M\x1b[<0;1;{hint_row + 1}m")
-        pane.wait_for(lambda text: "Enter opens one" in text)
+        pane.wait_for(lambda text: "● Plan" in text and "Keep the plan apart" not in text)
     finally:
         pane.close()
 
@@ -1029,13 +1029,13 @@ def test_right_or_a_click_on_a_plan_in_the_list_of_plans_opens_it(home: Path) ->
     pane = open_plan(home)
     try:
         pane.press("Left")
-        pane.wait_for(lambda text: "Enter opens one" in text)
+        pane.wait_for(lambda text: "● Plan" in text and "Keep the plan apart" not in text)
         pane.press("Right")
-        pane.wait_for(lambda text: "Enter opens one" not in text)
+        pane.wait_for(lambda text: "Keep the plan apart" in text)
         pane.press("Left")
-        plan_row = next(i for i, row in enumerate(pane.wait_for(lambda text: "Enter opens one" in text).split("\n")) if "under review" in row)
+        plan_row = next(i for i, row in enumerate(pane.wait_for(lambda text: "Keep the plan apart" not in text).split("\n")) if "● Plan" in row)
         pane.tmux("send-keys", "-l", click_row(plan_row))
-        pane.wait_for(lambda text: "Enter opens one" not in text)
+        pane.wait_for(lambda text: "Keep the plan apart" in text)
     finally:
         pane.close()
 
@@ -1711,7 +1711,7 @@ def test_up_takes_back_the_last_request_claude_has_not_read_to_edit_it(home: Pat
         pane.close()
 
 
-def test_each_decided_plan_is_kept_and_esc_lists_them_to_open_one(home: Path) -> None:
+def test_each_decided_plan_is_kept_and_the_list_of_plans_opens_one(home: Path) -> None:
     pane = open_plan(home)
     plan = status_file(home).with_suffix(".plan")
     try:
@@ -1727,8 +1727,8 @@ def test_each_decided_plan_is_kept_and_esc_lists_them_to_open_one(home: Path) ->
         assert "Second plan" in status_file(home).with_suffix(".plan.1.rejected").read_text()
         pane.press("C-t")
         pane.wait_for(lambda text: "Rejected plan" in text and "Second plan" in text)
-        pane.press("Escape")
-        pane.wait_for(lambda text: "2 plans" in text and "Second plan · rejected" in text and "Plan · approved" in text)
+        pane.press("Left")
+        pane.wait_for(lambda text: "✗ Second plan" in text and "✓ Plan" in text)
         pane.press("Down")
         pane.press("Enter")
         pane.wait_for(lambda text: "Approved plan" in text and "Second plan" not in text)
