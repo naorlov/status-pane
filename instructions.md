@@ -51,4 +51,5 @@ then moved it to `<session id>.plan.approved`, and the user can reopen it there.
 The user can also review your changes in the pane. A request that starts `@file <path>`,
 `@commit <hash>`, `@commit <hash> <path>`, `@uncommitted <repo>` or `@repo <repo>` is a review
 comment on that file, commit, file in a commit, set of uncommitted changes or repo; act on it as on
-any other request.
+any other request. A `:<line> ("text")` after the path names a line of it: go by the quoted text,
+since the file may have changed since; `(old)` marks a line number in the version before the commit.

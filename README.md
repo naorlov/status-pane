@@ -78,6 +78,11 @@ Claude as `@file <path> …`, on a commit as `@commit <hash> …`, on a file in 
 `@commit <hash> <path> …`, and it shows under the line until Claude has it and moves on. Ctrl+D again
 returns to the status.
 
+Enter on a commit, or on a repo's uncommitted changes, opens it: the message, then each file and
+each hunk, added lines green and removed ones red. A comment on a line names it, with its text:
+`@commit <hash> <path>:<line> ("the line") …`, or `@file <path>:<line> …` for an uncommitted one;
+on a removed line, the line number is the old one, marked `(old)`. Esc goes back to the list.
+
 ## Plan mode
 
 Ask the agent for a plan to review and it writes one, ADR-like, to

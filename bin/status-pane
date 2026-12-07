@@ -99,7 +99,9 @@ MARKS = {"x": "✓", ">": "▶", "~": "▷", " ": "○"}
 CURRENT_STEP_STATES = {">", "~"}
 CURRENT, WAITING, QUEUED, CONTRADICTED, ITEM_NUMBER, ADDED = 1, 2, 3, 4, 5, 6
 # The +/− counts at the end of a line of the changes view, drawn green and red.
-CHANGE_COUNTS_PATTERN = re.compile(r" · (\+\d+) (−\d+)$")
+CHANGE_COUNTS_PATTERN = re.compile(r"·\s(\+\d+)\s(−\d+)$")
+# Joins a line's +/− counts to each other and to their ·, so wrapping never splits them.
+GLUE = "\u00a0"
 MOUSE_REPORTS_ON, MOUSE_REPORTS_OFF = "\x1b[?1000h\x1b[?1006h", "\x1b[?1000l\x1b[?1006l"
 FENCE_PATTERN = re.compile(r"^\s*(```|~~~)")
 HEADING_PATTERN = re.compile(r"^(#{1,6})\s+(.*)$")
@@ -664,43 +666,145 @@ NO_CHANGES_TEXT = "No changes in this session yet: Claude has not written or edi
 
 
 def counts(file: ChangedFile) -> str:
-    return "new" if file.added == "new" else "binary" if file.added == "-" else f"+{file.added} −{file.removed}"
+    return "new" if file.added == "new" else "binary" if file.added == "-" else f"+{file.added}{GLUE}−{file.removed}"
 
 
-def changes_document(repos: list[RepoChanges], shown_path) -> tuple[str, dict[tuple[str, str], str]]:
+@dataclass
+class ChangeLine:
+    """A line of the changes view: the reference a comment on it is sent with, and what Enter opens."""
+
+    reference: str
+    root: Path
+    # The commit Enter opens, "" for the uncommitted changes; None when Enter opens nothing.
+    opens: str | None = None
+    # The file Enter opens the commit at.
+    path: str = ""
+
+
+# A line of the changes view by the text of its heading, its own text, and how many lines with that same
+# text come before it under that heading.
+ChangeLines = dict[tuple[str, str, int], ChangeLine]
+
+
+def add_change_line(change_lines: ChangeLines, heading: str, item: str, line: ChangeLine) -> None:
+    occurrence = sum(key[:2] == (heading, item) for key in change_lines)
+    change_lines[(heading, item, occurrence)] = line
+
+
+def changes_document(repos: list[RepoChanges], shown_path) -> tuple[str, ChangeLines]:
     """
     The session's changes as Markdown, for render_plan: a heading for each repo, then its
-    uncommitted files and its commits, each a heading over its files. With it, the reference a
-    comment on each line is sent with, by its heading's text and its own.
+    uncommitted files and its commits, each a heading over its files; and what each line is.
     """
     if not repos:
         return NO_CHANGES_TEXT, {}
     lines: list[str] = []
-    references: dict[tuple[str, str], str] = {}
+    change_lines: ChangeLines = {}
 
-    def add_files(heading: str, prefix: str, root: Path, files: list[ChangedFile]) -> None:
+    def add_files(heading: str, prefix: str, root: Path, files: list[ChangedFile], opens: str) -> None:
         for file in files:
-            item = f"- {file.path} · {counts(file)}"
+            item = f"- {file.path} ·{GLUE}{counts(file)}"
             lines.append(item)
-            references[(heading, item)] = f"{prefix}{shown_path(root / file.path)}"
+            add_change_line(change_lines, heading, item, ChangeLine(f"{prefix}{shown_path(root / file.path)}", root, opens, file.path))
         lines.append("")
 
     for repo in repos:
         where = str(repo.root).replace(str(Path.home()), "~", 1)
         heading = f"# {repo.root.name} · {where}"
         lines += [heading, ""]
-        references[(heading, heading)] = f"@repo {where}"
+        add_change_line(change_lines, heading, heading, ChangeLine(f"@repo {where}", repo.root))
         if repo.uncommitted:
             heading = f"## {repo.root.name}: uncommitted · {len(repo.uncommitted)} file{'s' * (len(repo.uncommitted) > 1)}"
             lines.append(heading)
-            references[(heading, heading)] = f"@uncommitted {where}"
-            add_files(heading, "@file ", repo.root, repo.uncommitted)
+            add_change_line(change_lines, heading, heading, ChangeLine(f"@uncommitted {where}", repo.root, ""))
+            add_files(heading, "@file ", repo.root, repo.uncommitted, "")
         for commit in repo.commits:
-            heading = f"## {commit.hash} {commit.subject}"
+            added = sum(int(file.added) for file in commit.files if file.added.isdigit())
+            removed = sum(int(file.removed) for file in commit.files if file.removed.isdigit())
+            heading = f"## {commit.hash} {commit.subject} ·{GLUE}+{added}{GLUE}−{removed}"
             lines.append(heading)
-            references[(heading, heading)] = f"@commit {commit.hash}"
-            add_files(heading, f"@commit {commit.hash} ", repo.root, commit.files)
-    return "\n".join(lines), references
+            add_change_line(change_lines, heading, heading, ChangeLine(f"@commit {commit.hash}", repo.root, commit.hash))
+            add_files(heading, f"@commit {commit.hash} ", repo.root, commit.files, commit.hash)
+    return "\n".join(lines), change_lines
+
+
+HUNK_PATTERN = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)")
+
+
+def diff_document(root: Path, commit: str, shown_path) -> tuple[str, ChangeLines]:
+    """
+    A commit, or with ``commit`` "" the uncommitted changes, as Markdown for render_plan: the
+    message, then a heading for each file and for each of its hunks, the hunk's lines in a code
+    block; and what each line is, so a comment names the file and line it is on.
+    """
+    where = str(root).replace(str(Path.home()), "~", 1)
+    change_lines: ChangeLines = {}
+    if commit:
+        title = f"# {commit} {git(root, 'log', '-1', '--format=%s', commit).strip()}"
+        body = git(root, "log", "-1", "--format=%b", commit).strip().splitlines()
+        diff = git(root, "show", "--format=", commit)
+        commit_reference = f"@commit {commit}"
+    else:
+        title, body, commit_reference = f"# {root.name}: uncommitted", [], f"@uncommitted {where}"
+        diff = git(root, "diff", "HEAD")
+        for path in git(root, "ls-files", "--others", "--exclude-standard").splitlines():
+            diff += subprocess.run(["git", "-C", str(root), "diff", "--no-index", "/dev/null", path], capture_output=True, text=True).stdout
+    lines = [title, ""]
+    add_change_line(change_lines, title, title, ChangeLine(commit_reference, root))
+    for body_line in body:
+        lines.append(body_line)
+        if body_line.strip():
+            add_change_line(change_lines, title, body_line.strip(), ChangeLine(commit_reference, root))
+    path = file_heading = hunk_heading = ""
+    old_line = new_line = 0
+    in_hunk = False
+
+    def close_hunk() -> None:
+        if in_hunk:
+            lines.extend(["```", ""])
+
+    for row in diff.splitlines():
+        if row.startswith("diff --git "):
+            close_hunk()
+            in_hunk = False
+        elif row.startswith("+++ "):
+            path = row[4:].removeprefix("b/") if row[4:] != "/dev/null" else path
+            file_reference = f"{commit_reference} {shown_path(root / path)}" if commit else f"@file {shown_path(root / path)}"
+            file_heading = f"## {path}"
+            lines += ["", file_heading, ""]
+            add_change_line(change_lines, file_heading, file_heading, ChangeLine(file_reference, root))
+        elif row.startswith("--- "):
+            path = row[4:].removeprefix("a/") if row[4:] != "/dev/null" else path
+        elif hunk := HUNK_PATTERN.match(row):
+            close_hunk()
+            old_line, new_line = int(hunk[1]), int(hunk[2])
+            hunk_heading = f"### {path}:{new_line} {hunk[3]}".rstrip()
+            lines += [hunk_heading, "```"]
+            add_change_line(change_lines, hunk_heading, hunk_heading, ChangeLine(f"{file_reference}:{new_line}", root))
+            in_hunk = True
+        elif in_hunk and row[:1] in (" ", "+", "-"):
+            text = row[1:].strip()
+            # A fence inside the diff would end the code block it is drawn in.
+            lines.append("\u200b" + row if FENCE_PATTERN.match(row) else row)
+            row = lines[-1]
+            kind = row.lstrip("\u200b")[0]
+            where_in_file = f"{old_line} (old)" if kind == "-" else str(new_line)
+            if row.strip():
+                quoted = text[:80].replace('"', "'")
+                add_change_line(change_lines, hunk_heading, row.strip(), ChangeLine(f'{file_reference}:{where_in_file} ("{quoted}")', root))
+            old_line += kind != "+"
+            new_line += kind != "-"
+    close_hunk()
+    return "\n".join(lines), change_lines
+
+
+def selected_change_line(change_lines: ChangeLines, plan_items: list[str], heading_of: list[int | None], selected: int) -> ChangeLine | None:
+    """What the selected line of the changes view is, found by its heading, its text and how many like it come first."""
+    heading_index = heading_of[selected]
+    heading = plan_items[heading_index] if heading_index is not None else ""
+    item = plan_items[selected]
+    occurrence = sum(plan_items[i] == item and heading_of[i] == heading_index for i in range(selected))
+    return change_lines.get((heading, item, occurrence))
 
 
 def change_reference_of(request: str, references: Collection[str]) -> str | None:
@@ -708,11 +812,14 @@ def change_reference_of(request: str, references: Collection[str]) -> str | None
     return max((reference for reference in references if request == reference or request.startswith(reference + " ")), key=len, default=None)
 
 
-def changes_status_rows(repo_count: int, comment_count: int, width: int) -> list[tuple[str, int]]:
-    """The line above the changes: how many repos, how many comments Claude hasn't answered, how to leave."""
-    parts = [f"Changes in {repo_count} repo{'s' * (repo_count != 1)}"]
+def changes_status_rows(repo_count: int, comment_count: int, width: int, opened: tuple[Path, str] | None = None) -> list[tuple[str, int]]:
+    """The line above the changes, or an opened commit: what is shown, how many comments Claude hasn't answered, how to leave."""
+    if opened:
+        parts = [f"Commit {opened[1]}" if opened[1] else f"Uncommitted in {opened[0].name}"]
+    else:
+        parts = [f"Changes in {repo_count} repo{'s' * (repo_count != 1)} · Enter opens a commit"]
     parts += [f"{comment_count} open comment{'s' * (comment_count > 1)}"] if comment_count else []
-    parts += ["Ctrl+D back to the status"]
+    parts += ["Esc back to the list" if opened else "Ctrl+D back to the status"]
     return [(" " * LABEL_GUTTER_WIDTH + " · ".join(parts), curses.A_BOLD), ("─" * width, curses.A_DIM)]
 
 
@@ -1305,7 +1412,11 @@ def draw(
         plain_width = len(text) - len(text.lstrip()) + (MARK_WIDTH if attr & curses.A_UNDERLINE and starts_with_request_mark else 0)
         screen.addnstr(y, LABEL_GUTTER_WIDTH, text[:plain_width], max(width - LABEL_GUTTER_WIDTH - 1, 0), attr & ~curses.A_UNDERLINE)
         screen.addnstr(y, LABEL_GUTTER_WIDTH + plain_width, text[plain_width:], max(width - LABEL_GUTTER_WIDTH - 1 - plain_width, 0), attr)
-        if colour_counts and (counts := CHANGE_COUNTS_PATTERN.search(text)):
+        if colour_counts and text.startswith(("  +", "  -")) and attr & curses.A_DIM:
+            # An added or removed line of a diff, drawn as code: green or red, and not dimmed like the context.
+            pair = ADDED if text[2] == "+" else CONTRADICTED
+            screen.addnstr(y, LABEL_GUTTER_WIDTH, text, max(width - LABEL_GUTTER_WIDTH - 1, 0), attr & ~(curses.A_COLOR | curses.A_DIM) | curses.color_pair(pair))
+        elif colour_counts and (counts := CHANGE_COUNTS_PATTERN.search(text)):
             for group, pair in ((1, ADDED), (2, CONTRADICTED)):
                 x = LABEL_GUTTER_WIDTH + counts.start(group)
                 if x < width - 1:
@@ -1406,7 +1517,13 @@ def main(screen: curses.window) -> None:
     plan_shown = plan_was_under_review = scroll_to_selection = changes_shown = False
     session_changes = SessionChanges(path.stem)
     # The reference a comment on each line of the changes is sent with, by its heading's text and its own.
-    change_references: dict[tuple[str, str], str] = {}
+    change_lines: ChangeLines = {}
+    # The commit opened from the changes, "" for the uncommitted changes, with its repo; and the line of the list to go back to.
+    opened_change: tuple[Path, str] | None = None
+    list_selected = 0
+    # A line to select once the document it is in is drawn: the file a commit was opened at.
+    select_line: str | None = None
+    diffs: dict[tuple[Path, str], tuple[float, tuple[str, ChangeLines]]] = {}
     # Commit headings start folded, once each, so a fold opened by hand stays open.
     seen_change_headings: set[str] = set()
     selected = command_choice = 0
@@ -1466,11 +1583,19 @@ def main(screen: curses.window) -> None:
             plan_text = shown_plan_file.read_text() if plan_exists else NO_PLAN_TEXT
         repos = session_changes.read(path, time.time()) if changes_shown else []
         if changes_shown:
-            plan_text, change_references = changes_document(repos, session_changes.shown_path)
-            commit_headings = {heading for heading, item in change_references if heading == item and heading.startswith("## ") and ": uncommitted · " not in heading}
-            folded_sections |= commit_headings - seen_change_headings
-            seen_change_headings |= commit_headings
-        change_items_by_reference = {reference: item for (_, item), reference in change_references.items()} if changes_shown else {}
+            if opened_change:
+                # A commit's diff never changes; the uncommitted one is read again at most once a second.
+                read_at, document = diffs.get(opened_change, (0, None))
+                if document is None or not opened_change[1] and time.time() - read_at > 1:
+                    document = diff_document(*opened_change, session_changes.shown_path)
+                    diffs[opened_change] = (time.time(), document)
+                plan_text, change_lines = document
+            else:
+                plan_text, change_lines = changes_document(repos, session_changes.shown_path)
+                commit_headings = {heading for heading, item, _ in change_lines if heading == item and heading.startswith("## ") and ": uncommitted · " not in heading}
+                folded_sections |= commit_headings - seen_change_headings
+                seen_change_headings |= commit_headings
+        change_items_by_reference = {line.reference: item for (_, item, _), line in change_lines.items()} if changes_shown else {}
         queued = line.inbox.read_text().splitlines() if line.inbox.exists() else []
         # Requests delivered to Claude stay shown until it rewrites the status after them.
         delivered_file = path.with_suffix(".delivered")
@@ -1510,10 +1635,14 @@ def main(screen: curses.window) -> None:
             questions_only = Status(waiting_on_you=status.waiting_on_you if status else [])
             lines, numbered_items, fold_key_by_line, _ = render(questions_only, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, picked_options=picked_options)
             plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items, numbered, request_lines_by_item, selected, mentioned, folded_sections)
+            if select_line in plan_items:
+                selected, select_line, selected_plan_line, scroll_to_selection = plan_items.index(select_line), None, None, True
+                plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected, mentioned, folded_sections)
             if selected_plan_line is not None and plan_items[selected] != selected_plan_line and (moved_to := plan_line_moved_to(selected_plan_line, selected, plan_items)) is not None:
                 # Claude rewrote the plan: the selection, and the comment being typed under it, stay on their line.
                 selected, scroll_to_selection = moved_to, True
-                plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items, numbered, request_lines_by_item, selected, mentioned, folded_sections)
+                # Drawn again; its lines are in numbered_items already.
+                plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected, mentioned, folded_sections)
             lines += plan_rows
         else:
             durations = step_times.durations(status, time.time()) if status else {}
@@ -1572,7 +1701,7 @@ def main(screen: curses.window) -> None:
         if plan_text is not None:
             # The pause's line goes above the plan's, under one rule.
             header_rows = header_rows[:1] + (
-                changes_status_rows(len(repos), change_comment_count, width - 1)
+                changes_status_rows(len(repos), change_comment_count, width - 1, opened_change)
                 if changes_shown
                 else plan_status_rows(plan_text, plan_under_review, shown_plan_file, len(open_questions), requests, plan_items, width - 1)
             )
@@ -1646,6 +1775,8 @@ def main(screen: curses.window) -> None:
                     answer_box, answer_box_hidden = None, True
                 elif report is None and selecting and plan_text is None:
                     selecting = False
+                elif report is None and changes_shown and opened_change:
+                    opened_change, selected, scroll_to_selection = None, list_selected, True
                 rows, clicked_row = parse_mouse_report(report or "")
                 clicked_row = None if clicked_row is None else clicked_row - len(header_rows)
                 scroll += rows
@@ -1745,12 +1876,17 @@ def main(screen: curses.window) -> None:
                     answer_box = answer_box_at_cursor(line, numbered_items, open_questions, answer_box)
                 elif " › " in selected_key:
                     line.queue(reference, numbered_items)
+            elif changes_shown and not opened_change and plan_items and not line.draft.strip() and key in ("\r", "\n", curses.KEY_ENTER) and (
+                change_line := selected_change_line(change_lines, plan_items, plan_heading_of, selected)
+            ) and change_line.opens is not None:
+                opened_change, list_selected, selected, scroll = (change_line.root, change_line.opens), selected, 0, 0
+                select_line, scroll_to_selection = f"## {change_line.path}" if change_line.path else None, True
             elif key == "\x07":
                 toggle_pause(pause_file, line, "/pause" if not pause_state else "/resume")
             elif key == "\x14":
                 plan_shown, changes_shown, scroll_to_selection, selected, scroll = not plan_shown, False, True, 0, 0
             elif key == "\x04":
-                changes_shown, plan_shown, scroll_to_selection, selected, scroll = not changes_shown, False, True, 0, 0
+                changes_shown, plan_shown, scroll_to_selection, selected, scroll, opened_change = not changes_shown, False, True, 0, 0, None
             elif plan_items and not line.draft and key == curses.KEY_LEFT and plan_heading_of[selected] is not None:
                 selected = plan_heading_of[selected]
                 folded_sections.add(plan_items[selected])
@@ -1789,9 +1925,8 @@ def main(screen: curses.window) -> None:
                 selected_number = len(numbered_items) - len(plan_items) + selected + 1 if plan_items else numbered_items.index(selected_key) + 1 if selecting and selected_key in numbered_items else None
                 if selected_number and key in ("\r", "\n", curses.KEY_ENTER) and line.draft.strip() and not REFERENCE_PATTERN.search(line.draft) and not line.draft.startswith("/"):
                     # A comment goes to Claude as an @N of the selected line; on the changes, as what the line names.
-                    heading = plan_items[plan_heading_of[selected]] if plan_items and plan_heading_of[selected] is not None else ""
-                    change_reference = change_references.get((heading, plan_items[selected])) if changes_shown and plan_items else None
-                    reference = f"{change_reference} " if change_reference else f"@{selected_number} "
+                    change_line = selected_change_line(change_lines, plan_items, plan_heading_of, selected) if changes_shown else None
+                    reference = f"{change_line.reference} " if change_line else f"@{selected_number} "
                     line.draft, line.cursor = reference + line.draft, line.cursor + len(reference)
                 jump = re.fullmatch(r"@(\d+)", line.draft) if selecting and plan_text is None else None
                 if not (jump and key in ("\r", "\n", curses.KEY_ENTER, " ")):

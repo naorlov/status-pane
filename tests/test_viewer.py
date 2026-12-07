@@ -46,7 +46,8 @@ class Pane:
 
     def rows(self) -> list[str]:
         # curses sometimes moves the cursor with a tab, which the capture keeps as one.
-        return self.tmux("capture-pane", "-p").expandtabs().rstrip("\n").split("\n")
+        # The changes view glues counts together with no-break spaces, which read as spaces here.
+        return self.tmux("capture-pane", "-p").expandtabs().replace("\u00a0", " ").rstrip("\n").split("\n")
 
     def text(self) -> str:
         return "\n".join(self.rows())
@@ -1194,7 +1195,7 @@ def test_dev_update_restarts_the_viewer_on_new_code_and_keeps_what_it_showed(hom
         pane.close()
 
 
-def session_with_changes(home: Path) -> tuple[Path, str]:
+def session_with_changes(home: Path, subject: str = "Add the parser") -> tuple[Path, str]:
     """A repo with a commit from before the session, one made in it, an edit and a new file; the session's transcript."""
     repo = home / "repo"
     repo.mkdir()
@@ -1208,7 +1209,7 @@ def session_with_changes(home: Path) -> tuple[Path, str]:
     run("commit", "-q", "-m", "Before the session")
     start = run("rev-parse", "HEAD").strip()
     (repo / "parser.py").write_text("one\ntwo\n")
-    run("commit", "-q", "-am", "Add the parser")
+    run("commit", "-q", "-am", subject)
     session_commit = run("rev-parse", "--short", "HEAD").strip()
     (repo / "parser.py").write_text("one\ntwo\nthree\n")
     (repo / "notes.md").write_text("notes\n")
@@ -1243,5 +1244,41 @@ def test_the_changes_view_lists_the_sessions_commits_and_uncommitted_files_and_s
         pane.press("C-d")
         text = pane.wait_for(lambda text: "Changes in" not in text)
         assert "why three?" not in text
+    finally:
+        pane.close()
+
+
+def test_enter_opens_a_commit_whose_lines_take_comments_and_esc_goes_back(home: Path) -> None:
+    write_steps(home, 2)
+    _, session_commit = session_with_changes(home)
+    pane = Pane(home)
+    try:
+        pane.press("C-d")
+        pane.wait_for(lambda text: f"{session_commit} Add the parser · +1 −0" in text)
+        pane.press("Down", "Down", "Down", "Down")
+        pane.press("Enter")
+        pane.wait_for(lambda text: f"Commit {session_commit}" in text and "+two" in text)
+        pane.press("Down", "Down", "Down", "Down")
+        pane.type("why two?")
+        pane.press("Enter")
+        rows = pane.wait_for(lambda text: "▶ why two?" in text).split("\n")
+        sent = next(i for i, row in enumerate(rows) if "▶ why two?" in row)
+        assert "+two" in rows[sent - 1]
+        assert status_file(home).with_suffix(".inbox").read_text() == f'@commit {session_commit} parser.py:2 ("two") why two?\n'
+        pane.press("Escape")
+        pane.wait_for(lambda text: "Changes in 1 repo" in text)
+    finally:
+        pane.close()
+
+
+def test_a_commit_line_that_wraps_keeps_its_counts_together_and_coloured(home: Path) -> None:
+    write_steps(home, 2)
+    session_with_changes(home, "Add the parser, which reads every line the session wrote, and a few more words")
+    pane = Pane(home)
+    try:
+        pane.press("C-d")
+        pane.wait_for(lambda text: "Changes in 1 repo" in text and "+1 −0" in text)
+        row = next(row for row in pane.text_with_styles().split("\n") if "−0" in row and "more words" in re.sub(r"\x1b\[[0-9;]*m", "", row) or re.sub(r"\x1b\[[0-9;]*m", "", row).strip().startswith("words"))
+        assert re.search(r"\x1b\[(\d+;)*32m\+1", row) and re.search(r"\x1b\[(\d+;)*31m−0", row)
     finally:
         pane.close()
