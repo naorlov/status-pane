@@ -21,7 +21,7 @@ All are named after the Claude session id.
 | `<id>.images/N.png` | viewer | Pasted images; a request carries their paths |
 | `<id>.times` | viewer | When each step was first seen current and finished, for the durations in the right margin |
 | `<id>.plan` | Claude | A plan under review, in Markdown; while it exists the pane shows it in place of the status |
-| `<id>.plan.approved` | viewer | The plan once approved, renamed from `<id>.plan`; Ctrl+T or `/plan` shows it |
+| `<id>.plan.<n>.approved`, `<id>.plan.<n>.rejected` | viewer | A plan once decided, renamed from `<id>.plan` and numbered so none replaces another; Esc in the plan view lists them |
 | `<id>.pause` | viewer | Asks Claude to stop after the tool call it is running; `/pause` writes it, and `/resume` cancels it |
 | `<id>.paused` | plugin or viewer | The pause took effect: the plugin renames `<id>.pause` to it as it ends the turn, the viewer when the turn ended without a tool call; `/resume` deletes it and queues a request to carry on |
 | `<id>.waiter.pid` | plugin or waiter | The pid of whatever delivers the inbox, so the hook knows something will |
@@ -149,7 +149,7 @@ While `<id>.plan` exists, or after Ctrl+T, the body is the Waiting on you sectio
 - ← adds the heading of the selected line's section to `folded_sections`, and `render_plan()` then skips the section's lines up to the next heading of its level or above, with ▶ in the heading's margin; → removes it.
 - `scroll_to_show()` keeps the selected line and the comment under it in view after ↑/↓ or a key.
 - `plan_status_rows()` makes the line fixed above the plan: under review or approved, the unanswered questions (Waiting on you and the plan's unticked Open questions), the open comments and how to approve. `draw()` takes it as `top`.
-- `/approve` renames `<id>.plan` to `<id>.plan.approved` and queues the approval; `slash_commands()` lists the commands that apply, `/help` and `/shortcuts` in either view, which `command_rows()` draws above the footer while the line is a bare `/word`.
+- `/approve` renames `<id>.plan` to `<id>.plan.<n>.approved` and queues the approval; `slash_commands()` lists the commands that apply, `/help` and `/shortcuts` in either view, which `command_rows()` draws above the footer while the line is a bare `/word`.
 
 ### Following the session
 

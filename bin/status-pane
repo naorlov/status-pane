@@ -38,7 +38,7 @@ Waiting on you questions: up and down select a line, and what the user types is 
 typed under it and queued as an @N of that line. A line above the plan says whether it is under
 review, how many questions wait on the user, counting the unchecked `- [ ]` items of the plan's Open
 questions section, how many comments are open, and how to approve. /approve, or Ctrl+A and Enter, renames the plan to
-<session id>.plan.approved, tells Claude to implement it and shows the status again; /plan, /status
+<session id>.plan.<n>.approved, tells Claude to implement it and shows the status again; /plan, /status
 or Ctrl+T switch between the plan and the status, and /changes or Ctrl+D show the files and commits
 the session changed, to comment on as on a plan. An @N of plan lines in the comment selects them,
 and a command is typed at the bottom. Typing / lists the commands.
@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import curses
 import difflib
+import itertools
 import json
 import locale
 import os
@@ -678,6 +679,7 @@ def plan_status_rows(
     parts = ["Plan under review" if under_review else f"{decision} plan" if plan_file.exists() else "No plan"]
     parts += counted(unanswered, "unanswered question") + counted(comments, "open comment")
     parts += ["Ctrl+A to approve"] if under_review else []
+    parts += ["Esc lists all plans"] if plan_file.exists() else []
     return [(" " * LABEL_GUTTER_WIDTH + " · ".join(parts), curses.A_BOLD), ("─" * width, curses.A_DIM)]
 
 
@@ -840,6 +842,29 @@ def changes_status_rows(repo_count: int, comment_count: int, width: int, opened:
     parts += [f"{comment_count} open comment{'s' * (comment_count > 1)}"] if comment_count else []
     parts += ["Esc back to the list" if opened else "Ctrl+D back to the status"]
     return [(" " * LABEL_GUTTER_WIDTH + " · ".join(parts), curses.A_BOLD), ("─" * width, curses.A_DIM)]
+
+
+def session_plan_files(status_file: Path) -> list[Path]:
+    """The session's plans: the one under review first, then those decided, the last decided first; deciding a plan touches its file."""
+    under_review = status_file.with_suffix(".plan")
+    decided = [file for file in status_file.parent.glob(f"{status_file.stem}.plan.*") if file.suffix in (".approved", ".rejected")]
+    return [under_review] * under_review.exists() + sorted(decided, key=lambda file: file.stat().st_mtime, reverse=True)
+
+
+def plan_title(file: Path) -> str:
+    """A plan's first heading, or its file's name when it has none."""
+    try:
+        return next((heading[2].strip() for source in file.read_text().splitlines() if (heading := HEADING_PATTERN.match(source))), file.name)
+    except OSError:
+        return file.name
+
+
+def plans_document(plan_files: list[Path]) -> str:
+    """The list of the session's plans, for render_plan: one line each, with whether it is under review, approved or rejected."""
+    if not plan_files:
+        return NO_PLAN_TEXT
+    state = {".plan": "under review", ".approved": "approved", ".rejected": "rejected"}
+    return "# Plans · Enter opens one\n\n" + "\n".join(f"- {plan_title(file)} · {state[file.suffix]}" for file in plan_files)
 
 
 def plan_open_question_count(text: str) -> int:
@@ -1569,7 +1594,9 @@ def main(screen: curses.window) -> None:
     status_selectable: list[str] = []
     # The plan headings whose sections ← folded, by their text.
     folded_sections: set[str] = set()
-    plan_shown = plan_was_under_review = scroll_to_selection = changes_shown = False
+    plan_shown = plan_was_under_review = scroll_to_selection = changes_shown = plan_list_shown = False
+    # The plan picked from the list of the session's plans; None shows the latest.
+    chosen_plan: Path | None = None
     session_changes = SessionChanges(path.stem)
     # The reference a comment on each line of the changes is sent with, by its heading's text and its own.
     change_lines: ChangeLines = {}
@@ -1588,6 +1615,7 @@ def main(screen: curses.window) -> None:
     if reloaded := json.loads(os.environ.pop(RELOAD_STATE_VARIABLE, "{}")):
         plan_shown, plan_was_under_review, selected, scroll = reloaded["plan_shown"], reloaded["plan_was_under_review"], reloaded["selected"], reloaded["scroll"]
         changes_shown, seen_change_headings = reloaded.get("changes_shown", False), set(reloaded.get("seen_change_headings", []))
+        plan_list_shown, chosen_plan = reloaded.get("plan_list_shown", False), Path(reloaded["chosen_plan"]) if reloaded.get("chosen_plan") else None
         selecting, selected_key, centred_scrolling, notify_level = reloaded["selecting"], reloaded["selected_key"], reloaded["centred_scrolling"], reloaded["notify_level"]
         folded_sections, opened_folds = set(reloaded["folded_sections"]), set(reloaded["opened_folds"])
         scroll_to_selection = True
@@ -1618,22 +1646,25 @@ def main(screen: curses.window) -> None:
             if status:
                 step_times.record(status, time.time())
         plan_file = path.with_suffix(".plan")
-        decided_plan_files = [file for file in (path.with_suffix(".plan.approved"), path.with_suffix(".plan.rejected")) if file.exists()]
+        plan_files = session_plan_files(path)
         plan_under_review = plan_file.exists()
         # A plan Claude has just written for review is shown in place of the status.
         if plan_under_review and not plan_was_under_review:
             plan_shown, changes_shown, selected, scroll_to_selection = True, False, 0, True
+            chosen_plan, plan_list_shown = None, False
         if not numbered:
             turn_ended = notified_state == "busy" and claude.state == "idle"
             for message in nudges(notified_status, status, plan_under_review and not plan_was_under_review and notified_status is not None, turn_ended, notify_level):
                 notify(message)
             notified_status, notified_state = status or notified_status, claude.state or notified_state
         plan_was_under_review = plan_under_review
-        # Without a plan under review, the last one approved or rejected; deciding a plan touches its file.
-        shown_plan_file = plan_file if plan_under_review else max(decided_plan_files, key=lambda file: file.stat().st_mtime, default=plan_file)
+        # The plan picked from the list, else the one under review, else the last one decided.
+        shown_plan_file = chosen_plan if chosen_plan in plan_files else plan_files[0] if plan_files else plan_file
         plan_exists = shown_plan_file.exists()
         if not plan_shown:
             plan_text = None
+        elif plan_list_shown:
+            plan_text = plans_document(plan_files)
         elif not numbered or plan_text is None:
             plan_text = shown_plan_file.read_text() if plan_exists else NO_PLAN_TEXT
         # Read in the background, so a slow git never holds up a key; the first read starts with the pane.
@@ -1766,7 +1797,9 @@ def main(screen: curses.window) -> None:
             header_rows = header_rows[:1] + (
                 changes_status_rows(len(repos), change_comment_count, width - 1, opened_change)
                 if changes_shown
-                else plan_status_rows(plan_text, plan_under_review, shown_plan_file, len(open_questions), requests, plan_items, width - 1)
+                else [(" " * LABEL_GUTTER_WIDTH + f"{len(plan_files)} plan{'s' * (len(plan_files) != 1)} · Esc back to the status", curses.A_BOLD), ("─" * (width - 1), curses.A_DIM)]
+                if plan_list_shown
+                else plan_status_rows(plan_text, plan_under_review and shown_plan_file == plan_file, shown_plan_file, len(open_questions), requests, plan_items, width - 1)
             )
         body_height = height - len(bottom) - 1 - len(header_rows)
         scroll = max(0, min(scroll, scroll_limit(body, body_height)))
@@ -1783,7 +1816,7 @@ def main(screen: curses.window) -> None:
             footer += f" · Claude is {CLAUDE_STATE_WORDS[claude.state]}"
         if queued:
             footer += f" · {len(queued)} not yet seen by Claude"
-        commands = [c for c in slash_commands(plan_under_review, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued)) if c[0].startswith(line.draft)] if COMMAND_PREFIX_PATTERN.match(line.draft) else []
+        commands = [c for c in slash_commands(plan_under_review and shown_plan_file == plan_file and not plan_list_shown, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued)) if c[0].startswith(line.draft)] if COMMAND_PREFIX_PATTERN.match(line.draft) else []
         command_choice = min(command_choice, max(len(commands) - 1, 0))
         if not answer_box_hidden:
             answer_box = answer_box_at_cursor(line, numbered_items, open_questions, answer_box)
@@ -1832,14 +1865,21 @@ def main(screen: curses.window) -> None:
             elif key in ("\x1b", curses.KEY_MOUSE):
                 # Newer terminfo maps the SGR mouse prefix "\x1b[<" to KEY_MOUSE.
                 report = read_mouse_report(screen, "[<" if key == curses.KEY_MOUSE else "")
-                if report is None:
+                # Esc does one thing: closes the box shown, else steps back one level.
+                if report is None and text_box:
                     text_box = None
-                if report is None and answer_box:
+                elif report is None and answer_box:
                     answer_box, answer_box_hidden = None, True
                 elif report is None and selecting and plan_text is None:
                     selecting = False
                 elif report is None and changes_shown and opened_change:
                     opened_change, selected, scroll_to_selection = None, list_selected, True
+                elif report is None and plan_shown and plan_list_shown:
+                    plan_shown, plan_list_shown, selected, scroll = False, False, 0, 0
+                elif report is None and plan_shown and not plan_list_shown and plan_files:
+                    # Up a level, to the list of the session's plans, at the one that was shown.
+                    plan_list_shown, scroll_to_selection = True, True
+                    selected = plan_files.index(shown_plan_file) + 1 if shown_plan_file in plan_files else 0
                 rows, clicked_row = parse_mouse_report(report or "")
                 clicked_row = None if clicked_row is None else clicked_row - len(header_rows)
                 scroll += rows
@@ -1867,7 +1907,7 @@ def main(screen: curses.window) -> None:
                 line.cursor = len(line.draft)
                 line.save_draft()
             elif key in ("\r", "\n", curses.KEY_ENTER) and (
-                command := commands[command_choice][0] if commands else next((name for name, _ in slash_commands(plan_under_review, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued)) if line.draft.split(" ")[0] == name), None)
+                command := commands[command_choice][0] if commands else next((name for name, _ in slash_commands(plan_under_review and shown_plan_file == plan_file and not plan_list_shown, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued)) if line.draft.split(" ")[0] == name), None)
             ):
                 note = line.draft.partition(" ")[2].strip()
                 if command == "/edit":
@@ -1889,6 +1929,7 @@ def main(screen: curses.window) -> None:
                                 "selecting": selecting, "selected_key": selected_key, "centred_scrolling": centred_scrolling, "notify_level": notify_level,
                                 "folded_sections": sorted(folded_sections), "opened_folds": sorted(opened_folds),
                                 "changes_shown": changes_shown, "seen_change_headings": sorted(seen_change_headings),
+                                "plan_list_shown": plan_list_shown, "chosen_plan": str(chosen_plan) if chosen_plan else None,
                             }
                         )
                 elif command == "/select":
@@ -1913,7 +1954,8 @@ def main(screen: curses.window) -> None:
                     line.save_draft()
                 elif command in ("/approve", "/reject"):
                     decision = "approved" if command == "/approve" else "rejected"
-                    decided_plan_file = plan_file.with_suffix(f".plan.{decision}")
+                    # Numbered, so no decided plan replaces another.
+                    decided_plan_file = next(file for n in itertools.count(1) if not (file := plan_file.with_suffix(f".plan.{n}.{decision}")).exists())
                     plan_file.replace(decided_plan_file)
                     decided_plan_file.touch()
                     sent_note = expand_references(expand_images(note, line.images_dir), numbered_items)
@@ -1925,7 +1967,7 @@ def main(screen: curses.window) -> None:
                     scroll_to_selection, selected, scroll = True, 0, 0
                     line.draft, line.cursor = "", 0
                     line.save_draft()
-            elif key == "\x01" and plan_under_review and not changes_shown:
+            elif key == "\x01" and plan_under_review and shown_plan_file == plan_file and not changes_shown and not plan_list_shown:
                 line.draft, line.cursor = "/approve", len("/approve")
                 line.save_draft()
                 command_choice = 0
@@ -1955,6 +1997,8 @@ def main(screen: curses.window) -> None:
             elif key == curses.KEY_UP and not line.draft and queued and not plan_items and not selecting and not answer_box and line.take_back(numbered_items):
                 # Up on an empty line takes back the last request Claude hasn't read yet, before it walks the history.
                 pass
+            elif plan_list_shown and plan_shown and 0 < selected <= len(plan_files) and not line.draft.strip() and key in ("\r", "\n", curses.KEY_ENTER):
+                chosen_plan, plan_list_shown, selected, scroll, scroll_to_selection = plan_files[selected - 1], False, 0, 0, True
             elif changes_shown and not opened_change and plan_items and not line.draft.strip() and key in ("\r", "\n", curses.KEY_ENTER) and (
                 change_line := selected_change_line(change_lines, plan_items, plan_heading_of, selected)
             ) and change_line.opens is not None:

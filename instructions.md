@@ -46,7 +46,8 @@ user comments on its lines: a comment arrives as a request whose `@N` is followe
 it is about. Answer it by editing the plan, or with a question. Ask either under Waiting on you, or
 as a `- [ ]` item in the plan's `## Open questions` section, ticked `- [x]` once settled; the pane
 counts the unticked ones. Don't implement until a request says the plan is approved: the pane has
-then moved it to `<session id>.plan.approved`, and the user can reopen it there.
+then moved it to the file the approval names, `<session id>.plan.<n>.approved`, and the user can
+reopen it there. Each decided plan is kept, so a new plan never replaces an earlier one.
 
 The user can also review your changes in the pane. A request that starts `@file <path>`,
 `@commit <hash>`, `@commit <hash> <path>`, `@uncommitted <repo>` or `@repo <repo>` is a review

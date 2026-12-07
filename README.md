@@ -102,10 +102,12 @@ plan or asking you something. The agent can ask under Waiting on you or as `- [ 
 `## Open questions` section. A line above the plan counts the unanswered questions of both kinds and
 the open comments, and says how to approve.
 
-`/reject` saves the plan as `<session id>.plan.rejected` and tells the agent not to implement it.
+`/reject` saves the plan as `<session id>.plan.<n>.rejected` and tells the agent not to implement it.
 Type `/approve`, or press Ctrl+A and Enter, to approve the plan: words after the command go to the
-agent with the approval. The pane renames the plan to `<session id>.plan.approved`, tells the agent
-to implement it and shows the status again. `/plan` and `/status`, or Ctrl+T, switch between the plan and
+agent with the approval. The pane renames the plan to `<session id>.plan.<n>.approved`, numbered so
+no decided plan replaces another, tells the agent to implement it and shows the status again. In the
+plan view, Esc lists all the session's plans, the one under review first, then the decided ones,
+newest first; Enter opens one. `/plan` and `/status`, or Ctrl+T, switch between the plan and
 the status, even before there is a plan. Typing `/` lists the commands that apply, as in Claude Code: ↑/↓ choose, Tab completes, Enter
 runs. `/help` and `/shortcuts`, in the status view too, show what the pane does and its keys in a box
 that any key closes.
@@ -222,8 +224,11 @@ out and draws the pane.
 keys, wheel turns, clicks and drags, and checks the screen. It needs tmux:
 
 ```sh
-uv run --no-project --with pytest pytest tests
+uv run --no-project --with pytest --with pytest-xdist pytest tests -n 8
 ```
+
+Each test drives a real pane in its own tmux server and waits for the screen, so a run one test at a
+time takes about two minutes; spread over eight workers it takes about twenty seconds.
 
 `plugin/hooks/*.test.tsx` and `request-view-plugin/hooks/*.test.tsx` test the plugins' drawing:
 

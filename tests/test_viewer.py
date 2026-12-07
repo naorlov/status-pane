@@ -829,7 +829,7 @@ def test_ctrl_a_and_enter_approve_the_plan_and_ctrl_t_reopens_it(home: Path) -> 
         pane.press("Enter")
         pane.wait_for(lambda text: "Step 1" in text)
         plan = status_file(home).with_suffix(".plan")
-        assert not plan.exists() and status_file(home).with_suffix(".plan.approved").read_text() == PLAN
+        assert not plan.exists() and status_file(home).with_suffix(".plan.1.approved").read_text() == PLAN
         assert status_file(home).with_suffix(".inbox").read_text().startswith("The plan is approved")
         assert "looks good" in status_file(home).with_suffix(".inbox").read_text()
         pane.press("C-t")
@@ -891,7 +891,7 @@ def test_slash_reject_saves_the_plan_as_rejected_and_shows_the_status(home: Path
         pane.type("/reject too big")
         pane.press("Enter")
         pane.wait_for(lambda text: "Step 1" in text)
-        assert status_file(home).with_suffix(".plan.rejected").read_text() == PLAN
+        assert status_file(home).with_suffix(".plan.1.rejected").read_text() == PLAN
         assert status_file(home).with_suffix(".inbox").read_text().startswith("The plan is rejected: don't implement it.")
         pane.press("C-t")
         pane.wait_for(lambda text: "Rejected plan" in text)
@@ -1335,5 +1335,30 @@ def test_up_takes_back_the_last_request_claude_has_not_read_to_edit_it(home: Pat
         pane.type("/edit")
         pane.press("Enter")
         pane.wait_for(lambda text: pane.input_line() == "❯ @2 second, edited")
+    finally:
+        pane.close()
+
+
+def test_each_decided_plan_is_kept_and_esc_lists_them_to_open_one(home: Path) -> None:
+    pane = open_plan(home)
+    plan = status_file(home).with_suffix(".plan")
+    try:
+        pane.type("/approve")
+        pane.press("Enter")
+        pane.wait_for(lambda text: not plan.exists())
+        plan.write_text(PLAN.replace("# Plan", "# Second plan"))
+        pane.wait_for(lambda text: "Second plan" in text)
+        pane.type("/reject")
+        pane.press("Enter")
+        pane.wait_for(lambda text: not plan.exists())
+        assert status_file(home).with_suffix(".plan.1.approved").read_text() == PLAN
+        assert "Second plan" in status_file(home).with_suffix(".plan.1.rejected").read_text()
+        pane.press("C-t")
+        pane.wait_for(lambda text: "Rejected plan" in text and "Second plan" in text)
+        pane.press("Escape")
+        pane.wait_for(lambda text: "2 plans" in text and "Second plan · rejected" in text and "Plan · approved" in text)
+        pane.press("Down")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "Approved plan" in text and "Second plan" not in text)
     finally:
         pane.close()
