@@ -1010,10 +1010,16 @@ def test_left_focuses_the_list_of_plans_beside_a_plan(home: Path) -> None:
         pane.close()
 
 
-def test_left_on_a_narrow_pane_shows_the_list_of_plans_in_place_of_the_plan(home: Path) -> None:
+def test_left_or_a_click_on_the_arrow_on_a_narrow_pane_shows_the_list_of_plans_in_place_of_the_plan(home: Path) -> None:
     pane = open_plan(home)
     try:
         pane.press("Left")
+        pane.wait_for(lambda text: "Enter opens one" in text)
+        pane.press("Enter")
+        pane.tmux("resize-window", "-x", "45")
+        rows = pane.wait_for(lambda text: "Enter opens one" not in text and "◀" in text).split("\n")
+        hint_row = next(i for i, row in enumerate(rows) if row.startswith("◀"))
+        pane.tmux("send-keys", "-l", f"\x1b[<0;1;{hint_row + 1}M\x1b[<0;1;{hint_row + 1}m")
         pane.wait_for(lambda text: "Enter opens one" in text)
     finally:
         pane.close()
@@ -1517,7 +1523,7 @@ def test_ctrl_s_shows_the_uncommitted_changes_then_the_commits(home: Path) -> No
         pane.close()
 
 
-def test_a_wide_pane_shows_the_file_list_beside_the_diff(home: Path) -> None:
+def test_the_file_list_shows_beside_the_diff_on_a_wide_pane_and_a_click_on_the_arrow_shows_it_in_place_on_a_narrow_one(home: Path) -> None:
     write_steps(home, 2)
     session_with_changes(home)
     pane = Pane(home, extra_env="STATUS_PANE_DIFF=wide")
@@ -1540,9 +1546,12 @@ def test_a_wide_pane_shows_the_file_list_beside_the_diff(home: Path) -> None:
         hint_row = next(i for i, row in enumerate(rows) if row.startswith("◀"))
         pane.tmux("send-keys", "-l", f"\x1b[<0;1;{hint_row + 1}M\x1b[<0;1;{hint_row + 1}m")
         pane.wait_for(lambda text: "notes.md · new" in text)
-        # A pane as narrow as a phone's has no room for the list beside the diff.
+        # A pane as narrow as a phone's has no room for the list beside the diff, so the ◀ shows it in place.
         pane.tmux("resize-window", "-x", "45")
-        pane.wait_for(lambda text: "notes.md · new" not in text and "+notes" in text)
+        rows = pane.wait_for(lambda text: "notes.md · new" not in text and "+notes" in text).split("\n")
+        hint_row = next(i for i, row in enumerate(rows) if row.startswith("◀"))
+        pane.tmux("send-keys", "-l", f"\x1b[<0;1;{hint_row + 1}M\x1b[<0;1;{hint_row + 1}m")
+        pane.wait_for(lambda text: "notes.md · new" in text and "+notes" not in text)
     finally:
         pane.close()
 
