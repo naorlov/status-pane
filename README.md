@@ -32,6 +32,8 @@ that), links the viewer and hook into `~/.claude` and the viewer into the first 
 without reinstalling, and installs the `status-pane-inbox` and `status-pane-request-view` plugins. Running it again updates
 the clone and skips what's already in place. The `## Live session status` section an earlier
 install copied into `~/.claude/CLAUDE.md` is left alone; delete it and rerun to get the import.
+`status-pane update` does the same from the clone the viewer runs from; panes already open pick up
+the new code with `/dev-update`.
 
 Then ask the agent to "watch the status" and open the pane beside it, for example
 `tmux split-window -h status-pane <session id>`. With no session ID, inside Rex the viewer follows

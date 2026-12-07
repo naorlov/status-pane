@@ -2580,6 +2580,12 @@ def main(screen: curses.window) -> None:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["update"]:
+        clone = Path(__file__).resolve().parent.parent
+        installed = subprocess.run(["sh", str(clone / "install.sh")], env={**os.environ, "STATUS_PANE_DIR": str(clone)})
+        if installed.returncode == 0:
+            print("Panes already open run the new code after /dev-update.")
+        sys.exit(installed.returncode)
     locale.setlocale(locale.LC_ALL, "")
     # ncurses otherwise holds a bare Escape for a second, waiting for the rest of a sequence.
     os.environ.setdefault("ESCDELAY", "25")

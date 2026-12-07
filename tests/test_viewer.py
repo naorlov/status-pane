@@ -1628,3 +1628,27 @@ def test_side_by_side_puts_removed_lines_beside_the_ones_that_replaced_them(home
         assert inbox.read_text() == '@file parser.py:2 ("TWO") why upper?\n'
     finally:
         pane.close()
+
+
+def test_update_pulls_the_clone_the_viewer_runs_from_and_installs_it(tmp_path: Path) -> None:
+    def git(repo: Path, *args: str) -> str:
+        return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args], capture_output=True, text=True, check=True).stdout
+
+    upstream, clone = tmp_path / "upstream", tmp_path / "clone"
+    (upstream / "bin").mkdir(parents=True)
+    for name in ("bin/status-pane", "bin/status-pane-inbox-wait", "hooks/status-gate.py", "install.sh", "instructions.md"):
+        (upstream / name).parent.mkdir(exist_ok=True)
+        (upstream / name).write_bytes((VIEWER.parent.parent / name).read_bytes())
+    git(upstream, "init", "-q")
+    # -f, as a user-wide gitignore may leave out bin/.
+    git(upstream, "add", "-f", ".")
+    git(upstream, "commit", "-q", "-m", "First")
+    subprocess.run(["git", "clone", "-q", str(upstream), str(clone)], check=True)
+    (upstream / "NEWS").write_text("new\n")
+    git(upstream, "add", "NEWS")
+    git(upstream, "commit", "-q", "-m", "Second")
+    env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}
+    updated = subprocess.run([sys.executable, str(clone / "bin" / "status-pane"), "update"], env=env, capture_output=True, text=True)
+    assert updated.returncode == 0, updated.stderr
+    assert (clone / "NEWS").exists()
+    assert (tmp_path / ".claude" / "bin" / "status-pane").resolve() == (clone / "bin" / "status-pane").resolve()
