@@ -2017,7 +2017,9 @@ def main(screen: curses.window) -> None:
                 else plan_status_rows(plan_text, plan_under_review and shown_plan_file == plan_file, shown_plan_file, len(open_questions), requests, plan_items, width - 1)
             )[:1]
         # What the tab shown says goes beside the tabs, or under them when the two don't fit on one line.
-        view_line = [(TAB_DIVIDER, curses.A_DIM), (view_rows[0][0].strip(), view_rows[0][1])] if view_rows else []
+        # The divider closes the tabs even with nothing beside them.
+        tabs = tabs + [(TAB_DIVIDER, curses.A_DIM)]
+        view_line = [(view_rows[0][0].strip(), view_rows[0][1])] if view_rows else []
         if sum(len(text) for text, _ in tabs + view_line) <= width - 1:
             tabs, view_rows = tabs + view_line, []
         header_rows = [(tabs, 0), *view_rows, *pause_rows(pause_state, width - 1)[:1], ("─" * (width - 1), curses.A_DIM)]

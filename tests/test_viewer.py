@@ -1440,7 +1440,7 @@ def test_each_decided_plan_is_kept_and_esc_lists_them_to_open_one(home: Path) ->
 
 def test_ctrl_t_walks_the_tabs_round_and_a_click_on_a_tab_opens_it(pane: Pane) -> None:
     tabs = pane.rows()[0]
-    assert tabs.split() == ["Status", "Plan", "Changes"]
+    assert tabs.split() == ["Status", "Plan", "Changes", "│"]
     pane.press("C-t")
     pane.wait_for(lambda text: "No plan in this session yet" in text)
     pane.press("C-t")
