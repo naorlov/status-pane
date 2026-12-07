@@ -1284,7 +1284,7 @@ def plans_document(plan_files: list[Path]) -> str:
     if not plan_files:
         return NO_PLAN_TEXT
     state = {".plan": "under review", ".approved": "approved", ".rejected": "rejected"}
-    return "# Plans · → or Enter opens one\n\n" + "\n".join(f"- {plan_title(file)} · {state[file.suffix]}" for file in plan_files)
+    return "# Plans · a click, → or Enter opens one\n\n" + "\n".join(f"- {plan_title(file)} · {state[file.suffix]}" for file in plan_files)
 
 
 def plan_open_question_count(text: str) -> int:
@@ -2596,6 +2596,9 @@ def main(screen: curses.window) -> None:
                     # A click on the selected line opens it, as Enter does.
                     opened_change, list_selected, selected, scroll = (change_line.root, change_line.opens), selected, 0, 0
                     select_line, scroll_to_selection = f"## {change_line.path}" if change_line.path else None, True
+                elif clicked_item is not None and plan_list_shown and plan_shown and 0 < clicked_item <= len(plan_files):
+                    # A click on a plan in the list opens it.
+                    chosen_plan, plan_list_shown, selected, scroll, scroll_to_selection = plan_files[clicked_item - 1], False, 0, 0, True
                 elif clicked_item is not None:
                     # A click selects the line, in select mode if the tab was in input mode.
                     selected, selecting_in[tab] = clicked_item, True
