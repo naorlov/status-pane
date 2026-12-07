@@ -994,6 +994,8 @@ def test_left_focuses_the_list_of_plans_beside_a_plan(home: Path) -> None:
         pane.wait_for(lambda text: "Done before." in text)
         pane.press("Enter", "S-Up")
         pane.wait_for(lambda text: selected_row(pane).endswith("Earlier plan"))
+        pane.press("Left", "Up", "Up")
+        pane.wait_for(lambda text: re.search(r"\x1b\[(\d+;)*7m\s*Plan", pane.text_with_styles().split("\n")[0]))
     finally:
         pane.close()
 
@@ -1514,7 +1516,7 @@ def test_a_wide_pane_shows_the_file_list_beside_the_diff(home: Path) -> None:
         assert any("parser.py · +2 −0" in row and "│" in row for row in rows)
         pane.press("C-f", "Down")
         pane.wait_for(lambda text: "+notes" in text and "+three" not in text)
-        pane.press("Right", "Up")
+        pane.press("Right", "Down")
         time.sleep(0.5)
         assert "+notes" in pane.text()
         pane.press("Left", "Up", "Up")

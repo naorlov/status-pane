@@ -2619,16 +2619,18 @@ def main(screen: curses.window) -> None:
                 key == curses.KEY_UP
                 and not line.draft
                 and not answer_box
-                and (selecting or list_focused)
+                and (selecting or list_focused or plan_list_focused)
                 and (
                     (list_focused and (current_directory or current_file) == next((row_key for root, _, _, entry in file_list_entries(files_in_scope) if (row_key := list_row_key(root, entry))), None))
-                    or (not list_focused and plan_items and selected == 0)
-                    or (not list_focused and not plan_items and (not status_selectable or selected_key not in status_selectable or status_selectable.index(selected_key) == 0))
+                    or (plan_list_focused and (chosen_plan if chosen_plan in plan_files else shown_plan_file) == plan_files[0])
+                    or (selecting and not list_focused and not plan_list_focused and plan_items and selected == 0)
+                    or (selecting and not list_focused and not plan_list_focused and not plan_items and (not status_selectable or selected_key not in status_selectable or status_selectable.index(selected_key) == 0))
                 )
             ):
                 tabs_focused = True
             elif plan_list_focused and not answer_box and key in (curses.KEY_UP, curses.KEY_DOWN):
-                index = plan_files.index(shown_plan_file) + (1 if key == curses.KEY_DOWN else -1)
+                # chosen_plan, not shown_plan_file, which the keys before this one in a burst may have changed.
+                index = plan_files.index(chosen_plan if chosen_plan in plan_files else shown_plan_file) + (1 if key == curses.KEY_DOWN else -1)
                 chosen_plan, selected, scroll, scroll_to_selection = plan_files[min(max(index, 0), len(plan_files) - 1)], 0, 0, True
             elif plan_list_focused and not line.draft.strip() and key in (curses.KEY_RIGHT, "\r", "\n", curses.KEY_ENTER):
                 plan_list_focused = False
