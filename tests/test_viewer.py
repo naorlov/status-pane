@@ -969,6 +969,16 @@ def test_shift_left_folds_the_selected_lines_section_and_right_unfolds_it(home: 
         pane.close()
 
 
+def test_a_plan_draws_bold_and_code_without_their_marks(home: Path) -> None:
+    write_steps(home, 2)
+    pane = Pane(home)
+    status_file(home).with_suffix(".plan").write_text("# Plan\n\n1. **Keep it** in `<id>.plan`, as `**` reads.\n")
+    try:
+        pane.wait_for(lambda text: "1. Keep it in <id>.plan, as ** reads." in text)
+    finally:
+        pane.close()
+
+
 def test_shift_arrows_in_a_plan_go_from_section_to_section(home: Path) -> None:
     pane = open_plan(home)
     try:

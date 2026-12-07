@@ -693,10 +693,15 @@ def split_plan_lines(text: str) -> list[tuple[str, bool]]:
     return found
 
 
+# Bold and code spans: a row takes one style, so they are drawn without their marks.
+INLINE_MARK_PATTERN = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*|`([^`]+)`")
+
+
 def style_plan_line(source: str, in_code: bool) -> tuple[str, int]:
     """A plan line as drawn: a heading at the left edge without its #s, anything else two columns in."""
     if in_code:
         return "  " + source, curses.A_DIM
+    source = INLINE_MARK_PATTERN.sub(lambda found: found[1] or found[2], source)
     if heading := HEADING_PATTERN.match(source):
         return heading[2], curses.A_BOLD | (curses.A_UNDERLINE if len(heading[1]) == 1 else 0)
     if item := LIST_ITEM_PATTERN.match(source):
