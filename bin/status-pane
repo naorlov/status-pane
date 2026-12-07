@@ -1607,7 +1607,9 @@ def main(screen: curses.window) -> None:
     plan_items: list[str] = []
     plan_heading_of: list[int | None] = []
     # Selection in the status view: whether it is on, and the key of the selected line, kept by its text.
-    selecting = os.environ.get("STATUS_PANE_SELECTION") == "on"
+    # Per tab: select mode, where ↑↓ move a selection and typing comments on it, or input mode, where
+    # the line at the bottom has the cursor; Ctrl+R switches the tab shown.
+    selecting_in = {"Status": os.environ.get("STATUS_PANE_SELECTION") == "on", "Plan": True, "Changes": True}
     # Keeps the selected line in the middle while the text scrolls under it, rather than at the edge.
     centred_scrolling = os.environ.get("STATUS_PANE_SCROLL") == "centre"
     notify_level = os.environ.get("STATUS_PANE_NOTIFY", "questions")
@@ -1640,7 +1642,7 @@ def main(screen: curses.window) -> None:
         plan_shown, plan_was_under_review, selected, scroll = reloaded["plan_shown"], reloaded["plan_was_under_review"], reloaded["selected"], reloaded["scroll"]
         changes_shown, seen_change_headings = reloaded.get("changes_shown", False), set(reloaded.get("seen_change_headings", []))
         plan_list_shown, chosen_plan = reloaded.get("plan_list_shown", False), Path(reloaded["chosen_plan"]) if reloaded.get("chosen_plan") else None
-        selecting, selected_key, centred_scrolling, notify_level = reloaded["selecting"], reloaded["selected_key"], reloaded["centred_scrolling"], reloaded["notify_level"]
+        selecting_in, selected_key, centred_scrolling, notify_level = reloaded["selecting_in"], reloaded["selected_key"], reloaded["centred_scrolling"], reloaded["notify_level"]
         folded_sections, opened_folds = set(reloaded["folded_sections"]), set(reloaded["opened_folds"])
         scroll_to_selection = True
     while True:
@@ -1741,6 +1743,8 @@ def main(screen: curses.window) -> None:
         mentioned = mentioned_plan_lines(line.draft, len(numbered_items) - len(plan_items) + 1, len(plan_items)) if plan_text is not None else []
         selected = mentioned[0] if mentioned else selected
         selected_plan_line = plan_items[selected] if 0 <= selected < len(plan_items) else None
+        tab = "Changes" if changes_shown else "Plan" if plan_shown else "Status"
+        selecting = selecting_in[tab]
         # In the status view, an @N in the line being typed selects its item.
         if selecting and plan_text is None and (references := REFERENCE_PATTERN.findall(line.draft)) and 0 < int(references[0]) <= len(numbered_items):
             selected_key = numbered_items[int(references[0]) - 1]
@@ -1749,15 +1753,17 @@ def main(screen: curses.window) -> None:
         if plan_text is not None:
             questions_only = Status(waiting_on_you=status.waiting_on_you if status else [])
             lines, numbered_items, fold_key_by_line, _ = render(questions_only, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, picked_options=picked_options)
-            plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items, numbered, request_lines_by_item, selected, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change)
+            plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items, numbered, request_lines_by_item, selected if selecting else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change)
             if select_line in plan_items:
                 selected, select_line, selected_plan_line, scroll_to_selection = plan_items.index(select_line), None, None, True
-                plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change)
-            if selected_plan_line is not None and plan_items[selected] != selected_plan_line and (moved_to := plan_line_moved_to(selected_plan_line, selected, plan_items)) is not None:
+                selecting = selecting_in[tab] = True
+                plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected if selecting else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change)
+            if selecting and selected_plan_line is not None and plan_items[shown_selected] != selected_plan_line and (moved_to := plan_line_moved_to(selected_plan_line, selected, plan_items)) is not None:
                 # Claude rewrote the plan: the selection, and the comment being typed under it, stay on their line.
                 selected, scroll_to_selection = moved_to, True
                 # Drawn again; its lines are in numbered_items already.
-                plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change)
+                plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected if selecting else -1, mentioned, folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change)
+            selected = shown_selected if selecting else min(selected, max(len(plan_items) - 1, 0))
             # Which selectable line each line of the plan is, by its index in lines, for a click to select it.
             item_of_line = {len(lines) + row: item for item, row in enumerate(plan_item_rows)}
             lines += plan_rows
@@ -1815,7 +1821,6 @@ def main(screen: curses.window) -> None:
         if claude.state == "idle" and pause_file.exists():
             pause_file.replace(path.with_suffix(".paused"))
         pause_state = "pausing" if pause_file.exists() else "paused" if path.with_suffix(".paused").exists() else ""
-        tab = "Changes" if changes_shown else "Plan" if plan_shown else "Status"
         waiting_in = {
             "Status": len(open_questions),
             # The plan may have been decided since it was found, so read it only if it is still there.
@@ -1861,8 +1866,10 @@ def main(screen: curses.window) -> None:
             footer = "↑↓ choose an answer · " * bool(answer_box.options) + "Enter sends · Esc hides"
         elif numbered and mtime:
             footer += " · not updating while the input has @"
+        elif plan_text is not None and selecting:
+            footer += " · ↑↓ pick, type to comment · ←→ fold · Ctrl+R input · Ctrl+T next tab"
         elif plan_text is not None:
-            footer += " · ↑↓ pick, type to comment · ←→ fold · Ctrl+T next tab"
+            footer += " · typing sends a request · Ctrl+R select · Ctrl+T next tab"
         elif status:
             if selecting:
                 footer += " · ↑↓ pick, type to comment · ←→ fold · Esc stops"
@@ -1906,7 +1913,7 @@ def main(screen: curses.window) -> None:
                 elif report is None and answer_box:
                     answer_box, answer_box_hidden = None, True
                 elif report is None and selecting and plan_text is None:
-                    selecting = False
+                    selecting_in[tab] = False
                 elif report is None and changes_shown and opened_change:
                     opened_change, selected, scroll_to_selection = None, list_selected, True
                 elif report is None and plan_shown and plan_list_shown:
@@ -1925,14 +1932,15 @@ def main(screen: curses.window) -> None:
                 clicked_text = shown[clicked_row][0].strip() if clicked_row is not None and 0 <= clicked_row < len(shown) else ""
                 clicked_body_row = next((i for i, row in enumerate(body) if row is shown[clicked_row]), None) if clicked_text else None
                 clicked_item = item_of_line.get(body_sources[clicked_body_row]) if plan_items and clicked_body_row is not None else None
-                if clicked_item is not None and clicked_item == selected and changes_shown and not opened_change and (
+                if clicked_item is not None and clicked_item == selected and selecting and changes_shown and not opened_change and (
                     change_line := selected_change_line(change_lines, plan_items, plan_heading_of, selected)
                 ) and change_line.opens is not None:
                     # A click on the selected line opens it, as Enter does.
                     opened_change, list_selected, selected, scroll = (change_line.root, change_line.opens), selected, 0, 0
                     select_line, scroll_to_selection = f"## {change_line.path}" if change_line.path else None, True
                 elif clicked_item is not None:
-                    selected = clicked_item
+                    # A click selects the line, in select mode if the tab was in input mode.
+                    selected, selecting_in[tab] = clicked_item, True
                 # A row that a long step wraps onto is the start of that step's line only on its first row.
                 fold_key = next((key for line, key in fold_key_by_line.items() if clicked_text and line.startswith(clicked_text)), None)
                 if fold_key:
@@ -1965,14 +1973,15 @@ def main(screen: curses.window) -> None:
                         raise Reload(
                             {
                                 "plan_shown": plan_shown, "plan_was_under_review": plan_was_under_review, "selected": selected, "scroll": scroll,
-                                "selecting": selecting, "selected_key": selected_key, "centred_scrolling": centred_scrolling, "notify_level": notify_level,
+                                "selecting_in": selecting_in, "selected_key": selected_key, "centred_scrolling": centred_scrolling, "notify_level": notify_level,
                                 "folded_sections": sorted(folded_sections), "opened_folds": sorted(opened_folds),
                                 "changes_shown": changes_shown, "seen_change_headings": sorted(seen_change_headings),
                                 "plan_list_shown": plan_list_shown, "chosen_plan": str(chosen_plan) if chosen_plan else None,
                             }
                         )
                 elif command == "/select":
-                    selecting, scroll_to_selection = not selecting, True
+                    selecting_in[tab] = not selecting
+                    scroll_to_selection = True
                     line.draft, line.cursor = "", 0
                     line.save_draft()
                 elif command == "/centre":
@@ -2010,8 +2019,9 @@ def main(screen: curses.window) -> None:
                 line.draft, line.cursor = "/approve", len("/approve")
                 line.save_draft()
                 command_choice = 0
-            elif key == "\x12" and plan_text is None:
-                selecting, scroll_to_selection = not selecting, True
+            elif key == "\x12":
+                selecting_in[tab] = not selecting
+                scroll_to_selection = True
             elif selecting and status_selectable and not answer_box and key in (curses.KEY_UP, curses.KEY_DOWN):
                 index = status_selectable.index(selected_key) if selected_key in status_selectable else 0
                 selected_key = status_selectable[min(max(index + (1 if key == curses.KEY_DOWN else -1), 0), len(status_selectable) - 1)]
@@ -2033,12 +2043,12 @@ def main(screen: curses.window) -> None:
                     answer_box = answer_box_at_cursor(line, numbered_items, open_questions, answer_box)
                 elif " › " in selected_key:
                     line.queue(reference, numbered_items)
-            elif key == curses.KEY_UP and not line.draft and queued and not plan_items and not selecting and not answer_box and line.take_back(numbered_items):
+            elif key == curses.KEY_UP and not line.draft and queued and not selecting and not answer_box and line.take_back(numbered_items):
                 # Up on an empty line takes back the last request Claude hasn't read yet, before it walks the history.
                 pass
-            elif plan_list_shown and plan_shown and 0 < selected <= len(plan_files) and not line.draft.strip() and key in ("\r", "\n", curses.KEY_ENTER):
+            elif selecting and plan_list_shown and plan_shown and 0 < selected <= len(plan_files) and not line.draft.strip() and key in ("\r", "\n", curses.KEY_ENTER):
                 chosen_plan, plan_list_shown, selected, scroll, scroll_to_selection = plan_files[selected - 1], False, 0, 0, True
-            elif changes_shown and not opened_change and plan_items and not line.draft.strip() and key in ("\r", "\n", curses.KEY_ENTER) and (
+            elif selecting and changes_shown and not opened_change and plan_items and not line.draft.strip() and key in ("\r", "\n", curses.KEY_ENTER) and (
                 change_line := selected_change_line(change_lines, plan_items, plan_heading_of, selected)
             ) and change_line.opens is not None:
                 opened_change, list_selected, selected, scroll = (change_line.root, change_line.opens), selected, 0, 0
@@ -2049,20 +2059,20 @@ def main(screen: curses.window) -> None:
                 following = TABS[(TABS.index(current_tab) + 1) % len(TABS)]
                 plan_shown, changes_shown = following == "Plan", following == "Changes"
                 selected, scroll, scroll_to_selection, opened_change, plan_list_shown = 0, 0, True, None, False
-            elif plan_items and not line.draft and key == curses.KEY_LEFT and plan_heading_of[selected] is not None:
+            elif selecting and plan_items and not line.draft and key == curses.KEY_LEFT and plan_heading_of[selected] is not None:
                 selected = plan_heading_of[selected]
                 folded_sections.add(plan_items[selected])
                 scroll_to_selection = True
-            elif plan_items and not line.draft and key == curses.KEY_RIGHT:
+            elif selecting and plan_items and not line.draft and key == curses.KEY_RIGHT:
                 folded_sections.discard(plan_items[selected])
-            elif plan_items and not answer_box and key in (curses.KEY_UP, curses.KEY_DOWN):
+            elif selecting and plan_items and not answer_box and key in (curses.KEY_UP, curses.KEY_DOWN):
                 selected = min(max(selected + (1 if key == curses.KEY_DOWN else -1), 0), len(plan_items) - 1)
                 scroll_to_selection = True
             elif key in (curses.KEY_PPAGE, curses.KEY_NPAGE):
                 # A page, less two rows kept from the last one; the selection moves about as far, so ↑↓ go on from there.
                 page = max(1, body_height - 2) * (1 if key == curses.KEY_NPAGE else -1)
                 scroll += page
-                keys = plan_items or (status_selectable if selecting else [])
+                keys = (plan_items or status_selectable) if selecting else []
                 if keys:
                     step = round(page * len(keys) / max(len(body), 1)) or (1 if page > 0 else -1)
                     if plan_items:
@@ -2084,7 +2094,7 @@ def main(screen: curses.window) -> None:
                 answer_box = answer_box_at_cursor(line, numbered_items, open_questions, answer_box)
             else:
                 draft = line.draft
-                selected_number = len(numbered_items) - len(plan_items) + selected + 1 if plan_items else numbered_items.index(selected_key) + 1 if selecting and selected_key in numbered_items else None
+                selected_number = None if not selecting else len(numbered_items) - len(plan_items) + selected + 1 if plan_items else numbered_items.index(selected_key) + 1 if selected_key in numbered_items else None
                 if selected_number and key in ("\r", "\n", curses.KEY_ENTER) and line.draft.strip() and not REFERENCE_PATTERN.search(line.draft) and not line.draft.startswith("/"):
                     # A comment goes to Claude as an @N of the selected line; on the changes, as what the line names.
                     change_line = selected_change_line(change_lines, plan_items, plan_heading_of, selected) if changes_shown else None
@@ -2107,7 +2117,7 @@ def main(screen: curses.window) -> None:
                     selected_key = numbered_items[int(jump[1]) - 1]
                     line.draft, line.cursor = "", 0
                     line.save_draft()
-                scroll_to_selection = scroll_to_selection or bool(plan_items) or selecting
+                scroll_to_selection = scroll_to_selection or selecting
                 answer_box_hidden = answer_box_hidden and line.draft == draft
                 if not answer_box_hidden:
                     answer_box = answer_box_at_cursor(line, numbered_items, open_questions, answer_box)

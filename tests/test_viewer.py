@@ -1379,3 +1379,21 @@ def test_ctrl_t_walks_the_tabs_round_and_a_click_on_a_tab_opens_it(pane: Pane) -
     column = tabs.index("Plan") + 2
     pane.type(f"\x1b[<0;{column};1M\x1b[<0;{column};1m")
     pane.wait_for(lambda text: "No plan in this session yet" in text)
+
+
+def test_ctrl_r_switches_a_plan_to_input_mode_where_typing_sends_a_plain_request(home: Path) -> None:
+    pane = open_plan(home)
+    inbox = status_file(home).with_suffix(".inbox")
+    try:
+        assert highlighted_rows(pane)
+        pane.press("C-r")
+        pane.wait_for(lambda text: "Ctrl+R select" in text)
+        assert not highlighted_rows(pane)
+        pane.type("about the whole thing")
+        pane.press("Enter")
+        pane.wait_for(lambda text: inbox.exists())
+        assert inbox.read_text() == "about the whole thing\n"
+        pane.press("C-r")
+        assert highlighted_rows(pane)
+    finally:
+        pane.close()
