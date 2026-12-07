@@ -48,6 +48,15 @@ question; → opens a folded run and ← folds it again. Esc or Ctrl+R turns sel
 earlier requests again. Set `STATUS_PANE_SELECTION=on` in the environment to start every pane with
 selection on.
 
+Every tab has the same two modes, and Ctrl+R switches the one shown: selecting, where ↑/↓ move over
+its lines and typing comments on the selected one, and typing, where Enter sends a request about
+nothing in particular and ↑/↓ recall earlier ones. The plan and the changes start in select mode.
+Ctrl+↑/↓ recall earlier requests in either mode, and `/history` lists the last nine: a number puts one
+on the line. Ctrl+O opens or folds every run of finished steps in the status, and every section of a
+plan or a diff. Esc steps back one thing at a time: a box, then the line being typed, then a list or a
+commit, then to the status. The footer shows at most four keys that do something right then, and `/`
+for the rest.
+
 ## Reloading the pane's code
 
 `/dev-update` restarts the pane on the current code of `bin/status-pane`, keeping the view, the

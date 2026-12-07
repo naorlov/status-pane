@@ -587,7 +587,7 @@ def test_tab_types_the_at_number_of_each_question_in_turn(home: Path) -> None:
     status_file(home).write_text(OPTIONS_STATUS)
     pane = Pane(home)
     try:
-        pane.wait_for(lambda text: "Tab to answer" in text)
+        pane.wait_for(lambda text: "Tab answers" in text)
         pane.press("Tab")
         pane.wait_for(lambda text: "❯ red" in text)
         assert pane.input_line() == "❯ @1"
@@ -618,7 +618,7 @@ def test_escape_hides_the_answers_until_the_line_changes(home: Path) -> None:
 
 
 def test_the_footer_suggests_at_when_a_status_is_shown(pane: Pane) -> None:
-    pane.wait_for(lambda text: "type @ to refer to an item by number" in text)
+    pane.wait_for(lambda text: "@N names an item" in text)
 
 
 def test_the_status_stops_updating_while_the_line_has_an_at_sign(pane: Pane, home: Path) -> None:
@@ -1018,7 +1018,7 @@ def test_ctrl_r_turns_selection_on_and_off(home: Path) -> None:
     try:
         assert not highlighted_rows(pane)
         pane.press("C-r")
-        pane.wait_for(lambda text: "↑↓ pick, type to comment" in text)
+        pane.wait_for(lambda text: "↑↓ pick · type to comment" in text)
         assert any("D" in row for row in highlighted_rows(pane))
         pane.press("C-r")
         pane.press("Up")
@@ -1484,5 +1484,49 @@ def test_slash_review_all_marks_every_file_reviewed(home: Path) -> None:
         pane.press("Enter")
         pane.press("C-f")
         pane.wait_for(lambda text: "✓ parser.py · reviewed" in text and "✓ notes.md · reviewed" in text)
+    finally:
+        pane.close()
+
+
+def test_ctrl_up_recalls_a_request_while_selecting_and_slash_history_picks_one(home: Path) -> None:
+    pane = open_plan(home)
+    try:
+        pane.press("C-r")
+        pane.type("first request")
+        pane.press("Enter")
+        pane.type("second request")
+        pane.press("Enter")
+        pane.press("C-r")
+        pane.press("C-Up")
+        pane.wait_for(lambda text: "❯ second request" in text)
+        pane.press(*["BSpace"] * len("second request"))
+        pane.type("/history")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "Last requests" in text and "2  first request" in text)
+        pane.type("2")
+        pane.wait_for(lambda text: "❯ first request" in text and "Last requests" not in text)
+    finally:
+        pane.close()
+
+
+def test_ctrl_o_folds_every_section_of_a_plan_and_again_opens_them(home: Path) -> None:
+    pane = open_plan(home)
+    try:
+        pane.press("C-o")
+        text = pane.wait_for(lambda text: "Keep the plan apart" not in text and "Decision" in text)
+        assert "Keep every approved plan?" not in text
+        pane.press("C-o")
+        pane.wait_for(lambda text: "Keep the plan apart" in text and "Keep every approved plan?" in text)
+    finally:
+        pane.close()
+
+
+def test_esc_clears_the_line_before_it_leaves_the_tab(home: Path) -> None:
+    pane = open_plan(home)
+    try:
+        pane.type("half a comment")
+        pane.press("Escape")
+        text = pane.wait_for(lambda text: "half a comment" not in text)
+        assert "Plan under review" in text
     finally:
         pane.close()

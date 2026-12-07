@@ -1022,7 +1022,7 @@ def slash_commands(
     found.append(("/notify", {"questions": "Notify on questions only", "all": "Also notify when Claude stops with steps left", "off": "Stop notifying"}[following]))
     if not plan_shown and not changes_shown:
         found.append(("/select", "Stop selecting items" if selecting else "Select items with ↑↓ to comment on"))
-    return found + [pause, ("/help", "What the pane does"), ("/shortcuts", "The keys"), ("/dev-update", "Restart the pane on its current code, keeping what it shows")]
+    return found + [pause, ("/history", "Pick one of the last requests to send again"), ("/help", "What the pane does"), ("/shortcuts", "The keys"), ("/dev-update", "Restart the pane on its current code, keeping what it shows")]
 
 
 def pause_rows(pause_state: str, width: int) -> list[tuple[str, int]]:
@@ -1085,18 +1085,22 @@ SHORTCUTS_TEXT = [
     "← → Ctrl+E  move in the line; Ctrl+W deletes a word",
     "Tab         next question to answer; Shift+Tab previous",
     "Ctrl+V      paste an image",
-    "Ctrl+O      open or fold every run of finished steps",
+    "Ctrl+O      open or fold every run of finished steps, or every section of the plan or a diff",
     "Ctrl+A      approve the plan; /reject rejects it",
     "Ctrl+T      the next tab: Status, Plan, Changes",
     "Ctrl+R      switch the tab between selecting lines and typing requests",
+    "Ctrl+↑↓     earlier requests, in either mode; ↑↓ too while typing; /history lists them",
     "Ctrl+F      Changes: the file list, and back to the diff",
     "Ctrl+N/P    Changes: the next or previous file",
     "Ctrl+Y      Changes: mark the file, or the commit, reviewed",
     "Ctrl+S      Changes: since review, uncommitted, commits",
     "↑           on an empty line, take back the last request Claude hasn't read, to edit",
     "PgUp PgDn   scroll a page, taking the selection along; the wheel scrolls too",
-    "Esc         hide a box",
+    "Esc         one step back: hide a box, clear the line, leave a list or a commit, then to the status",
 ]
+
+
+HISTORY_BOX_TITLE = "Last requests"
 
 
 def text_box_rows(title: str, paragraphs: list[str], width: int) -> list[tuple[str, int]]:
@@ -2048,15 +2052,25 @@ def main(screen: curses.window) -> None:
             footer = "↑↓ choose an answer · " * bool(answer_box.options) + "Enter sends · Esc hides"
         elif numbered and mtime:
             footer += " · not updating while the input has @"
-        elif plan_text is not None and selecting:
-            footer += " · ↑↓ pick, type to comment · ←→ fold · Ctrl+R input · Ctrl+T next tab"
-        elif plan_text is not None:
-            footer += " · typing sends a request · Ctrl+R select · Ctrl+T next tab"
-        elif status:
-            if selecting:
-                footer += " · ↑↓ pick, type to comment · ←→ fold · Esc stops"
+        elif plan_text is not None or status:
+            # At most four keys, those that do something here and now; / lists the rest.
+            if list_focused:
+                keys = ["↑↓ file", "Enter its diff", "Ctrl+Y reviewed", "Esc back"]
+            elif changes_shown and opened_change:
+                keys = ["↑↓ pick", "type to comment", "Ctrl+Y reviewed", "Esc back"]
+            elif changes_shown and changes_scope == "commits":
+                keys = ["↑↓ pick", "Enter opens", "Ctrl+Y reviewed", "Ctrl+S scope"]
+            elif changes_shown:
+                keys = ["Ctrl+N/P file", "Ctrl+F files", "Ctrl+Y reviewed", "Ctrl+S scope"]
+            elif plan_text is not None and selecting:
+                keys = ["↑↓ pick", "type to comment", "Ctrl+A approve" if plan_under_review and shown_plan_file == plan_file else "←→ fold", "Ctrl+R input"]
+            elif plan_text is not None:
+                keys = ["typing sends a request", "↑↓ history", "Ctrl+R select"]
+            elif selecting:
+                keys = ["↑↓ pick", "type to comment", "←→ fold", "Esc stops"]
             else:
-                footer += " · Tab to answer" * bool(open_questions) + " · type @ to refer to an item by number · Ctrl+R select"
+                keys = ["Tab answers"] * bool(open_questions) + ["@N names an item", "Ctrl+R select", "Ctrl+T next tab"]
+            footer += " · " + " · ".join(keys[:4] + ["/ more"])
         bottom.append((f"  {footer[3:] if footer.startswith(' · ') else footer}", curses.A_DIM))
         if list_covers_body:
             scroll = 0
@@ -2095,8 +2109,16 @@ def main(screen: curses.window) -> None:
                 key = screen.get_wch()
             except curses.error:
                 break
-            if text_box and key not in ("\x1b", curses.KEY_MOUSE):
+            if text_box and text_box[0] == HISTORY_BOX_TITLE and isinstance(key, str) and key in "123456789" and int(key) <= len(line.history[-9:]):
+                # A request picked from the history box goes on the line, to edit or send.
+                line.draft = line.history[-9:][::-1][int(key) - 1]
+                line.cursor, text_box = len(line.draft), None
+                line.save_draft()
+            elif text_box and key not in ("\x1b", curses.KEY_MOUSE):
                 text_box = None
+            elif isinstance(key, int) and curses.keyname(key) in (b"kUP5", b"kDN5"):
+                # Ctrl+↑/↓ walk the history in either mode, since ↑↓ move the selection in select mode.
+                line.press(curses.KEY_UP if curses.keyname(key) == b"kUP5" else curses.KEY_DOWN, numbered_items)
             elif key in ("\x1b", curses.KEY_MOUSE):
                 # Newer terminfo maps the SGR mouse prefix "\x1b[<" to KEY_MOUSE.
                 report = read_mouse_report(screen, "[<" if key == curses.KEY_MOUSE else "")
@@ -2105,6 +2127,9 @@ def main(screen: curses.window) -> None:
                     text_box = None
                 elif report is None and answer_box:
                     answer_box, answer_box_hidden = None, True
+                elif report is None and line.draft:
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
                 elif report is None and selecting and plan_text is None:
                     selecting_in[tab] = False
                 elif report is None and list_focused:
@@ -2142,6 +2167,15 @@ def main(screen: curses.window) -> None:
                 fold_key = next((key for line, key in fold_key_by_line.items() if clicked_text and line.startswith(clicked_text)), None)
                 if fold_key:
                     opened_folds ^= {fold_key}
+            elif key == "\x0f" and plan_text is not None:
+                # Every section open if any is folded, else every section but the first folded.
+                headings = {plan_items[i] for i in plan_heading_of[1:] if i is not None and i > 0}
+                if folded_sections & set(plan_items):
+                    folded_sections -= set(plan_items)
+                else:
+                    folded_sections |= headings
+                    selected = plan_heading_of[selected] if selected < len(plan_heading_of) and plan_heading_of[selected] is not None else selected
+                scroll_to_selection = True
             elif key == "\x0f":
                 opened_folds = set() if set(fold_key_by_line.values()) <= opened_folds else opened_folds | set(fold_key_by_line.values())
             elif commands and key in (curses.KEY_UP, curses.KEY_DOWN):
@@ -2204,6 +2238,11 @@ def main(screen: curses.window) -> None:
                     line.save_draft()
                 elif command in ("/pause", "/resume"):
                     toggle_pause(pause_file, line, command)
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
+                elif command == "/history":
+                    recent = line.history[-9:][::-1]
+                    text_box = (HISTORY_BOX_TITLE, [f"{i}  {request}" for i, request in enumerate(recent, 1)] + ["", "A number puts that request on the line."] if recent else ["Nothing sent yet."])
                     line.draft, line.cursor = "", 0
                     line.save_draft()
                 elif command in ("/help", "/shortcuts"):
