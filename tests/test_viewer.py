@@ -7,8 +7,11 @@ from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
+import os
+import pty
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -30,7 +33,8 @@ class Pane:
     def __init__(self, home: Path, session: str = SESSION, extra_env: str = "REX_BLOCK=") -> None:
         self.socket = f"status-pane-test-{uuid.uuid4().hex[:8]}"
         # Commands in the test's $HOME/bin, such as a fake osascript, come before the real ones.
-        command = f"env HOME={shlex.quote(str(home))} PATH={shlex.quote(str(home / 'bin'))}:\"$PATH\" TERM=xterm-256color {extra_env} {shlex.quote(sys.executable)} {shlex.quote(str(VIEWER))} {session}"
+        # STATUS_PANE_NOTIFY=off keeps the tests' questions and plans from reaching the real notification centre.
+        command = f"env HOME={shlex.quote(str(home))} PATH={shlex.quote(str(home / 'bin'))}:\"$PATH\" TERM=xterm-256color STATUS_PANE_NOTIFY=off {extra_env} {shlex.quote(sys.executable)} {shlex.quote(str(VIEWER))} {session}"
         self.tmux("new-session", "-d", "-x", str(WIDTH), "-y", str(HEIGHT), command)
         self.wait_for(lambda text: "updated" in text)
 
@@ -1041,5 +1045,120 @@ def test_with_selection_on_a_typed_reference_moves_the_selection_and_leaves_the_
         pane.press("Enter")
         pane.wait_for(lambda text: "▶ why?" in text)
         assert status_file(home).with_suffix(".inbox").read_text() == '@6 ("D1") why?\n'
+    finally:
+        pane.close()
+
+
+def test_the_plan_line_being_commented_on_stays_selected_when_claude_rewrites_the_plan(home: Path) -> None:
+    pane = open_plan(home)
+    try:
+        pane.press("Down", "Down")
+        pane.type("why apart?")
+        plan = status_file(home).with_suffix(".plan")
+        plan.write_text(PLAN.replace("## Decision\n", "## Context\nA new paragraph above.\n\n## Decision\n"))
+        rows = pane.wait_for(lambda text: "A new paragraph above." in text).split("\n")
+        comment = next(i for i, row in enumerate(rows) if "❯ why apart?" in row)
+        assert "Keep the plan apart from the status." in rows[comment - 1]
+        plan.write_text(PLAN.replace("Keep the plan apart from the status.", "Keep the plan apart from the status file."))
+        rows = pane.wait_for(lambda text: "status file." in text).split("\n")
+        comment = next(i for i, row in enumerate(rows) if "❯ why apart?" in row)
+        assert "Keep the plan apart from the status file." in rows[comment - 1]
+    finally:
+        pane.close()
+
+
+def test_the_viewer_exits_when_its_terminal_closes_even_with_hangups_ignored(home: Path) -> None:
+    write_steps(home, 2)
+    previous = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        pid, terminal = pty.fork()
+        if pid == 0:
+            os.environ.update(HOME=str(home), TERM="xterm-256color", REX_BLOCK="", STATUS_PANE_NOTIFY="off")
+            os.execvp(sys.executable, [sys.executable, str(VIEWER), status_file(home).stem])
+    finally:
+        signal.signal(signal.SIGHUP, previous)
+    time.sleep(1.5)
+    os.read(terminal, 65536)
+    os.close(terminal)
+    for _ in range(30):
+        done, status = os.waitpid(pid, os.WNOHANG)
+        if done:
+            assert os.waitstatus_to_exitcode(status) == 0
+            return
+        time.sleep(0.1)
+    os.kill(pid, signal.SIGKILL)
+    raise AssertionError("the viewer kept running after its terminal closed")
+
+
+def test_a_new_question_or_plan_is_notified_and_slash_notify_turns_it_off(home: Path) -> None:
+    write_steps(home, 2)
+    notified = home / "notified"
+    fake_command(home, "osascript", f'echo "$2" >> {shlex.quote(str(notified))}')
+    pane = Pane(home, extra_env="REX_BLOCK= STATUS_PANE_NOTIFY=questions")
+    try:
+        assert not notified.exists()
+        write_steps(home, 2, "Which colour?")
+        pane.wait_for(lambda text: "Which colour?" in text)
+        pane.wait_for(lambda text: notified.exists() and "Claude asks: Which colour?" in notified.read_text())
+        status_file(home).with_suffix(".plan").write_text(PLAN)
+        pane.wait_for(lambda text: notified.exists() and "Claude wrote a plan for review" in notified.read_text())
+        pane.type("/notify")
+        pane.press("Enter")
+        pane.type("/notify")
+        pane.press("Enter")
+        write_steps(home, 2, "Which size?")
+        time.sleep(1.5)
+        assert "Which size?" not in notified.read_text()
+    finally:
+        pane.close()
+
+
+def test_with_centred_scrolling_the_selected_plan_line_stays_in_the_middle_until_the_end(home: Path) -> None:
+    write_steps(home, 2)
+    pane = Pane(home, extra_env="REX_BLOCK= STATUS_PANE_SCROLL=centre")
+    long_plan = "# Plan\n\n" + "".join(f"Line {n}\n\n" for n in range(1, 41))
+    status_file(home).with_suffix(".plan").write_text(long_plan)
+    try:
+        pane.wait_for(lambda text: "Plan under review" in text)
+
+        def selected_row() -> int:
+            return next(y for y, row in enumerate(pane.text_with_styles().split("\n")) if re.search(r"\x1b\[(\d+;)*7m", row))
+
+        assert selected_row() < HEIGHT // 3
+        pane.press(*["Down"] * 20)
+        time.sleep(0.5)
+        middle = selected_row()
+        assert HEIGHT // 3 <= middle <= HEIGHT * 2 // 3
+        pane.press("Down")
+        time.sleep(0.5)
+        assert selected_row() == middle
+        pane.press(*["Down"] * 40)
+        time.sleep(0.5)
+        assert selected_row() > middle
+    finally:
+        pane.close()
+
+
+def test_page_down_moves_the_selection_a_page_and_the_arrows_go_on_from_there(home: Path) -> None:
+    write_steps(home, 2)
+    pane = Pane(home)
+    status_file(home).with_suffix(".plan").write_text("# Plan\n\n" + "".join(f"Line {n}\n\n" for n in range(1, 61)))
+    try:
+        pane.wait_for(lambda text: "Plan under review" in text)
+
+        def selected_text() -> str:
+            row = next(row for row in pane.text_with_styles().split("\n") if re.search(r"\x1b\[(\d+;)*7m", row))
+            return re.sub(r"\x1b\[[0-9;]*m", "", row).strip()
+
+        pane.press("NPage")
+        time.sleep(0.5)
+        paged = int(selected_text().split()[-1])
+        assert paged > 2
+        pane.press("Down")
+        time.sleep(0.5)
+        assert selected_text() == f"Line {paged + 1}"
+        pane.press("PPage")
+        time.sleep(0.5)
+        assert int(selected_text().split()[-1]) < paged
     finally:
         pane.close()

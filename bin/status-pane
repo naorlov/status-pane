@@ -18,7 +18,7 @@ opens or folds all of them. The right margin shows ▶ beside a fold line and �
 fold, and beside each step how long it took or has run so far, timed from when the viewer first saw
 it current and kept in <session id>.times. Only the current step (`[>]`
 or `[~]`) shows its substeps.
-The mouse wheel, PgUp and PgDn scroll it. What the user types below it is queued in <session
+The mouse wheel scrolls it; PgUp and PgDn scroll a page, taking the selection along. What the user types below it is queued in <session
 id>.inbox for Claude to pick up (left and right move the cursor, Ctrl+E to the end, Ctrl+W deletes a
 word; up and down recall earlier requests, kept in <session id>.history). The footer suggests typing
 @ to refer to an item by number. While the line contains @, the status stops updating and the
@@ -45,16 +45,21 @@ and a command is typed at the bottom. Typing / lists the commands.
 Ctrl+R or /select turns on selection in the status view, as in a plan: up and down select an item,
 typing comments on it under it, Enter on an option picks it, and right and left open and fold a run
 of finished steps. STATUS_PANE_SELECTION=on in the environment starts the pane with it on.
+
+A new question or a plan written for review rings the bell and, on macOS, shows a notification;
+/notify or STATUS_PANE_NOTIFY (questions, all, off) sets when.
 """
 
 from __future__ import annotations
 
 import curses
+import difflib
 import json
 import locale
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import termios
@@ -470,6 +475,18 @@ def render_plan(
     return lines, selectable, heading_of, selected
 
 
+def plan_line_moved_to(text: str, index: int, plan_items: list[str]) -> int | None:
+    """
+    Where the plan line ``text``, last at ``index``, is in a rewritten plan: the same text nearest
+    ``index``, else the closest edited version of it, else None.
+    """
+    matches = [i for i, item in enumerate(plan_items) if item == text]
+    if not matches:
+        close = difflib.get_close_matches(text, plan_items, n=1, cutoff=0.6)
+        matches = [i for i, item in enumerate(plan_items) if close and item == close[0]]
+    return min(matches, key=lambda i: abs(i - index), default=None)
+
+
 def mentioned_plan_lines(draft: str, first_plan_number: int, plan_line_count: int) -> list[int]:
     """The indexes of the plan lines the draft names with @N, in plan order; the plan's first line is @``first_plan_number``."""
     numbers = {int(match[1]) - first_plan_number for match in REFERENCE_PATTERN.finditer(draft)}
@@ -507,11 +524,14 @@ def plan_open_question_count(text: str) -> int:
     return count
 
 
-def slash_commands(plan_under_review: bool, plan_shown: bool, pause_state: str, selecting: bool) -> list[tuple[str, str]]:
+def slash_commands(plan_under_review: bool, plan_shown: bool, pause_state: str, selecting: bool, notify_level: str, centred_scrolling: bool) -> list[tuple[str, str]]:
     """The slash commands that apply now, with what each does."""
     pause = ("/resume", "Let Claude carry on") if pause_state else ("/pause", "Stop Claude after the tool call it is running")
     found = [("/approve", "Approve the plan and have Claude implement it"), ("/reject", "Reject the plan and tell Claude not to implement it")] if plan_under_review else []
     found.append(("/status", "Switch to the status") if plan_shown else ("/plan", "Switch to the plan"))
+    found.append(("/centre", "Scroll the selected line to the edge, as before" if centred_scrolling else "Keep the selected line in the middle as the text scrolls"))
+    following = NOTIFY_LEVELS[(NOTIFY_LEVELS.index(notify_level) + 1) % len(NOTIFY_LEVELS)]
+    found.append(("/notify", {"questions": "Notify on questions only", "all": "Also notify when Claude stops with steps left", "off": "Stop notifying"}[following]))
     if not plan_shown:
         found.append(("/select", "Stop selecting items" if selecting else "Select items with ↑↓ to comment on"))
     return found + [pause, ("/help", "What the pane does"), ("/shortcuts", "The keys")]
@@ -523,6 +543,33 @@ def pause_rows(pause_state: str, width: int) -> list[tuple[str, int]]:
         return []
     text = "Pausing after the current tool call · Ctrl+G or /resume cancels" if pause_state == "pausing" else "Paused · Ctrl+G or /resume to carry on"
     return [(" " * LABEL_GUTTER_WIDTH + text, curses.color_pair(CURRENT) | curses.A_BOLD), ("─" * width, curses.A_DIM)]
+
+
+NOTIFY_LEVELS = ("questions", "all", "off")
+
+
+def notify(message: str) -> None:
+    """Ring the terminal's bell and, on macOS, show ``message`` as a notification."""
+    curses.beep()
+    if shutil.which("osascript"):
+        script = f"display notification {json.dumps(message)} with title \"Claude\""
+        subprocess.Popen(["osascript", "-e", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def nudges(previous: Status | None, status: Status | None, plan_newly_under_review: bool, turn_ended: bool, level: str) -> list[str]:
+    """
+    What to tell the user about, at ``level``: new questions under Waiting on you and a plan newly
+    written for review; with "all", also a turn that ended with steps left. None on the first read.
+    """
+    if level == "off" or previous is None or status is None:
+        return []
+    asked = {question for question, _ in questions(previous)}
+    found = [f"Claude asks: {question}" for question, _ in questions(status) if question not in asked]
+    if plan_newly_under_review:
+        found.append("Claude wrote a plan for review")
+    if level == "all" and turn_ended and any(step.state != "x" for step in status.steps):
+        found.append("Claude stopped with steps left")
+    return found
 
 
 def toggle_pause(pause_file: Path, line: InputLine, typed: str) -> None:
@@ -555,7 +602,7 @@ SHORTCUTS_TEXT = [
     "Ctrl+T      switch between the plan and the status",
     "Ctrl+G      pause Claude after its tool call; again to resume",
     "Ctrl+R      select items in the status with ↑↓ to comment on",
-    "PgUp PgDn   scroll; so does the mouse wheel",
+    "PgUp PgDn   scroll a page, taking the selection along; the wheel scrolls too",
     "Esc         hide a box",
 ]
 
@@ -974,6 +1021,23 @@ def scroll_to_show(body: list[Row], first: int, last: int, scroll: int, height: 
     return scroll
 
 
+def scroll_to_centre(body: list[Row], selected: int, scroll: int, height: int) -> int:
+    """
+    The scroll that puts row ``selected`` in the middle of ``height``: the row moves down to the
+    middle while the top of ``body`` is shown, the text scrolls under it after that, and the row
+    moves on once the end of ``body`` is shown.
+    """
+    limit = scroll_limit(body, height)
+    scroll = max(0, min(selected - height, limit))
+    while scroll < limit:
+        shown, _ = visible_rows(body, scroll, height)
+        position = next((y for y, row in enumerate(shown) if row is body[selected]), height)
+        if position <= height // 2:
+            break
+        scroll += 1
+    return scroll
+
+
 def visible_rows(body: list[Row], scroll: int, height: int) -> tuple[list[Row], int]:
     """
     The rows that fit ``height`` at ``scroll``, and the index in ``body`` of the row after the last
@@ -1106,6 +1170,12 @@ def main(screen: curses.window) -> None:
     plan_heading_of: list[int | None] = []
     # Selection in the status view: whether it is on, and the key of the selected line, kept by its text.
     selecting = os.environ.get("STATUS_PANE_SELECTION") == "on"
+    # Keeps the selected line in the middle while the text scrolls under it, rather than at the edge.
+    centred_scrolling = os.environ.get("STATUS_PANE_SCROLL") == "centre"
+    notify_level = os.environ.get("STATUS_PANE_NOTIFY", "questions")
+    notify_level = notify_level if notify_level in NOTIFY_LEVELS else "questions"
+    notified_status: Status | None = None
+    notified_state = ""
     selected_key: str | None = None
     status_selectable: list[str] = []
     # The plan headings whose sections ← folded, by their text.
@@ -1115,6 +1185,11 @@ def main(screen: curses.window) -> None:
     # The title and paragraphs of the box /help or /shortcuts opened, until a key closes it.
     text_box: tuple[str, list[str]] | None = None
     while True:
+        # A closed terminal makes every key read fail like a timeout, so without this the viewer would run on unseen.
+        try:
+            termios.tcgetattr(sys.stdin)
+        except termios.error:
+            return
         claude.read()
         if claude.session_id != path.stem:
             path = STATUS_DIR / f"{claude.session_id}.md"
@@ -1140,6 +1215,11 @@ def main(screen: curses.window) -> None:
         # A plan Claude has just written for review is shown in place of the status.
         if plan_under_review and not plan_was_under_review:
             plan_shown, selected, scroll_to_selection = True, 0, True
+        if not numbered:
+            turn_ended = notified_state == "busy" and claude.state == "idle"
+            for message in nudges(notified_status, status, plan_under_review and not plan_was_under_review and notified_status is not None, turn_ended, notify_level):
+                notify(message)
+            notified_status, notified_state = status or notified_status, claude.state or notified_state
         plan_was_under_review = plan_under_review
         # Without a plan under review, the last one approved or rejected; deciding a plan touches its file.
         shown_plan_file = plan_file if plan_under_review else max(decided_plan_files, key=lambda file: file.stat().st_mtime, default=plan_file)
@@ -1169,6 +1249,7 @@ def main(screen: curses.window) -> None:
         # An @N of plan lines in the draft selects them, and the draft goes under the first.
         mentioned = mentioned_plan_lines(line.draft, len(numbered_items) - len(plan_items) + 1, len(plan_items)) if plan_text is not None else []
         selected = mentioned[0] if mentioned else selected
+        selected_plan_line = plan_items[selected] if 0 <= selected < len(plan_items) else None
         # In the status view, an @N in the line being typed selects its item.
         if selecting and plan_text is None and (references := REFERENCE_PATTERN.findall(line.draft)) and 0 < int(references[0]) <= len(numbered_items):
             selected_key = numbered_items[int(references[0]) - 1]
@@ -1178,6 +1259,10 @@ def main(screen: curses.window) -> None:
             questions_only = Status(waiting_on_you=status.waiting_on_you if status else [])
             lines, numbered_items, fold_key_by_line, _ = render(questions_only, width - LABEL_GUTTER_WIDTH, numbered, request_lines_by_item, picked_options=picked_options)
             plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items, numbered, request_lines_by_item, selected, mentioned, folded_sections)
+            if selected_plan_line is not None and plan_items[selected] != selected_plan_line and (moved_to := plan_line_moved_to(selected_plan_line, selected, plan_items)) is not None:
+                # Claude rewrote the plan: the selection, and the comment being typed under it, stay on their line.
+                selected, scroll_to_selection = moved_to, True
+                plan_rows, plan_items, plan_heading_of, selected = render_plan(plan_text, numbered_items, numbered, request_lines_by_item, selected, mentioned, folded_sections)
             lines += plan_rows
         else:
             durations = step_times.durations(status, time.time()) if status else {}
@@ -1237,6 +1322,8 @@ def main(screen: curses.window) -> None:
         scroll = max(0, min(scroll, scroll_limit(body, body_height)))
         if draft_at is not None and scroll_to_selection:
             scroll = scroll_to_show(body, draft_at - 1, draft_at - 1 + len(comment_rows), scroll, body_height)
+            if centred_scrolling:
+                scroll = max(scroll_to_centre(body, draft_at - 1, scroll, body_height), scroll_to_show(body, draft_at - 1, draft_at - 1 + len(comment_rows), 0, body_height))
         scroll_to_selection = False
         if plan_text is not None:
             footer = ""
@@ -1246,7 +1333,7 @@ def main(screen: curses.window) -> None:
             footer += f" · Claude is {CLAUDE_STATE_WORDS[claude.state]}"
         if queued:
             footer += f" · {len(queued)} not yet seen by Claude"
-        commands = [c for c in slash_commands(plan_under_review, plan_text is not None, pause_state, selecting) if c[0].startswith(line.draft)] if COMMAND_PREFIX_PATTERN.match(line.draft) else []
+        commands = [c for c in slash_commands(plan_under_review, plan_text is not None, pause_state, selecting, notify_level, centred_scrolling) if c[0].startswith(line.draft)] if COMMAND_PREFIX_PATTERN.match(line.draft) else []
         command_choice = min(command_choice, max(len(commands) - 1, 0))
         if not answer_box_hidden:
             answer_box = answer_box_at_cursor(line, numbered_items, open_questions, answer_box)
@@ -1318,11 +1405,19 @@ def main(screen: curses.window) -> None:
                 line.cursor = len(line.draft)
                 line.save_draft()
             elif key in ("\r", "\n", curses.KEY_ENTER) and (
-                command := commands[command_choice][0] if commands else next((name for name, _ in slash_commands(plan_under_review, plan_text is not None, pause_state, selecting) if line.draft.split(" ")[0] == name), None)
+                command := commands[command_choice][0] if commands else next((name for name, _ in slash_commands(plan_under_review, plan_text is not None, pause_state, selecting, notify_level, centred_scrolling) if line.draft.split(" ")[0] == name), None)
             ):
                 note = line.draft.partition(" ")[2].strip()
                 if command == "/select":
                     selecting, scroll_to_selection = not selecting, True
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
+                elif command == "/centre":
+                    centred_scrolling, scroll_to_selection = not centred_scrolling, True
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
+                elif command == "/notify":
+                    notify_level = NOTIFY_LEVELS[(NOTIFY_LEVELS.index(notify_level) + 1) % len(NOTIFY_LEVELS)]
                     line.draft, line.cursor = "", 0
                     line.save_draft()
                 elif command in ("/pause", "/resume"):
@@ -1386,10 +1481,19 @@ def main(screen: curses.window) -> None:
             elif plan_items and not answer_box and key in (curses.KEY_UP, curses.KEY_DOWN):
                 selected = min(max(selected + (1 if key == curses.KEY_DOWN else -1), 0), len(plan_items) - 1)
                 scroll_to_selection = True
-            elif key == curses.KEY_PPAGE:
-                scroll -= body_height // 2
-            elif key == curses.KEY_NPAGE:
-                scroll += body_height // 2
+            elif key in (curses.KEY_PPAGE, curses.KEY_NPAGE):
+                # A page, less two rows kept from the last one; the selection moves about as far, so ↑↓ go on from there.
+                page = max(1, body_height - 2) * (1 if key == curses.KEY_NPAGE else -1)
+                scroll += page
+                keys = plan_items or (status_selectable if selecting else [])
+                if keys:
+                    step = round(page * len(keys) / max(len(body), 1)) or (1 if page > 0 else -1)
+                    if plan_items:
+                        selected = min(max(selected + step, 0), len(plan_items) - 1)
+                    else:
+                        index = status_selectable.index(selected_key) if selected_key in status_selectable else 0
+                        selected_key = status_selectable[min(max(index + step, 0), len(status_selectable) - 1)]
+                    scroll_to_selection = True
             elif answer_box and answer_box.options and key in (curses.KEY_UP, curses.KEY_DOWN):
                 move_choice(line, numbered_items, answer_box, 1 if key == curses.KEY_DOWN else -1)
             elif answer_box and answer_box.options and not answer_box.option_reference_span and key in ("\r", "\n", curses.KEY_ENTER):
@@ -1431,9 +1535,15 @@ if __name__ == "__main__":
     locale.setlocale(locale.LC_ALL, "")
     # ncurses otherwise holds a bare Escape for a second, waiting for the rest of a sequence.
     os.environ.setdefault("ESCDELAY", "25")
+    signal.signal(signal.SIGHUP, lambda *_: sys.exit(0))
     try:
         curses.wrapper(main)
     except KeyboardInterrupt:
         pass
     finally:
-        sys.stdout.write(MOUSE_REPORTS_OFF)
+        try:
+            sys.stdout.write(MOUSE_REPORTS_OFF)
+            sys.stdout.flush()
+        except OSError:
+            # The terminal is gone; nothing is left to write to.
+            os._exit(0)

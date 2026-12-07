@@ -48,6 +48,21 @@ question; → opens a folded run and ← folds it again. Esc or Ctrl+R turns sel
 earlier requests again. Set `STATUS_PANE_SELECTION=on` in the environment to start every pane with
 selection on.
 
+## Centred scrolling
+
+`/centre`, or `STATUS_PANE_SCROLL=centre`, keeps the selected line in the middle of the pane: it moves
+down to the middle, the text then scrolls under it, and once the end of the text is shown the line
+moves on to the bottom. Without it, the text scrolls only when the selected line reaches an edge.
+
+## Notifications
+
+The pane rings the terminal's bell, and on macOS shows a notification, when Claude asks a new
+question under Waiting on you or writes a plan for review. `/notify` steps through: questions only,
+then also when Claude stops with steps left, then off. `STATUS_PANE_NOTIFY` sets where a new pane
+starts: `questions` (the default), `all` or `off`.
+
+A pane exits when its terminal closes, even where the hangup signal is ignored.
+
 ## Plan mode
 
 Ask the agent for a plan to review and it writes one, ADR-like, to
