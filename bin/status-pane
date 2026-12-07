@@ -721,30 +721,39 @@ def style_plan_line(source: str, in_code: bool) -> tuple[str, int]:
 CHANGED_SPAN_START, CHANGED_SPAN_END = "\x0e", "\x0f"
 
 
-def changed_spans(old: str, new: str) -> tuple[tuple[int, int], tuple[int, int]] | None:
+WORD_PATTERN = re.compile(r"\w+|\s+|[^\w\s]")
+
+
+def changed_spans(old: str, new: str) -> tuple[list[tuple[int, int]], list[tuple[int, int]]] | None:
     """
-    Where a removed line and the added line after it differ, as a span of each, between the words
-    both start and end with; None when they share too little for the span to help.
+    The words where a removed line and the added line after it differ, as spans of each; None when
+    they share too little for the spans to help.
     """
-    start = 0
-    while start < min(len(old), len(new)) and old[start] == new[start]:
-        start += 1
-    end = 0
-    while end < min(len(old), len(new)) - start and old[-1 - end] == new[-1 - end]:
-        end += 1
-    # Out to whole words, where the shared start or end stops inside one.
-    while start and start < len(old) and old[start - 1].isalnum() and old[start].isalnum():
-        start -= 1
-    while end and end < len(old) and old[len(old) - end - 1].isalnum() and old[len(old) - end].isalnum():
-        end -= 1
-    if start + end < 4:
+    old_words, new_words = WORD_PATTERN.findall(old), WORD_PATTERN.findall(new)
+    old_ends, new_ends = list(itertools.accumulate(map(len, old_words), initial=0)), list(itertools.accumulate(map(len, new_words), initial=0))
+    matcher = difflib.SequenceMatcher(None, old_words, new_words, autojunk=False)
+    shared = sum(old_ends[i + size] - old_ends[i] for i, _, size in matcher.get_matching_blocks())
+    if shared < 4:
         return None
-    return (start, len(old) - end), (start, len(new) - end)
+    old_spans: list[tuple[int, int]] = []
+    new_spans: list[tuple[int, int]] = []
+    for operation, old_start, old_end, new_start, new_end in matcher.get_opcodes():
+        if operation == "equal":
+            continue
+        for spans, ends, words, start, end in ((old_spans, old_ends, old_words, old_start, old_end), (new_spans, new_ends, new_words, new_start, new_end)):
+            if start == end:
+                continue
+            # Two changed words with only a space between them are one span.
+            if spans and not "".join(words[spans[-1][2] : start]).strip():
+                spans[-1] = (spans[-1][0], ends[end], end)
+            else:
+                spans.append((ends[start], ends[end], end))
+    return [span[:2] for span in old_spans], [span[:2] for span in new_spans]
 
 
-def diff_line_spans(visible: list[tuple[str, bool, bool]]) -> dict[int, tuple[int, int]]:
+def diff_line_spans(visible: list[tuple[str, bool, bool]]) -> dict[int, list[tuple[int, int]]]:
     """For each run of removed lines followed by as many added lines, where each pair differs, by line index."""
-    spans: dict[int, tuple[int, int]] = {}
+    spans: dict[int, list[tuple[int, int]]] = {}
     kinds = [source.lstrip("\u200b")[:1] if in_code else "" for source, in_code, _ in visible]
     index = 0
     while index < len(visible):
@@ -760,8 +769,8 @@ def diff_line_spans(visible: list[tuple[str, bool, bool]]) -> dict[int, tuple[in
                 # Past the + or - (and a zero-width space before it) that the two never share.
                 old_skip, new_skip = (len(source) - len(source.lstrip("\u200b")) + 1 for source in (old_source, new_source))
                 if found := changed_spans(old_source[old_skip:], new_source[new_skip:]):
-                    spans[old] = (found[0][0] + old_skip, found[0][1] + old_skip)
-                    spans[new] = (found[1][0] + new_skip, found[1][1] + new_skip)
+                    spans[old] = [(start + old_skip, end + old_skip) for start, end in found[0]]
+                    spans[new] = [(start + new_skip, end + new_skip) for start, end in found[1]]
         index += max(removed + added, 1)
     return spans
 
@@ -809,11 +818,11 @@ def render_plan(
             continue
         shown, attr = style_plan_line(source, in_code)
         if diff_colours and in_code and (kind := source.lstrip("\u200b")[:1]) in ("+", "-"):
-            # Green or red, every row it wraps onto too, and not dimmed like the context.
-            attr = curses.color_pair(ADDED if kind == "+" else CONTRADICTED)
-            if index in spans:
-                start, end = (2 + at for at in spans[index])
-                shown = shown[:start] + CHANGED_SPAN_START + shown[start:end] + CHANGED_SPAN_END + shown[end:]
+            # Green or red, every row it wraps onto too; dimmed where it has a pair, so the words
+            # that changed stand out.
+            attr = curses.color_pair(ADDED if kind == "+" else CONTRADICTED) | (curses.A_DIM if index in spans else 0)
+            for start, end in reversed(spans.get(index, [])):
+                shown = shown[: 2 + start] + CHANGED_SPAN_START + shown[2 + start : 2 + end] + CHANGED_SPAN_END + shown[2 + end :]
         if plain_subheadings and is_plan_heading and not source.startswith("# "):
             shown, attr = "  " + shown, 0
         item = source.strip()
@@ -1999,10 +2008,10 @@ def draw(
         screen.addnstr(y, gutter, text[:plain_width], max(width - gutter - 1, 0), attr & ~curses.A_UNDERLINE)
         screen.addnstr(y, gutter + plain_width, text[plain_width:], max(width - gutter - 1 - plain_width, 0), attr)
         for found in re.finditer(f"{CHANGED_SPAN_START}([^{CHANGED_SPAN_END}]*){CHANGED_SPAN_END}", spans_text):
-            # Where a changed line differs from its pair, reversed.
+            # The words where a changed line differs from its pair, bright and reversed.
             x = gutter + found.start() - 2 * spans_text[: found.start()].count(CHANGED_SPAN_START)
             if x < width - 1:
-                screen.addnstr(y, x, found[1], width - 1 - x, attr ^ curses.A_REVERSE)
+                screen.addnstr(y, x, found[1], width - 1 - x, (attr & ~curses.A_DIM | curses.A_BOLD) ^ curses.A_REVERSE)
         if colour_counts and text.startswith("  " + SIDE_BY_SIDE_MARK) and SIDE_BY_SIDE_DIVIDER in text:
             # A side-by-side row: the old half red where it was removed, the new half green where added.
             divider = text.index(SIDE_BY_SIDE_DIVIDER)
