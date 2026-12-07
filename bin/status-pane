@@ -534,7 +534,7 @@ def slash_commands(plan_under_review: bool, plan_shown: bool, pause_state: str, 
     found.append(("/notify", {"questions": "Notify on questions only", "all": "Also notify when Claude stops with steps left", "off": "Stop notifying"}[following]))
     if not plan_shown:
         found.append(("/select", "Stop selecting items" if selecting else "Select items with ↑↓ to comment on"))
-    return found + [pause, ("/help", "What the pane does"), ("/shortcuts", "The keys")]
+    return found + [pause, ("/help", "What the pane does"), ("/shortcuts", "The keys"), ("/dev-update", "Restart the pane on its current code, keeping what it shows")]
 
 
 def pause_rows(pause_state: str, width: int) -> list[tuple[str, int]]:
@@ -1140,6 +1140,17 @@ def parse_mouse_report(report: str) -> tuple[int, int | None]:
     return {"64": -3, "65": 3}.get(button, 0), row if button == "0" and report.endswith("M") else None
 
 
+RELOAD_STATE_VARIABLE = "STATUS_PANE_RELOAD_STATE"
+
+
+class Reload(Exception):
+    """The viewer's code changed: restart on it, with ``state`` saying what was shown."""
+
+    def __init__(self, state: dict) -> None:
+        super().__init__()
+        self.state = state
+
+
 def main(screen: curses.window) -> None:
     curses.use_default_colors()
     colors = ((CURRENT, curses.COLOR_YELLOW), (WAITING, curses.COLOR_MAGENTA), (QUEUED, curses.COLOR_CYAN), (CONTRADICTED, curses.COLOR_RED), (ITEM_NUMBER, curses.COLOR_BLUE))
@@ -1184,6 +1195,12 @@ def main(screen: curses.window) -> None:
     selected = command_choice = 0
     # The title and paragraphs of the box /help or /shortcuts opened, until a key closes it.
     text_box: tuple[str, list[str]] | None = None
+    # What the viewer was showing before it reloaded itself on new code.
+    if reloaded := json.loads(os.environ.pop(RELOAD_STATE_VARIABLE, "{}")):
+        plan_shown, plan_was_under_review, selected, scroll = reloaded["plan_shown"], reloaded["plan_was_under_review"], reloaded["selected"], reloaded["scroll"]
+        selecting, selected_key, centred_scrolling, notify_level = reloaded["selecting"], reloaded["selected_key"], reloaded["centred_scrolling"], reloaded["notify_level"]
+        folded_sections, opened_folds = set(reloaded["folded_sections"]), set(reloaded["opened_folds"])
+        scroll_to_selection = True
     while True:
         # A closed terminal makes every key read fail like a timeout, so without this the viewer would run on unseen.
         try:
@@ -1408,7 +1425,24 @@ def main(screen: curses.window) -> None:
                 command := commands[command_choice][0] if commands else next((name for name, _ in slash_commands(plan_under_review, plan_text is not None, pause_state, selecting, notify_level, centred_scrolling) if line.draft.split(" ")[0] == name), None)
             ):
                 note = line.draft.partition(" ")[2].strip()
-                if command == "/select":
+                if command == "/dev-update":
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
+                    # Loaded in another process first, so code that fails to load leaves this one running.
+                    code = Path(__file__).resolve()
+                    loads = f"import importlib.machinery as m, sys; v = sys.modules['viewer'] = type(m)('viewer'); m.SourceFileLoader('viewer', {str(code)!r}).exec_module(v)"
+                    loaded = subprocess.run([sys.executable, "-c", loads], capture_output=True, text=True, timeout=10)
+                    if loaded.returncode:
+                        text_box = ("The new code fails to load", loaded.stderr.strip().splitlines()[-3:])
+                    else:
+                        raise Reload(
+                            {
+                                "plan_shown": plan_shown, "plan_was_under_review": plan_was_under_review, "selected": selected, "scroll": scroll,
+                                "selecting": selecting, "selected_key": selected_key, "centred_scrolling": centred_scrolling, "notify_level": notify_level,
+                                "folded_sections": sorted(folded_sections), "opened_folds": sorted(opened_folds),
+                            }
+                        )
+                elif command == "/select":
                     selecting, scroll_to_selection = not selecting, True
                     line.draft, line.cursor = "", 0
                     line.save_draft()
@@ -1536,10 +1570,13 @@ if __name__ == "__main__":
     # ncurses otherwise holds a bare Escape for a second, waiting for the rest of a sequence.
     os.environ.setdefault("ESCDELAY", "25")
     signal.signal(signal.SIGHUP, lambda *_: sys.exit(0))
+    reload = None
     try:
         curses.wrapper(main)
     except KeyboardInterrupt:
         pass
+    except Reload as raised:
+        reload = raised
     finally:
         try:
             sys.stdout.write(MOUSE_REPORTS_OFF)
@@ -1547,3 +1584,6 @@ if __name__ == "__main__":
         except OSError:
             # The terminal is gone; nothing is left to write to.
             os._exit(0)
+    if reload:
+        os.environ[RELOAD_STATE_VARIABLE] = json.dumps(reload.state)
+        os.execv(sys.executable, [sys.executable, *sys.argv])

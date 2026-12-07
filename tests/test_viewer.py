@@ -30,11 +30,11 @@ DRAG = "\x1b[<32;11;5M\x1b[<32;12;6M"
 
 
 class Pane:
-    def __init__(self, home: Path, session: str = SESSION, extra_env: str = "REX_BLOCK=") -> None:
+    def __init__(self, home: Path, session: str = SESSION, extra_env: str = "REX_BLOCK=", viewer: Path = VIEWER) -> None:
         self.socket = f"status-pane-test-{uuid.uuid4().hex[:8]}"
         # Commands in the test's $HOME/bin, such as a fake osascript, come before the real ones.
         # STATUS_PANE_NOTIFY=off keeps the tests' questions and plans from reaching the real notification centre.
-        command = f"env HOME={shlex.quote(str(home))} PATH={shlex.quote(str(home / 'bin'))}:\"$PATH\" TERM=xterm-256color STATUS_PANE_NOTIFY=off {extra_env} {shlex.quote(sys.executable)} {shlex.quote(str(VIEWER))} {session}"
+        command = f"env HOME={shlex.quote(str(home))} PATH={shlex.quote(str(home / 'bin'))}:\"$PATH\" TERM=xterm-256color STATUS_PANE_NOTIFY=off {extra_env} {shlex.quote(sys.executable)} {shlex.quote(str(viewer))} {session}"
         self.tmux("new-session", "-d", "-x", str(WIDTH), "-y", str(HEIGHT), command)
         self.wait_for(lambda text: "updated" in text)
 
@@ -1160,5 +1160,34 @@ def test_page_down_moves_the_selection_a_page_and_the_arrows_go_on_from_there(ho
         pane.press("PPage")
         time.sleep(0.5)
         assert int(selected_text().split()[-1]) < paged
+    finally:
+        pane.close()
+
+
+def test_dev_update_restarts_the_viewer_on_new_code_and_keeps_what_it_showed(home: Path) -> None:
+    viewer = home / "status-pane"
+    viewer.write_text(VIEWER.read_text())
+    write_steps(home, 2)
+    pane = Pane(home, viewer=viewer)
+    status_file(home).with_suffix(".plan").write_text(PLAN)
+    try:
+        pane.wait_for(lambda text: "Plan under review" in text)
+        pane.press("Down", "Down")
+        viewer.write_text(VIEWER.read_text().replace('"Plan under review"', '"Plan in review"'))
+        time.sleep(1)
+        assert "Plan under review" in pane.text()
+        viewer.write_text(VIEWER.read_text() + "\nundefined_name\n")
+        pane.type("/dev-update")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "fails to load" in text and "undefined_name" in text)
+        pane.press("Escape")
+        viewer.write_text(VIEWER.read_text().replace('"Plan under review"', '"Plan in review"'))
+        pane.type("/dev-update")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "Plan in review" in text)
+        pane.type("x")
+        rows = pane.rows()
+        comment = next(i for i, row in enumerate(rows) if "❯ x" in row)
+        assert "Keep the plan apart from the status." in rows[comment - 1]
     finally:
         pane.close()

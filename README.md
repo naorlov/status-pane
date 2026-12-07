@@ -48,6 +48,12 @@ question; → opens a folded run and ← folds it again. Esc or Ctrl+R turns sel
 earlier requests again. Set `STATUS_PANE_SELECTION=on` in the environment to start every pane with
 selection on.
 
+## Reloading the pane's code
+
+`/dev-update` restarts the pane on the current code of `bin/status-pane`, keeping the view, the
+selection, folds and the line being typed. Code that fails to load leaves the pane running and
+shows the error.
+
 ## Centred scrolling
 
 `/centre`, or `STATUS_PANE_SCROLL=centre`, keeps the selected line in the middle of the pane: it moves
