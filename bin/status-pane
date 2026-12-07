@@ -2726,7 +2726,12 @@ def main(screen: curses.window) -> None:
                         mark_reviewed_now({key: blob for key, blob in blobs.items() if blob})
                 session_changes.read_at = 0
             elif key == "\x12":
-                selecting_in[tab] = not selecting
+                # From a list or the tabs, to the input line; else between it and selecting lines.
+                if list_focused or plan_list_focused or tabs_focused:
+                    list_focused = plan_list_focused = tabs_focused = False
+                    selecting_in[tab] = False
+                else:
+                    selecting_in[tab] = not selecting
                 scroll_to_selection = True
             elif selecting and status_selectable and not answer_box and key in (curses.KEY_UP, curses.KEY_DOWN):
                 index = status_selectable.index(selected_key) if selected_key in status_selectable else 0

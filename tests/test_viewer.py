@@ -1692,6 +1692,25 @@ def test_ctrl_t_walks_the_tabs_round_and_a_click_on_a_tab_opens_it(pane: Pane) -
     pane.wait_for(lambda text: "No plan in this session yet" in text)
 
 
+def test_ctrl_r_from_the_file_list_goes_to_the_input_line(home: Path) -> None:
+    write_steps(home, 2)
+    session_with_changes(home)
+    pane = Pane(home)
+    inbox = status_file(home).with_suffix(".inbox")
+    try:
+        pane.press("C-t", "C-t")
+        pane.wait_for(lambda text: "+three" in text)
+        pane.press("C-f")
+        pane.wait_for(lambda text: "notes.md · new" in text)
+        pane.press("C-r")
+        pane.type("plain request")
+        pane.press("Enter")
+        pane.wait_for(lambda text: inbox.exists() and "plain request" in inbox.read_text())
+        assert inbox.read_text() == "plain request\n"
+    finally:
+        pane.close()
+
+
 def test_ctrl_r_switches_a_plan_to_input_mode_where_typing_sends_a_plain_request(home: Path) -> None:
     pane = open_plan(home)
     inbox = status_file(home).with_suffix(".inbox")
