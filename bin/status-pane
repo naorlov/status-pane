@@ -795,17 +795,17 @@ def mentioned_plan_lines(draft: str, first_plan_number: int, plan_line_count: in
 
 
 def plan_status_rows(
-    plan_text: str, under_review: bool, plan_file: Path, waiting_count: int, requests: list[tuple], plan_items: list[str], width: int
+    plan_text: str, under_review: bool, plan_file: Path, requests: list[tuple], plan_items: list[str], width: int
 ) -> list[tuple[str, int]]:
     """
-    The line above the plan: whether it is under review, how many questions wait on the user, here
-    and in the plan's Open questions, how many comments on its lines Claude hasn't answered yet,
-    and how to approve it.
+    The line above the plan: whether it is under review, how many of the plan's Open questions are
+    unanswered (those under Waiting on you count in the Status tab), how many comments on its lines
+    Claude hasn't answered yet, and how to approve it.
     """
     def counted(count: int, noun: str) -> list[str]:
         return [f"{count} {noun}{'s' * (count > 1)}"] if count else []
 
-    unanswered = waiting_count + plan_open_question_count(plan_text) if under_review else waiting_count
+    unanswered = plan_open_question_count(plan_text) if under_review else 0
     comments = sum(bool(set(words_by_item(request[0])) & set(plan_items)) for request in requests)
     decision = plan_file.suffix[1:].capitalize()
     parts = ["Plan under review" if under_review else f"{decision} plan" if plan_file.exists() else "No plan"]
@@ -2299,7 +2299,7 @@ def main(screen: curses.window) -> None:
                 if changes_shown
                 else [(" " * LABEL_GUTTER_WIDTH + f"{len(plan_files)} plan{'s' * (len(plan_files) != 1)} · Esc back to the status", curses.A_BOLD), ("─" * (width - 1), curses.A_DIM)]
                 if plan_list_shown
-                else plan_status_rows(plan_text, plan_under_review and shown_plan_file == plan_file, shown_plan_file, len(open_questions), requests, plan_items, width - 1)
+                else plan_status_rows(plan_text, plan_under_review and shown_plan_file == plan_file, shown_plan_file, requests, plan_items, width - 1)
             )[:1]
         # What the tab shown says goes beside the tabs, or under them when the two don't fit on one line.
         # The divider closes the tabs even with nothing beside them.

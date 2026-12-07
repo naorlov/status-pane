@@ -899,10 +899,10 @@ def test_up_from_the_first_line_selects_the_tabs_and_left_and_right_pick_one(hom
 def test_the_questions_show_only_in_the_status_tab(home: Path) -> None:
     write_steps(home, 2, waiting="Which colour?")
     pane = Pane(home)
-    status_file(home).with_suffix(".plan").write_text(PLAN)
+    status_file(home).with_suffix(".plan").write_text(PLAN.replace("- [ ] Keep every approved plan?", "- [x] Keep every approved plan?"))
     try:
         text = pane.wait_for(lambda text: "Plan under review" in text)
-        assert "Which colour?" not in text
+        assert "Which colour?" not in text and "unanswered" not in text
         pane.type("/status")
         pane.press("Enter")
         pane.wait_for(lambda text: "Which colour?" in text)
