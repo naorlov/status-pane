@@ -1148,6 +1148,7 @@ def test_ready_moves_the_draft_to_plan_thoughts_and_approving_moves_them_with_th
         pane.wait_for(lambda text: inbox.exists())
         assert inbox.read_text() == f"@draft 2 ready: make a plan of it. The draft is {thoughts}.\n"
         assert thoughts.read_text() == "# Cache\n\nAn idea\n" and not status.with_suffix(".plan.draft.2").exists()
+        pane.wait_for(lambda text: "◌ Plan being written from · Cache" in text and "Claude is writing a plan from these thoughts" in text)
         status.with_suffix(".plan").write_text(PLAN)
         pane.wait_for(lambda text: "Under review · Plan" in text)
         pane.press("C-g")

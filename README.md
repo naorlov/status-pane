@@ -175,7 +175,8 @@ paragraph leaves a blank line, so the next one is a paragraph of its own. Every 
 to `<session id>.plan.draft.<n>`, written once there is text in it, so a draft left empty leaves nothing
 behind. Esc leaves the text for the input line, where the draft's commands are typed, and Enter goes back
 into it. There is no undo. Ctrl+A and Enter, or `/ready`, hand
-it to the agent, which writes a plan for review from it; the draft is kept as the plan's thoughts, in
+it to the agent, which writes a plan for review from it. The Plan tab then shows the plan being written
+(`◌` in the list): the thoughts, until the agent's plan takes their place. The draft is kept as the plan's thoughts, in
 `<session id>.plan.thoughts`, and moves with the plan when it is decided. Ctrl+G or `/thoughts` shows a
 plan's thoughts in its place, and again goes back. `/discard` deletes the draft; `/stash` moves it to
 `plan-drafts/<n>.md` in the project's directory under `~/.claude/projects`, where every session of the

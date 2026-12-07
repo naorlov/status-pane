@@ -2728,7 +2728,9 @@ def main(screen: curses.window) -> None:
             unsaved_new_draft = None
         draft_files = [unsaved_new_draft] * bool(unsaved_new_draft) + session_plan_draft_files(path)
         stashed_drafts = stashed_draft_files(project_dir)
-        plan_list_entries = [NEW_PLAN_ENTRY] + draft_files + plan_files + stashed_drafts
+        # Handed over with /ready and Claude's plan not written yet: the plan's page shows the thoughts meanwhile.
+        awaited_plan_entries = [plan_file] * (not plan_under_review and thoughts_file(plan_file).exists())
+        plan_list_entries = [NEW_PLAN_ENTRY] + draft_files + awaited_plan_entries + plan_files + stashed_drafts
         shown_plan_file = chosen_plan if chosen_plan in plan_list_entries else plan_files[0] if plan_files else NEW_PLAN_ENTRY
         new_plan_shown = plan_shown and not changes_shown and shown_plan_file == NEW_PLAN_ENTRY
         plan_draft_shown = plan_shown and not changes_shown and (shown_plan_file in draft_files or shown_plan_file in stashed_drafts)
@@ -2738,7 +2740,8 @@ def main(screen: curses.window) -> None:
             draft_editor = None
         elif draft_editor is None or draft_editor.file != shown_plan_file:
             draft_editor = DraftEditor.open(shown_plan_file)
-        shown_text_file = thoughts_file(shown_plan_file) if showing_thoughts else shown_plan_file
+        awaited_plan_shown = plan_shown and not changes_shown and shown_plan_file in awaited_plan_entries
+        shown_text_file = thoughts_file(shown_plan_file) if showing_thoughts or awaited_plan_shown else shown_plan_file
         plan_exists = shown_text_file.exists()
         if not plan_shown:
             plan_text = None
@@ -2871,7 +2874,7 @@ def main(screen: curses.window) -> None:
                 plan_rows, plan_items, plan_heading_of, shown_selected = render_plan(plan_text, numbered_items[: -len(plan_items)], numbered, request_lines_by_item, selected if selecting and not tabs_focused else -1, mentioned, set() if plan_draft_shown or showing_thoughts else folded_sections, item_rows=(plan_item_rows := []), plain_subheadings=changes_shown and not opened_change, diff_colours=changes_shown)
             selected = shown_selected if selecting and not tabs_focused else min(selected, max(len(plan_items) - 1, 0))
             if plan_shown and not changes_shown and plan_exists and plan_item_rows and plan_items[0].startswith("# "):
-                state = "✎ Draft" if plan_draft_shown else "Thoughts" if showing_thoughts else " ".join(PLAN_STATES[shown_plan_file.suffix])
+                state = "✎ Draft" if plan_draft_shown else "◌ Plan being written from" if awaited_plan_shown else "Thoughts" if showing_thoughts else " ".join(PLAN_STATES[shown_plan_file.suffix])
                 title_row = plan_item_rows[0]
                 plan_rows[title_row] = plan_rows[title_row]._replace(text=f"{state} · {plan_rows[title_row].text}")
             # Which selectable line each line of the plan is, by its index in lines, for a click to select it.
@@ -2963,6 +2966,8 @@ def main(screen: curses.window) -> None:
                 if plan_draft_shown
                 else [(" " * LABEL_GUTTER_WIDTH + "Thoughts the plan was made from · Ctrl+G back to the plan", curses.A_BOLD)]
                 if showing_thoughts
+                else [(" " * LABEL_GUTTER_WIDTH + "Claude is writing a plan from these thoughts; it shows here when it's ready", curses.A_BOLD)]
+                if awaited_plan_shown
                 else plan_status_rows(plan_text, plan_under_review and shown_plan_file == plan_file, shown_plan_file, requests, [*plan_items, *line.short_quotes.values()], width - 1)
             )[:1]
         # What the tab shown says goes beside the tabs, or under them when the two don't fit on one line.
@@ -3051,6 +3056,8 @@ def main(screen: curses.window) -> None:
                     return "+", NEW_PLAN_ENTRY.name
                 if file in draft_files or file in stashed_drafts:
                     return "✎", draft_title(file)
+                if file in awaited_plan_entries:
+                    return "◌", plan_title(thoughts_file(file)) if plan_title(thoughts_file(file)) != thoughts_file(file).name else "Plan being written"
                 return PLAN_STATES[file.suffix][0], plan_title(file)
 
             plan_list_rows: list[tuple[Path | None, str]] = []
@@ -3355,7 +3362,9 @@ def main(screen: curses.window) -> None:
                             draft_path = shown_plan_file.replace(thoughts_path)
                         sent_note = expand_images(note, line.images_dir)
                         line.send(f"@draft {draft_number(shown_plan_file)} ready: make a plan of it. The draft is {draft_path}." + f" {sent_note}" * bool(note), line.draft.strip())
-                        chosen_plan, selected, scroll, scroll_to_selection = None, 0, 0, True
+                        # The plan's page, showing the thoughts until Claude's plan takes their place.
+                        chosen_plan = plan_file if draft_path == thoughts_path else None
+                        selected, scroll, scroll_to_selection = 0, 0, True
                     line.draft, line.cursor = "", 0
                     line.save_draft()
                 elif command == "/new-plan":
