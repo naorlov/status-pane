@@ -108,10 +108,9 @@ With the `status-pane-inbox` plugin, a request typed while the agent works reach
 of its next tool call, not only when the turn ends, and the chat shows it under that tool call's
 result. A long tool call, such as a test suite, still holds it until the call ends.
 
-Ctrl+G or `/pause` asks the agent to stop after the tool call it is running, and the pane's top line
-says so; the line turns to `Paused` once it has stopped. Ask what you like meanwhile, then Ctrl+G or
-`/resume` lets it carry on with the current step. Before it has stopped, the same key cancels the
-pause.
+`/pause` asks the agent to stop after the tool call it is running, and the pane's top line says so;
+the line turns to `Paused` once it has stopped. Ask what you like meanwhile, then `/resume` lets it
+carry on with the current step. Before it has stopped, `/resume` cancels the pause.
 
 ## Usage with Rex
 

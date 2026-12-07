@@ -22,7 +22,7 @@ All are named after the Claude session id.
 | `<id>.times` | viewer | When each step was first seen current and finished, for the durations in the right margin |
 | `<id>.plan` | Claude | A plan under review, in Markdown; while it exists the pane shows it in place of the status |
 | `<id>.plan.approved` | viewer | The plan once approved, renamed from `<id>.plan`; Ctrl+T or `/plan` shows it |
-| `<id>.pause` | viewer | Asks Claude to stop after the tool call it is running; Ctrl+G or `/pause` writes it, and again cancels it |
+| `<id>.pause` | viewer | Asks Claude to stop after the tool call it is running; `/pause` writes it, and `/resume` cancels it |
 | `<id>.paused` | plugin or viewer | The pause took effect: the plugin renames `<id>.pause` to it as it ends the turn, the viewer when the turn ended without a tool call; `/resume` deletes it and queues a request to carry on |
 | `<id>.waiter.pid` | plugin or waiter | The pid of whatever delivers the inbox, so the hook knows something will |
 

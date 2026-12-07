@@ -934,14 +934,15 @@ def test_left_folds_the_selected_lines_section_and_right_unfolds_it(home: Path) 
         pane.close()
 
 
-def test_ctrl_g_asks_for_a_pause_and_slash_resume_ends_it(pane: Pane, home: Path) -> None:
+def test_slash_pause_asks_for_a_pause_and_slash_resume_ends_it(pane: Pane, home: Path) -> None:
     pause = status_file(home).with_suffix(".pause")
-    pane.press("C-g")
+    pane.type("/pause")
+    pane.press("Enter")
     pane.wait_for(lambda text: "Pausing after the current tool call" in text)
     assert pause.exists()
     # What the plugin does once the running tool call ends.
     pause.rename(status_file(home).with_suffix(".paused"))
-    pane.wait_for(lambda text: "Paused · Ctrl+G or /resume to carry on" in text)
+    pane.wait_for(lambda text: "Paused · /resume to carry on" in text)
     pane.type("/resume")
     pane.press("Enter")
     pane.wait_for(lambda text: "Paused" not in text)
@@ -1280,5 +1281,18 @@ def test_a_commit_line_that_wraps_keeps_its_counts_together_and_coloured(home: P
         pane.wait_for(lambda text: "Changes in 1 repo" in text and "+1 −0" in text)
         row = next(row for row in pane.text_with_styles().split("\n") if "−0" in row and "more words" in re.sub(r"\x1b\[[0-9;]*m", "", row) or re.sub(r"\x1b\[[0-9;]*m", "", row).strip().startswith("words"))
         assert re.search(r"\x1b\[(\d+;)*32m\+1", row) and re.search(r"\x1b\[(\d+;)*31m−0", row)
+    finally:
+        pane.close()
+
+
+def test_with_selection_on_a_comment_typed_straight_after_a_reference_drops_the_reference(home: Path) -> None:
+    pane = selecting_pane(home)
+    try:
+        pane.type("@6why?")
+        pane.wait_for(lambda text: "❯ why?" in text)
+        assert "@6" not in pane.text() and any("D1" in row for row in highlighted_rows(pane))
+        pane.press("Enter")
+        pane.wait_for(lambda text: "▶ why?" in text)
+        assert status_file(home).with_suffix(".inbox").read_text() == '@6 ("D1") why?\n'
     finally:
         pane.close()

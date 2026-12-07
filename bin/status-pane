@@ -853,7 +853,7 @@ def pause_rows(pause_state: str, width: int) -> list[tuple[str, int]]:
     """The line above the status or plan while Claude is pausing or paused; none otherwise."""
     if not pause_state:
         return []
-    text = "Pausing after the current tool call · Ctrl+G or /resume cancels" if pause_state == "pausing" else "Paused · Ctrl+G or /resume to carry on"
+    text = "Pausing after the current tool call · /resume cancels" if pause_state == "pausing" else "Paused · /resume to carry on"
     return [(" " * LABEL_GUTTER_WIDTH + text, curses.color_pair(CURRENT) | curses.A_BOLD), ("─" * width, curses.A_DIM)]
 
 
@@ -912,7 +912,6 @@ SHORTCUTS_TEXT = [
     "Ctrl+O      open or fold every run of finished steps",
     "Ctrl+A      approve the plan; /reject rejects it",
     "Ctrl+T      switch between the plan and the status",
-    "Ctrl+G      pause Claude after its tool call; again to resume",
     "Ctrl+R      select items in the status with ↑↓ to comment on",
     "Ctrl+D      the files and commits Claude changed; again for the status",
     "PgUp PgDn   scroll a page, taking the selection along; the wheel scrolls too",
@@ -1881,8 +1880,6 @@ def main(screen: curses.window) -> None:
             ) and change_line.opens is not None:
                 opened_change, list_selected, selected, scroll = (change_line.root, change_line.opens), selected, 0, 0
                 select_line, scroll_to_selection = f"## {change_line.path}" if change_line.path else None, True
-            elif key == "\x07":
-                toggle_pause(pause_file, line, "/pause" if not pause_state else "/resume")
             elif key == "\x14":
                 plan_shown, changes_shown, scroll_to_selection, selected, scroll = not plan_shown, False, True, 0, 0
             elif key == "\x04":
@@ -1929,6 +1926,11 @@ def main(screen: curses.window) -> None:
                     reference = f"{change_line.reference} " if change_line else f"@{selected_number} "
                     line.draft, line.cursor = reference + line.draft, line.cursor + len(reference)
                 jump = re.fullmatch(r"@(\d+)", line.draft) if selecting and plan_text is None else None
+                if jump and isinstance(key, str) and key.isprintable() and not key.isdigit() and key != " " and 0 < int(jump[1]) <= len(numbered_items):
+                    # The comment starts straight after the @N: the @N only moves the selection.
+                    selected_key = numbered_items[int(jump[1]) - 1]
+                    line.draft, line.cursor = "", 0
+                    jump = None
                 if not (jump and key in ("\r", "\n", curses.KEY_ENTER, " ")):
                     line.press(key, numbered_items)
                     jump = re.fullmatch(r"@(\d+)", line.draft) if selecting and plan_text is None else None
