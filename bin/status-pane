@@ -2626,6 +2626,8 @@ def main(screen: curses.window) -> None:
     showing_thoughts: Path | None = None
     # The draft shown, as the text being written in it.
     draft_editor: DraftEditor | None = None
+    # Drafts handed to Claude while another plan was under review, which Claude asks about first.
+    drafts_queued_behind_review: set[Path] = set()
     session_changes = SessionChanges(path.stem)
     # The reference a comment on each line of the changes is sent with, by its heading's text and its own.
     change_lines: ChangeLines = {}
@@ -2962,6 +2964,8 @@ def main(screen: curses.window) -> None:
             view_rows = (
                 changes_status_rows(changes_scope, files_in_scope, sum(bool(repo.commits) for repo in repos), change_comment_count, width - 1, opened_change)
                 if changes_shown
+                else [(" " * LABEL_GUTTER_WIDTH + "Handed to Claude · another plan is under review, so Claude asks about that one first", curses.A_BOLD)]
+                if plan_draft_shown and shown_plan_file in drafts_queued_behind_review and plan_under_review
                 else [(" " * LABEL_GUTTER_WIDTH + "Draft · Ctrl+A or /ready when the thoughts are ready", curses.A_BOLD)]
                 if plan_draft_shown
                 else [(" " * LABEL_GUTTER_WIDTH + "Thoughts the plan was made from · Ctrl+G back to the plan", curses.A_BOLD)]
@@ -3362,8 +3366,14 @@ def main(screen: curses.window) -> None:
                             draft_path = shown_plan_file.replace(thoughts_path)
                         sent_note = expand_images(note, line.images_dir)
                         line.send(f"@draft {draft_number(shown_plan_file)} ready: make a plan of it. The draft is {draft_path}." + f" {sent_note}" * bool(note), line.draft.strip())
-                        # The plan's page, showing the thoughts until Claude's plan takes their place.
-                        chosen_plan = plan_file if draft_path == thoughts_path else None
+                        # The plan's page, showing the thoughts until Claude's plan takes their place; with
+                        # a plan still under review, the draft stays where it is, and so does the pane.
+                        if draft_path == thoughts_path:
+                            chosen_plan = plan_file
+                        else:
+                            drafts_queued_behind_review.add(draft_path)
+                            if draft_editor:
+                                draft_editor.has_focus = False
                         selected, scroll, scroll_to_selection = 0, 0, True
                     line.draft, line.cursor = "", 0
                     line.save_draft()

@@ -1221,6 +1221,29 @@ def test_stash_moves_a_draft_to_the_project_and_lists_it_under_stashed(home: Pat
         pane.close()
 
 
+def test_ready_with_a_plan_under_review_keeps_the_draft_shown_and_says_it_was_handed_to_claude(home: Path) -> None:
+    write_steps(home, 2)
+    status = status_file(home)
+    status.with_suffix(".plan.thoughts").write_text("Earlier\n")
+    draft = status.with_suffix(".plan.draft.2")
+    draft.write_text("# Later\n")
+    pane = Pane(home)
+    try:
+        status.with_suffix(".plan").write_text(PLAN)
+        pane.wait_for(lambda text: "Under review · Plan" in text)
+        pane.press("Left", "Up", "Enter")
+        pane.wait_for(lambda text: "# Later" in text)
+        pane.press("C-a")
+        pane.wait_for(lambda text: "Hand the draft to Claude" in text)
+        pane.press("Enter")
+        inbox = status.with_suffix(".inbox")
+        pane.wait_for(lambda text: inbox.exists())
+        assert inbox.read_text() == f"@draft 2 ready: make a plan of it. The draft is {draft}.\n"
+        pane.wait_for(lambda text: "Handed to Claude · another plan is under review" in text and "Later" in text)
+    finally:
+        pane.close()
+
+
 def test_stash_on_a_plan_under_review_stashes_its_thoughts_and_withdraws_the_plan(home: Path) -> None:
     write_steps(home, 2)
     status = status_file(home)
