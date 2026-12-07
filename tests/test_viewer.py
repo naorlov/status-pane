@@ -1010,7 +1010,22 @@ def test_left_focuses_the_list_of_plans_beside_a_plan(home: Path) -> None:
         pane.close()
 
 
-def test_on_a_narrow_pane_left_or_the_arrow_shows_the_list_of_plans_and_right_or_a_click_opens_a_plan(home: Path) -> None:
+def test_left_or_a_click_on_the_arrow_on_a_narrow_pane_shows_the_list_of_plans_in_place_of_the_plan(home: Path) -> None:
+    pane = open_plan(home)
+    try:
+        pane.press("Left")
+        pane.wait_for(lambda text: "Enter opens one" in text)
+        pane.press("Enter")
+        pane.tmux("resize-window", "-x", "45")
+        rows = pane.wait_for(lambda text: "Enter opens one" not in text and "◀" in text).split("\n")
+        hint_row = next(i for i, row in enumerate(rows) if row.startswith("◀"))
+        pane.tmux("send-keys", "-l", f"\x1b[<0;1;{hint_row + 1}M\x1b[<0;1;{hint_row + 1}m")
+        pane.wait_for(lambda text: "Enter opens one" in text)
+    finally:
+        pane.close()
+
+
+def test_right_or_a_click_on_a_plan_in_the_list_of_plans_opens_it(home: Path) -> None:
     pane = open_plan(home)
     try:
         pane.press("Left")
@@ -1021,11 +1036,6 @@ def test_on_a_narrow_pane_left_or_the_arrow_shows_the_list_of_plans_and_right_or
         plan_row = next(i for i, row in enumerate(pane.wait_for(lambda text: "Enter opens one" in text).split("\n")) if "under review" in row)
         pane.tmux("send-keys", "-l", click_row(plan_row))
         pane.wait_for(lambda text: "Enter opens one" not in text)
-        pane.tmux("resize-window", "-x", "45")
-        rows = pane.wait_for(lambda text: "Enter opens one" not in text and "◀" in text).split("\n")
-        hint_row = next(i for i, row in enumerate(rows) if row.startswith("◀"))
-        pane.tmux("send-keys", "-l", f"\x1b[<0;1;{hint_row + 1}M\x1b[<0;1;{hint_row + 1}m")
-        pane.wait_for(lambda text: "Enter opens one" in text)
     finally:
         pane.close()
 
