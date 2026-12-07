@@ -38,9 +38,9 @@ Waiting on you questions: up and down select a line, and what the user types is 
 typed under it and queued as an @N of that line. A line above the plan says whether it is under
 review, how many questions wait on the user, counting the unchecked `- [ ]` items of the plan's Open
 questions section, how many comments are open, and how to approve. /approve, or Ctrl+A and Enter, renames the plan to
-<session id>.plan.<n>.approved, tells Claude to implement it and shows the status again; /plan, /status
-or Ctrl+T switch between the plan and the status, and /changes or Ctrl+D show the files and commits
-the session changed, to comment on as on a plan. An @N of plan lines in the comment selects them,
+<session id>.plan.<n>.approved, tells Claude to implement it and shows the status again. The top line
+holds three tabs, Status, Plan and Changes, the last showing the files and commits the session changed,
+to comment on as on a plan; Ctrl+T moves to the next, a click or /status, /plan, /changes to one. An @N of plan lines in the comment selects them,
 and a command is typed at the bottom. Typing / lists the commands.
 
 Ctrl+R or /select turns on selection in the status view, as in a plan: up and down select an item,
@@ -840,7 +840,7 @@ def changes_status_rows(repo_count: int, comment_count: int, width: int, opened:
     else:
         parts = [f"Changes in {repo_count} repo{'s' * (repo_count != 1)} · Enter opens a commit"]
     parts += [f"{comment_count} open comment{'s' * (comment_count > 1)}"] if comment_count else []
-    parts += ["Esc back to the list" if opened else "Ctrl+D back to the status"]
+    parts += ["Esc back to the list" if opened else "Esc back to the status"]
     return [(" " * LABEL_GUTTER_WIDTH + " · ".join(parts), curses.A_BOLD), ("─" * width, curses.A_DIM)]
 
 
@@ -958,9 +958,8 @@ SHORTCUTS_TEXT = [
     "Ctrl+V      paste an image",
     "Ctrl+O      open or fold every run of finished steps",
     "Ctrl+A      approve the plan; /reject rejects it",
-    "Ctrl+T      switch between the plan and the status",
+    "Ctrl+T      the next tab: Status, Plan, Changes",
     "Ctrl+R      select items in the status with ↑↓ to comment on",
-    "Ctrl+D      the files and commits Claude changed; again for the status",
     "↑           on an empty line, take back the last request Claude hasn't read, to edit",
     "PgUp PgDn   scroll a page, taking the selection along; the wheel scrolls too",
     "Esc         hide a box",
@@ -1483,7 +1482,12 @@ def draw(
     height, width = usable_size(screen)
     screen.erase()
     for y, (text, attr) in enumerate(header_rows):
-        screen.addnstr(y, 0, text, width - 1, attr)
+        # A row of segments, each with its own attributes, such as the tab bar.
+        x = 0
+        for part, part_attr in text if isinstance(text, list) else [(text, attr)]:
+            if x < width - 1:
+                screen.addnstr(y, x, part, width - 1 - x, part_attr)
+            x += len(part)
     shown, next_hidden_row = visible_rows(body, scroll, height - len(bottom) - len(header_rows))
     for y, (text, attr, label, margin_note) in enumerate(shown, len(header_rows)):
         # The indent, and the mark of an underlined line, are drawn without the underline: under a
@@ -1534,13 +1538,33 @@ def read_mouse_report(screen: curses.window, prefix: str = "") -> str | None:
     return report
 
 
-def parse_mouse_report(report: str) -> tuple[int, int | None]:
-    """The rows a wheel report scrolls, and the screen row a click presses, if it is one."""
+def parse_mouse_report(report: str) -> tuple[int, int | None, int]:
+    """The rows a wheel report scrolls, the screen row a click presses, if it is one, and its column."""
     fields = report[2:-1].split(";") if report.startswith("[<") else []
     if len(fields) != 3:
-        return 0, None
-    button, row = fields[0], int(fields[2]) - 1
-    return {"64": -3, "65": 3}.get(button, 0), row if button == "0" and report.endswith("M") else None
+        return 0, None, 0
+    button, column, row = fields[0], int(fields[1]) - 1, int(fields[2]) - 1
+    return {"64": -3, "65": 3}.get(button, 0), row if button == "0" and report.endswith("M") else None, column
+
+
+TABS = ("Status", "Plan", "Changes")
+
+
+def tab_bar(current: str, waiting: dict[str, int]) -> tuple[list[tuple[str, int]], list[tuple[int, int, str]]]:
+    """
+    The top line: each tab, the current one bold and underlined, with how many things wait in it; and
+    where each tab starts and ends, for a click.
+    """
+    segments: list[tuple[str, int]] = [(" " * LABEL_GUTTER_WIDTH, 0)]
+    spans = []
+    for tab in TABS:
+        if len(segments) > 1:
+            segments.append(("   ", 0))
+        start = sum(len(text) for text, _ in segments)
+        label = tab + (f" ·{waiting[tab]}" if waiting.get(tab) else "")
+        segments.append((label, curses.A_BOLD | curses.A_UNDERLINE if tab == current else curses.A_DIM))
+        spans.append((start, start + len(label), tab))
+    return segments, spans
 
 
 RELOAD_STATE_VARIABLE = "STATUS_PANE_RELOAD_STATE"
@@ -1791,16 +1815,27 @@ def main(screen: curses.window) -> None:
         if claude.state == "idle" and pause_file.exists():
             pause_file.replace(path.with_suffix(".paused"))
         pause_state = "pausing" if pause_file.exists() else "paused" if path.with_suffix(".paused").exists() else ""
-        header_rows = pause_rows(pause_state, width - 1)
+        tab = "Changes" if changes_shown else "Plan" if plan_shown else "Status"
+        waiting_in = {
+            "Status": len(open_questions),
+            # The plan may have been decided since it was found, so read it only if it is still there.
+            "Plan": plan_open_question_count(plan_file.read_text()) if plan_under_review and plan_file.exists() else 0,
+            "Changes": sum(bool(CHANGE_REFERENCE_PATTERN.match(request)) for request, *_ in requests),
+        }
+        tabs, tab_spans = tab_bar(tab, waiting_in)
+        # The tabs, then the pause's line and the plan's or the changes', under one rule.
+        header_rows = [(tabs, 0), *pause_rows(pause_state, width - 1)[:1]]
         if plan_text is not None:
-            # The pause's line goes above the plan's, under one rule.
-            header_rows = header_rows[:1] + (
+            header_rows += (
                 changes_status_rows(len(repos), change_comment_count, width - 1, opened_change)
                 if changes_shown
                 else [(" " * LABEL_GUTTER_WIDTH + f"{len(plan_files)} plan{'s' * (len(plan_files) != 1)} · Esc back to the status", curses.A_BOLD), ("─" * (width - 1), curses.A_DIM)]
                 if plan_list_shown
                 else plan_status_rows(plan_text, plan_under_review and shown_plan_file == plan_file, shown_plan_file, len(open_questions), requests, plan_items, width - 1)
-            )
+            )[:1]
+        # A rule under the header, unless it is the tabs alone.
+        if len(header_rows) > 1:
+            header_rows.append(("─" * (width - 1), curses.A_DIM))
         body_height = height - len(bottom) - 1 - len(header_rows)
         scroll = max(0, min(scroll, scroll_limit(body, body_height)))
         if draft_at is not None and scroll_to_selection:
@@ -1827,12 +1862,12 @@ def main(screen: curses.window) -> None:
         elif numbered and mtime:
             footer += " · not updating while the input has @"
         elif plan_text is not None:
-            footer += " · ↑↓ pick, type to comment · ←→ fold · Ctrl+T status"
+            footer += " · ↑↓ pick, type to comment · ←→ fold · Ctrl+T next tab"
         elif status:
             if selecting:
                 footer += " · ↑↓ pick, type to comment · ←→ fold · Esc stops"
             else:
-                footer += " · Tab to answer" * bool(open_questions) + " · Ctrl+T plan" * plan_exists + " · type @ to refer to an item by number · Ctrl+R select"
+                footer += " · Tab to answer" * bool(open_questions) + " · type @ to refer to an item by number · Ctrl+R select"
         bottom.append((f"  {footer[3:] if footer.startswith(' · ') else footer}", curses.A_DIM))
         shown = draw(screen, body, bottom, scroll, header_rows, colour_counts=changes_shown)
         if answer_box:
@@ -1880,7 +1915,11 @@ def main(screen: curses.window) -> None:
                     # Up a level, to the list of the session's plans, at the one that was shown.
                     plan_list_shown, scroll_to_selection = True, True
                     selected = plan_files.index(shown_plan_file) + 1 if shown_plan_file in plan_files else 0
-                rows, clicked_row = parse_mouse_report(report or "")
+                rows, clicked_row, clicked_column = parse_mouse_report(report or "")
+                clicked_tab = next((tab for start, end, tab in tab_spans if start <= clicked_column < end), None) if clicked_row == 0 else None
+                if clicked_tab:
+                    plan_shown, changes_shown = clicked_tab == "Plan", clicked_tab == "Changes"
+                    selected, scroll, scroll_to_selection, opened_change, plan_list_shown = 0, 0, True, None, False
                 clicked_row = None if clicked_row is None else clicked_row - len(header_rows)
                 scroll += rows
                 clicked_text = shown[clicked_row][0].strip() if clicked_row is not None and 0 <= clicked_row < len(shown) else ""
@@ -2005,9 +2044,11 @@ def main(screen: curses.window) -> None:
                 opened_change, list_selected, selected, scroll = (change_line.root, change_line.opens), selected, 0, 0
                 select_line, scroll_to_selection = f"## {change_line.path}" if change_line.path else None, True
             elif key == "\x14":
-                plan_shown, changes_shown, scroll_to_selection, selected, scroll = not plan_shown, False, True, 0, 0
-            elif key == "\x04":
-                changes_shown, plan_shown, scroll_to_selection, selected, scroll, opened_change = not changes_shown, False, True, 0, 0, None
+                # The next tab, round from the last to the first.
+                current_tab = "Changes" if changes_shown else "Plan" if plan_shown else "Status"
+                following = TABS[(TABS.index(current_tab) + 1) % len(TABS)]
+                plan_shown, changes_shown = following == "Plan", following == "Changes"
+                selected, scroll, scroll_to_selection, opened_change, plan_list_shown = 0, 0, True, None, False
             elif plan_items and not line.draft and key == curses.KEY_LEFT and plan_heading_of[selected] is not None:
                 selected = plan_heading_of[selected]
                 folded_sections.add(plan_items[selected])

@@ -117,7 +117,7 @@ def last_step(pane: Pane) -> int:
 def test_wheel_down_and_up_scroll_three_rows(pane: Pane) -> None:
     top = last_step(pane)
     pane.type(WHEEL_DOWN)
-    assert pane.rows()[0].startswith("↑")
+    assert "Status" in pane.rows()[0] and pane.rows()[1].startswith("↑")
     bottom = last_step(pane)
     pane.type(WHEEL_DOWN)
     assert last_step(pane) == bottom + 3
@@ -154,7 +154,7 @@ def test_scrolling_stops_at_the_last_step(pane: Pane) -> None:
     assert last_step(pane) == 30
     assert "↓" not in pane.text()
     pane.type(WHEEL_UP * 30)
-    assert "Test" in pane.rows()[0]
+    assert "Test" in pane.rows()[1]
 
 
 def test_scrolling_above_the_top_stays_at_the_top(pane: Pane) -> None:
@@ -259,7 +259,7 @@ def test_waiting_on_you_section_stays_pinned_while_scrolled(home: Path) -> None:
     pane = Pane(home)
     try:
         pane.type(WHEEL_DOWN * 4)
-        assert "Pick a colour" in pane.rows()[1]
+        assert "Pick a colour" in pane.rows()[2]
         assert last_step(pane) > 15
     finally:
         pane.close()
@@ -905,7 +905,7 @@ def test_each_view_shows_only_its_own_requests(home: Path) -> None:
     try:
         text = pane.wait_for(lambda text: "why apart?" in text)
         assert "unrelated request" not in text
-        pane.press("C-t")
+        pane.press("C-t", "C-t")
         text = pane.wait_for(lambda text: "unrelated request" in text)
         assert "why apart?" not in text
     finally:
@@ -956,7 +956,7 @@ def test_the_pause_line_shows_above_the_plan_status_line(home: Path) -> None:
         pane.type("/pause")
         pane.press("Enter")
         rows = pane.wait_for(lambda text: "Pausing" in text).split("\n")
-        assert "Pausing" in rows[0] and "Plan under review" in rows[1] and rows[2].startswith("─")
+        assert "Plan" in rows[0] and "Pausing" in rows[1] and "Plan under review" in rows[2] and rows[3].startswith("─")
     finally:
         pane.close()
 
@@ -1227,7 +1227,7 @@ def test_the_changes_view_lists_the_sessions_commits_and_uncommitted_files_and_s
     _, session_commit = session_with_changes(home)
     pane = Pane(home)
     try:
-        pane.press("C-d")
+        pane.press("C-t", "C-t")
         text = pane.wait_for(lambda text: "Changes in 1 repo" in text)
         assert "repo: uncommitted · 2 files" in text and "parser.py · +1 −0" in text and "notes.md · new" in text
         assert f"{session_commit} Add the parser" in text and "Before the session" not in text
@@ -1242,7 +1242,7 @@ def test_the_changes_view_lists_the_sessions_commits_and_uncommitted_files_and_s
         pane.press("Enter")
         pane.wait_for(lambda text: "▶ split it" in text)
         assert status_file(home).with_suffix(".inbox").read_text() == f"@file parser.py why three?\n@commit {session_commit} split it\n"
-        pane.press("C-d")
+        pane.press("C-t", "C-t")
         text = pane.wait_for(lambda text: "Changes in" not in text)
         assert "why three?" not in text
     finally:
@@ -1254,7 +1254,7 @@ def test_enter_opens_a_commit_whose_lines_take_comments_and_esc_goes_back(home: 
     _, session_commit = session_with_changes(home)
     pane = Pane(home)
     try:
-        pane.press("C-d")
+        pane.press("C-t", "C-t")
         pane.wait_for(lambda text: f"{session_commit} Add the parser · +1 −0" in text)
         pane.press("Down", "Down", "Down", "Down")
         pane.press("Enter")
@@ -1277,7 +1277,7 @@ def test_a_commit_line_that_wraps_keeps_its_counts_together_and_coloured(home: P
     session_with_changes(home, "Add the parser, which reads every line the session wrote, and a few more words")
     pane = Pane(home)
     try:
-        pane.press("C-d")
+        pane.press("C-t", "C-t")
         pane.wait_for(lambda text: "Changes in 1 repo" in text and "+1 −0" in text)
         row = next(row for row in pane.text_with_styles().split("\n") if "−0" in row and "more words" in re.sub(r"\x1b\[[0-9;]*m", "", row) or re.sub(r"\x1b\[[0-9;]*m", "", row).strip().startswith("words"))
         assert re.search(r"\x1b\[(\d+;)*32m\+1", row) and re.search(r"\x1b\[(\d+;)*31m−0", row)
@@ -1303,7 +1303,7 @@ def test_a_click_selects_a_line_of_the_changes_and_a_second_click_opens_its_comm
     _, session_commit = session_with_changes(home)
     pane = Pane(home)
     try:
-        pane.press("C-d")
+        pane.press("C-t", "C-t")
         rows = pane.wait_for(lambda text: "Add the parser" in text).split("\n")
         commit_row = next(i for i, row in enumerate(rows) if "Add the parser" in row)
         pane.tmux("send-keys", "-l", click_row(commit_row))
@@ -1362,3 +1362,20 @@ def test_each_decided_plan_is_kept_and_esc_lists_them_to_open_one(home: Path) ->
         pane.wait_for(lambda text: "Approved plan" in text and "Second plan" not in text)
     finally:
         pane.close()
+
+
+def test_ctrl_t_walks_the_tabs_round_and_a_click_on_a_tab_opens_it(pane: Pane) -> None:
+    tabs = pane.rows()[0]
+    assert tabs.split() == ["Status", "Plan", "Changes"]
+    pane.press("C-t")
+    pane.wait_for(lambda text: "No plan in this session yet" in text)
+    pane.press("C-t")
+    pane.wait_for(lambda text: "Changes in" in text)
+    pane.press("C-t")
+    pane.wait_for(lambda text: "Step 1" in text and "Changes in" not in text)
+    column = tabs.index("Changes") + 2
+    pane.type(f"\x1b[<0;{column};1M\x1b[<0;{column};1m")
+    pane.wait_for(lambda text: "Changes in" in text)
+    column = tabs.index("Plan") + 2
+    pane.type(f"\x1b[<0;{column};1M\x1b[<0;{column};1m")
+    pane.wait_for(lambda text: "No plan in this session yet" in text)

@@ -138,9 +138,13 @@ The rest goes to `InputLine.press()`: editing keys, ↑/↓ through history, Ctr
 
 With selection on (Ctrl+R, `/select`, or `STATUS_PANE_SELECTION=on`), `main()` keeps `selected_key`, the text of the selected item, or `FOLD_SELECTION_PREFIX` and a fold key for a fold line, so the selection stays on its item when the status is rewritten; an item that is gone gives way to its question, if it was an option, or to the current step. `render()` takes it as `selected`, draws that line in reverse video and leaves the comment placeholder under it, and returns the keys that can be selected in screen order, which ↑/↓ walk. The placeholder and the comment typed in its place work as in plan mode, below.
 
+### Tabs
+
+`tab_bar()` draws the top line, Status, Plan and Changes, and returns where each tab sits so a click on row 0 can open it; `draw()` takes a header row as a list of segments, each with its own attributes. Which tab is shown is `plan_shown` and `changes_shown`; Ctrl+T steps from the one shown to the next. A rule follows the header only when it holds more than the tabs.
+
 ### Plan mode
 
-While `<id>.plan` exists, or after Ctrl+T, the body is the Waiting on you section from `render()` followed by `render_plan()`'s lines in place of the goal and steps:
+While `<id>.plan` exists, or on the Plan tab, the body is the Waiting on you section from `render()` followed by `render_plan()`'s lines in place of the goal and steps:
 
 - `style_plan_line()` styles one Markdown line at a time: a heading bold at the left edge without its `#`s, list items with `•`, `○` or `✓`, quotes with `│`, code dimmed; everything but headings is two columns in, so `visible_rows()` pins the last heading scrolled past. Code fences are dropped.
 - Each non-blank line is an item after the questions in `numbered_items`, so a comment is an ordinary request: Enter puts `@N` of the selected line before the typed words, and `words_by_item()` draws them under that line.

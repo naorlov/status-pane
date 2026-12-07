@@ -77,12 +77,12 @@ the item has now.
 
 ## Changes view
 
-`/changes` or Ctrl+D shows what the session changed, for every repo it wrote or edited a file in:
+The Changes tab, reached with Ctrl+T, a click on it or `/changes`, shows what the session changed, for every repo it wrote or edited a file in:
 each repo's uncommitted files with their +/− counts, then the commits made since the session first
 touched it, folded, newest first. Select a line and type to comment: on a file the comment goes to
 Claude as `@file <path> …`, on a commit as `@commit <hash> …`, on a file in a commit as
-`@commit <hash> <path> …`, and it shows under the line until Claude has it and moves on. Ctrl+D again
-returns to the status.
+`@commit <hash> <path> …`, and it shows under the line until Claude has it and moves on. Esc returns
+to the status.
 
 Enter on a commit, or on a repo's uncommitted changes, opens it: the message, then each file and
 each hunk, added lines green and removed ones red. A comment on a line names it, with its text:
@@ -107,8 +107,12 @@ Type `/approve`, or press Ctrl+A and Enter, to approve the plan: words after the
 agent with the approval. The pane renames the plan to `<session id>.plan.<n>.approved`, numbered so
 no decided plan replaces another, tells the agent to implement it and shows the status again. In the
 plan view, Esc lists all the session's plans, the one under review first, then the decided ones,
-newest first; Enter opens one. `/plan` and `/status`, or Ctrl+T, switch between the plan and
-the status, even before there is a plan. Typing `/` lists the commands that apply, as in Claude Code: ↑/↓ choose, Tab completes, Enter
+newest first; Enter opens one.
+
+The top line holds three tabs, Status, Plan and Changes, the one shown underlined, each with how many
+things wait in it: questions in the status, open questions in the plan, comments on the changes.
+Ctrl+T moves to the next tab, round from the last; a click on a tab, or `/status`, `/plan` or
+`/changes`, goes straight to it. The Plan tab is there even before there is a plan. Typing `/` lists the commands that apply, as in Claude Code: ↑/↓ choose, Tab completes, Enter
 runs. `/help` and `/shortcuts`, in the status view too, show what the pane does and its keys in a box
 that any key closes.
 
