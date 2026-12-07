@@ -38,9 +38,12 @@ Waiting on you questions: up and down select a line, and what the user types is 
 typed under it and queued as an @N of that line. A line above the plan says whether it is under
 review, how many questions wait on the user, counting the unchecked `- [ ]` items of the plan's Open
 questions section, how many comments are open, and how to approve. /approve, or Ctrl+A and Enter, renames the plan to
-<session id>.plan.<n>.approved, tells Claude to implement it and shows the status again. The top line
+<session id>.plan.<n>.approved, tells Claude to implement it and shows the status again.
+The list of plans starts with + New plan, shown while there is no plan: what is typed there goes to
+Claude as `New plan: …`. The top line
 holds three tabs, Status, Plan and Changes, the last showing the files and commits the session changed,
-to comment on as on a plan; Ctrl+T moves to the next, a click or /status, /plan, /changes to one. An @N of plan lines in the comment selects them,
+to comment on as on a plan, where a request typed with no line selected starts with the reference of the
+file, commit or repo shown; Ctrl+T moves to the next, a click or /status, /plan, /changes to one. An @N of plan lines in the comment selects them,
 and a command is typed at the bottom. Typing / lists the commands.
 
 Ctrl+R or /select turns on selection in the status view, as in a plan: up and down select an item,
@@ -110,7 +113,10 @@ HEADING_PATTERN = re.compile(r"^(#{1,6})\s+(.*)$")
 LIST_ITEM_PATTERN = re.compile(r"^(\s*)[-*+] (?:\[([ xX])\] )?(.*)$")
 PLAN_OPEN_QUESTION_PATTERN = re.compile(r"^\s*[-*+] \[ \] ")
 COMMAND_PREFIX_PATTERN = re.compile(r"^/\S*$")
-NO_PLAN_TEXT = "No plan in this session yet. Ask Claude for one to review, and it shows here."
+NEW_PLAN_PROMPT = "Type what the new plan should cover; Enter asks Claude to write it for review, and it shows here."
+# Stand-in path for the list of plans' first row, + New plan; it never exists on disk.
+NEW_PLAN_ENTRY = Path("/dev/null/New plan")
+NEW_PLAN_REQUEST_PREFIX = "New plan: "
 # Stands in the plan's lines for the comment being typed under the selected line.
 COMMENT_DRAFT_LABEL = "\0draft"
 # Begins the selection key of a fold line, followed by its fold key.
@@ -2273,12 +2279,14 @@ def main(screen: curses.window) -> None:
             notified_status, notified_state = status or notified_status, claude.state or notified_state
         plan_was_under_review = plan_under_review
         # The plan picked from the list, else the one under review, else the last one decided.
-        shown_plan_file = chosen_plan if chosen_plan in plan_files else plan_files[0] if plan_files else plan_file
+        plan_list_entries = [NEW_PLAN_ENTRY] + plan_files
+        shown_plan_file = chosen_plan if chosen_plan in plan_list_entries else plan_files[0] if plan_files else NEW_PLAN_ENTRY
+        new_plan_shown = plan_shown and not changes_shown and shown_plan_file == NEW_PLAN_ENTRY
         plan_exists = shown_plan_file.exists()
         if not plan_shown:
             plan_text = None
         elif not numbered or plan_text is None:
-            plan_text = shown_plan_file.read_text() if plan_exists else NO_PLAN_TEXT
+            plan_text = shown_plan_file.read_text() if plan_exists else NEW_PLAN_PROMPT
         # Read in the background, so a slow git never holds up a key; the first read starts with the pane.
         if changes_shown or not session_changes.has_read:
             session_changes.refresh(path)
@@ -2372,7 +2380,7 @@ def main(screen: curses.window) -> None:
         tab = "Changes" if changes_shown else "Plan" if plan_shown else "Status"
         list_focused = list_focused and changes_shown and shown_file is not None and not opened_change
         # The file list beside the diff on a wide pane; on a narrow one it takes the place of the diff while it has the focus.
-        plan_list_available = plan_shown and bool(plan_files)
+        plan_list_available = plan_shown
         left = changes_list_width(width, split_view) if changes_shown and changes_scope != "commits" and not opened_change or plan_list_available else 0
         list_covers_body = list_focused and not left
         plan_list_focused = plan_list_focused and plan_list_available
@@ -2451,7 +2459,7 @@ def main(screen: curses.window) -> None:
             or not changes_shown
             and not CHANGE_REFERENCE_PATTERN.match(request)
             and not set(words_by_item(request)) & set(numbered_items)
-            and bool(set(words_by_item(request)) & plan_line_texts) == (plan_text is not None)
+            and (new_plan_shown if request.startswith(NEW_PLAN_REQUEST_PREFIX) else bool(set(words_by_item(request)) & plan_line_texts) == (plan_text is not None))
         ]
         row_width = width - 3
         draft_rows = [line.draft[i : i + row_width] for i in range(0, len(line.draft) + 1, row_width)]
@@ -2534,6 +2542,8 @@ def main(screen: curses.window) -> None:
                 keys = ["Shift+↑↓ hunk", "Ctrl+Y reviewed" if changes_scope != "since_review" else "Ctrl+Y hunk reviewed", "← files", "Ctrl+S scope"]
             elif plan_text is not None and selecting:
                 keys = ["↑↓ pick", "Shift+↑↓ section", "Ctrl+A approve" if plan_under_review and shown_plan_file == plan_file else "Shift+←→ fold", "← plans" if plan_list_available else "type to comment"]
+            elif new_plan_shown:
+                keys = ["typing asks for a new plan", "← plans", "↑↓ history"]
             elif plan_text is not None:
                 keys = ["typing sends a request", "↑↓ history", "Ctrl+R select"]
             elif selecting:
@@ -2556,9 +2566,9 @@ def main(screen: curses.window) -> None:
             list_width, list_height = (left - 1 if left else width - 1), height - len(bottom) - len(header_rows)
             # Each plan's name in full, over as many rows as it needs.
             plan_list_rows = [
-                (file, f" {PLAN_STATES[file.suffix][0] if not i else ' '} {part}")
-                for file in plan_files
-                for i, part in enumerate(textwrap.wrap(plan_title(file), max(list_width - 3, 8)) or [""])
+                (file, f" {(PLAN_STATES[file.suffix][0] if file != NEW_PLAN_ENTRY else '+') if not i else ' '} {part}")
+                for file in plan_list_entries
+                for i, part in enumerate(textwrap.wrap(plan_title(file) if file != NEW_PLAN_ENTRY else NEW_PLAN_ENTRY.name, max(list_width - 3, 8)) or [""])
             ]
             shown_rows = [i for i, (file, _) in enumerate(plan_list_rows) if file == shown_plan_file]
             first = max(0, min((shown_rows[0] + len(shown_rows) // 2 - list_height // 2) if shown_rows else 0, len(plan_list_rows) - list_height))
@@ -2817,7 +2827,7 @@ def main(screen: curses.window) -> None:
                 and (selecting or list_focused or plan_list_focused)
                 and (
                     (list_focused and (current_directory or current_file) == next((row_key for root, _, _, entry in file_list_entries(files_in_scope) if (row_key := list_row_key(root, entry))), None))
-                    or (plan_list_focused and (chosen_plan if chosen_plan in plan_files else shown_plan_file) == plan_files[0])
+                    or (plan_list_focused and (chosen_plan if chosen_plan in plan_list_entries else shown_plan_file) == plan_list_entries[0])
                     or (selecting and not list_focused and not plan_list_focused and plan_items and selected == 0)
                     or (selecting and not list_focused and not plan_list_focused and not plan_items and (not status_selectable or selected_key not in status_selectable or status_selectable.index(selected_key) == 0))
                 )
@@ -2825,8 +2835,8 @@ def main(screen: curses.window) -> None:
                 tabs_focused = True
             elif plan_list_focused and not answer_box and key in (curses.KEY_UP, curses.KEY_DOWN):
                 # chosen_plan, not shown_plan_file, which the keys before this one in a burst may have changed.
-                index = plan_files.index(chosen_plan if chosen_plan in plan_files else shown_plan_file) + (1 if key == curses.KEY_DOWN else -1)
-                chosen_plan, selected, scroll, scroll_to_selection = plan_files[min(max(index, 0), len(plan_files) - 1)], 0, 0, True
+                index = plan_list_entries.index(chosen_plan if chosen_plan in plan_list_entries else shown_plan_file) + (1 if key == curses.KEY_DOWN else -1)
+                chosen_plan, selected, scroll, scroll_to_selection = plan_list_entries[min(max(index, 0), len(plan_list_entries) - 1)], 0, 0, True
             elif plan_list_focused and not line.draft.strip() and key in (curses.KEY_RIGHT, "\r", "\n", curses.KEY_ENTER):
                 plan_list_focused = False
             elif plan_list_available and not plan_list_focused and not line.draft and not answer_box and key == curses.KEY_LEFT:
@@ -2996,11 +3006,19 @@ def main(screen: curses.window) -> None:
                     commented = current_directory[0] / current_directory[1] if current_directory else shown_file.root / shown_file.path
                     reference = f"@file {session_changes.shown_path(commented)}{'/' * bool(current_directory)} "
                     line.draft, line.cursor = reference + line.draft, line.cursor + len(reference)
-                selected_number = None if not selecting else len(numbered_items) - len(plan_items) + selected + 1 if plan_items else numbered_items.index(selected_key) + 1 if selected_key in numbered_items else None
+                if new_plan_shown and key in ("\r", "\n", curses.KEY_ENTER) and line.draft.strip() and not line.draft.startswith("/"):
+                    line.draft, line.cursor = NEW_PLAN_REQUEST_PREFIX + line.draft, line.cursor + len(NEW_PLAN_REQUEST_PREFIX)
+                selected_number = None if not selecting or new_plan_shown else len(numbered_items) - len(plan_items) + selected + 1 if plan_items else numbered_items.index(selected_key) + 1 if selected_key in numbered_items else None
                 if selected_number and key in ("\r", "\n", curses.KEY_ENTER) and line.draft.strip() and not REFERENCE_PATTERN.search(line.draft) and not line.draft.startswith("/"):
                     # A comment goes to Claude as an @N of the selected line; on the changes, as what the line names.
                     change_line = selected_change_line(change_lines, plan_items, plan_heading_of, selected) if changes_shown else None
                     reference = f"{change_line.reference} " if change_line else f"@{selected_number} "
+                    line.draft, line.cursor = reference + line.draft, line.cursor + len(reference)
+                elif changes_shown and plan_items and key in ("\r", "\n", curses.KEY_ENTER) and line.draft.strip() and not line.draft.startswith(("/", "@")) and (
+                    first_change_line := selected_change_line(change_lines, plan_items, plan_heading_of, 0)
+                ):
+                    # A request naming no line is about what the tab shows: the file, the commit or the repo.
+                    reference = f"{first_change_line.reference} "
                     line.draft, line.cursor = reference + line.draft, line.cursor + len(reference)
                 jump = re.fullmatch(r"@(\d+)", line.draft) if selecting and plan_text is None else None
                 if jump and isinstance(key, str) and key.isprintable() and not key.isdigit() and key != " " and 0 < int(jump[1]) <= len(numbered_items):

@@ -128,7 +128,8 @@ uncommitted work together. It shows the first file you haven't reviewed.
 Select a line of a diff and type to comment on it: the comment goes to Claude as
 `@file <path>:<line> ("the line") …`, or `@commit <hash> <path>:<line> …` in a commit, and shows under
 the line until Claude has it and moves on. On a removed line the line number is the old one, marked
-`(old)`. A comment on a commit is `@commit <hash> …`. Reviewed versions are kept in
+`(old)`. A comment on a commit is `@commit <hash> …`. A request typed with no line selected starts
+with what the tab shows: the file's `@file <path>`, the commit's `@commit <hash>` or the repo's `@repo <repo>`. Reviewed versions are kept in
 `<session id>.reviewed` and in the repo's object store. Esc steps back: from the list to the diff, from
 a commit to the commits, then to the status.
 
@@ -157,9 +158,10 @@ the open comments, and says how to approve.
 Type `/approve`, or press Ctrl+A and Enter, to approve the plan: words after the command go to the
 agent with the approval. The pane renames the plan to `<session id>.plan.<n>.approved`, numbered so
 no decided plan replaces another, tells the agent to implement it and shows the status again. The
-session's plans are listed beside the plan, the one under review first, then the decided ones, newest
-first, each name wrapped to show in full; ← moves to the list, and a click, → or Enter opens one. On a
-pane too narrow for the list beside, ← or a click on ◀ shows it in place of the plan.
+session's plans are listed beside the plan, under a `+ New plan` row, the one under review first, then the
+decided ones, newest first, each name wrapped to show in full; ← moves to the list, and a click, → or Enter opens one. On a
+pane too narrow for the list beside, ← or a click on ◀ shows it in place of the plan. What is typed on
+`+ New plan`, where the Plan tab opens before there is a plan, goes to the agent as `New plan: …`.
 
 The top line holds three tabs, Status, Plan and Changes, the one shown underlined, each with how many
 things wait in it: questions in the status, open questions in the plan, comments on the changes.

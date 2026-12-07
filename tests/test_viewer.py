@@ -868,9 +868,9 @@ def test_at_numbers_of_plan_lines_select_them_and_the_comment_goes_under_the_fir
         pane.close()
 
 
-def test_ctrl_t_without_a_plan_says_there_is_none(pane: Pane) -> None:
+def test_ctrl_t_without_a_plan_offers_a_new_plan(pane: Pane) -> None:
     pane.press("C-t")
-    pane.wait_for(lambda text: "No plan in this session yet" in text and "No plan ·" not in text)
+    pane.wait_for(lambda text: "Type what the new plan should cover" in text and "No plan ·" not in text)
     pane.type("/")
     pane.wait_for(lambda text: "/status" in text)
 
@@ -886,7 +886,7 @@ def test_up_from_the_first_line_selects_the_tabs_and_left_and_right_pick_one(hom
         pane.wait_for(lambda text: "Changes" in pane.text_with_styles().split("\n")[0] and re.search(r"\x1b\[(\d+;)*7m\s*Changes", pane.text_with_styles().split("\n")[0]))
         assert not any(re.search(r"\x1b\[(\d+;)*7m", row) for row in pane.text_with_styles().split("\n")[1:])
         pane.press("Left")
-        pane.wait_for(lambda text: "No plan in this session yet" in text)
+        pane.wait_for(lambda text: "Type what the new plan should cover" in text)
         pane.press("Right", "Down")
         pane.wait_for(lambda text: "+three" in text and not re.search(r"\x1b\[(\d+;)*7m\s*Changes", pane.text_with_styles().split("\n")[0]))
         pane.press("Down")
@@ -1004,7 +1004,7 @@ def test_left_focuses_the_list_of_plans_beside_a_plan(home: Path) -> None:
         pane.wait_for(lambda text: "Done before." in text)
         pane.press("Enter", "S-Up")
         pane.wait_for(lambda text: selected_row(pane).endswith("Earlier plan"))
-        pane.press("Left", "Up", "Up")
+        pane.press("Left", "Up", "Up", "Up")
         pane.wait_for(lambda text: re.search(r"\x1b\[(\d+;)*7m\s*Plan", pane.text_with_styles().split("\n")[0]))
     finally:
         pane.close()
@@ -1036,6 +1036,23 @@ def test_right_or_a_click_on_a_plan_in_the_list_of_plans_opens_it(home: Path) ->
         plan_row = next(i for i, row in enumerate(pane.wait_for(lambda text: "Keep the plan apart" not in text).split("\n")) if "● Plan" in row)
         pane.tmux("send-keys", "-l", click_row(plan_row))
         pane.wait_for(lambda text: "Keep the plan apart" in text)
+    finally:
+        pane.close()
+
+
+def test_a_request_typed_on_the_new_plan_row_asks_for_a_new_plan(home: Path) -> None:
+    pane = open_plan(home)
+    inbox = status_file(home).with_suffix(".inbox")
+    try:
+        pane.press("Left", "Up")
+        pane.wait_for(lambda text: "+ New plan" in text)
+        pane.press("Enter")
+        pane.wait_for(lambda text: "Type what the new plan should cover" in text)
+        pane.type("a cache for diffs")
+        pane.press("Enter")
+        pane.wait_for(lambda text: inbox.exists() and "diffs" in inbox.read_text())
+        assert inbox.read_text() == "New plan: a cache for diffs\n"
+        pane.wait_for(lambda text: "▶ New plan: a cache for diffs" in text)
     finally:
         pane.close()
 
@@ -1416,6 +1433,22 @@ def test_ctrl_y_marks_a_file_reviewed_and_a_later_edit_shows_only_what_changed_s
         pane.close()
 
 
+def test_a_request_typed_in_the_changes_names_the_file_shown(home: Path) -> None:
+    write_steps(home, 2)
+    session_with_changes(home)
+    pane = Pane(home)
+    inbox = status_file(home).with_suffix(".inbox")
+    try:
+        pane.press("C-t", "C-t")
+        pane.wait_for(lambda text: "+three" in text)
+        pane.type("why this?")
+        pane.press("Enter")
+        pane.wait_for(lambda text: inbox.exists() and "this?" in inbox.read_text())
+        assert re.fullmatch(r"@file \S+ why this\?\n", inbox.read_text())
+    finally:
+        pane.close()
+
+
 def test_a_directory_picked_in_the_file_list_takes_a_comment_and_ctrl_y_reviews_its_files(home: Path) -> None:
     write_steps(home, 2)
     session_with_changes(home)
@@ -1579,7 +1612,7 @@ def test_the_file_list_shows_beside_the_diff_on_a_wide_pane_and_a_click_on_the_a
         pane.press("Right", "Down")
         time.sleep(0.5)
         assert "+notes" in pane.text()
-        pane.press("Left", "Up", "Up")
+        pane.press("Left", "Up", "Up", "Up")
         pane.wait_for(lambda text: "+three" in text and "+notes" not in text)
         notes_row = next(i for i, row in enumerate(pane.rows()) if "notes.md · new" in row)
         pane.tmux("send-keys", "-l", click_row(notes_row))
@@ -1741,7 +1774,7 @@ def test_ctrl_t_walks_the_tabs_round_and_a_click_on_a_tab_opens_it(pane: Pane) -
     tabs = pane.rows()[0]
     assert tabs.split() == ["Status", "Plan", "Changes", "│"]
     pane.press("C-t")
-    pane.wait_for(lambda text: "No plan in this session yet" in text)
+    pane.wait_for(lambda text: "Type what the new plan should cover" in text)
     pane.press("C-t")
     pane.wait_for(lambda text: "Nothing changed since" in text)
     pane.press("C-t")
@@ -1751,7 +1784,7 @@ def test_ctrl_t_walks_the_tabs_round_and_a_click_on_a_tab_opens_it(pane: Pane) -
     pane.wait_for(lambda text: "Nothing changed since" in text)
     column = tabs.index("Plan") + 2
     pane.type(f"\x1b[<0;{column};1M\x1b[<0;{column};1m")
-    pane.wait_for(lambda text: "No plan in this session yet" in text)
+    pane.wait_for(lambda text: "Type what the new plan should cover" in text)
 
 
 def test_ctrl_r_from_the_file_list_goes_to_the_input_line(home: Path) -> None:
@@ -1768,7 +1801,7 @@ def test_ctrl_r_from_the_file_list_goes_to_the_input_line(home: Path) -> None:
         pane.type("plain request")
         pane.press("Enter")
         pane.wait_for(lambda text: inbox.exists() and "plain request" in inbox.read_text())
-        assert inbox.read_text() == "plain request\n"
+        assert inbox.read_text() == "@file parser.py plain request\n"
     finally:
         pane.close()
 

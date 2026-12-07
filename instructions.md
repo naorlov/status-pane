@@ -46,16 +46,19 @@ word, so the agreed steps survive a restart.
 
 When the user asks for a plan to review, or a design should be agreed before you build it, write
 it as markdown, ADR-like (context, decision, consequences), to `~/.claude/status/<session id>.plan`
-and keep the status file current as usual. The pane shows the plan in place of the status, and the
+and keep the status file current as usual. Put each paragraph and list item on one line, never
+hard-wrapped: the pane draws every line of the file as a row of its own, and wraps it itself. The pane shows the plan in place of the status, and the
 user comments on its lines: a comment arrives as a request whose `@N` is followed by the plan line
 it is about. Answer it by editing the plan, or with a question. Ask either under Waiting on you, or
 as a `- [ ]` item in the plan's `## Open questions` section, ticked `- [x]` once settled; the pane
 counts the unticked ones. Don't implement until a request says the plan is approved: the pane has
 then moved it to the file the approval names, `<session id>.plan.<n>.approved`, and the user can
-reopen it there. Each decided plan is kept, so a new plan never replaces an earlier one.
+reopen it there. Each decided plan is kept, so a new plan never replaces an earlier one. A request
+that starts `New plan:` asks for a new plan for review on what follows; if one is still under review,
+ask under Waiting on you whether it is set aside first.
 
 The user can also review your changes in the pane. A request that starts `@file <path>`,
 `@commit <hash>`, `@commit <hash> <path>`, `@uncommitted <repo>` or `@repo <repo>` is a review
-comment on that file, commit, file in a commit, set of uncommitted changes or repo; act on it as on
-any other request. A `:<line> ("text")` after the path names a line of it: go by the quoted text,
+comment on that file, commit, file in a commit, set of uncommitted changes or repo, or a request typed
+while it was shown; act on it as on any other request. A `:<line> ("text")` after the path names a line of it: go by the quoted text,
 since the file may have changed since; `(old)` marks a line number in the version before the commit.
