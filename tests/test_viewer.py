@@ -1312,3 +1312,28 @@ def test_a_click_selects_a_line_of_the_changes_and_a_second_click_opens_its_comm
         pane.wait_for(lambda text: f"Commit {session_commit}" in text)
     finally:
         pane.close()
+
+
+def test_up_takes_back_the_last_request_claude_has_not_read_to_edit_it(home: Path) -> None:
+    write_steps(home, 2)
+    pane = Pane(home)
+    inbox = status_file(home).with_suffix(".inbox")
+    try:
+        pane.type("first")
+        pane.press("Enter")
+        pane.type("@2 second")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "second" in text)
+        assert inbox.read_text() == 'first\n@2 ("Step 1") second\n'
+        pane.press("Up")
+        pane.wait_for(lambda text: pane.input_line() == "❯ @2 second")
+        assert inbox.read_text() == "first\n"
+        pane.type(", edited")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "edited" in text)
+        assert inbox.read_text() == 'first\n@2 ("Step 1") second, edited\n'
+        pane.type("/edit")
+        pane.press("Enter")
+        pane.wait_for(lambda text: pane.input_line() == "❯ @2 second, edited")
+    finally:
+        pane.close()

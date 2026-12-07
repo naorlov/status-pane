@@ -838,13 +838,16 @@ def plan_open_question_count(text: str) -> int:
     return count
 
 
-def slash_commands(plan_under_review: bool, plan_shown: bool, pause_state: str, selecting: bool, notify_level: str, centred_scrolling: bool, changes_shown: bool = False) -> list[tuple[str, str]]:
+def slash_commands(
+    plan_under_review: bool, plan_shown: bool, pause_state: str, selecting: bool, notify_level: str, centred_scrolling: bool, changes_shown: bool = False, queued: bool = False
+) -> list[tuple[str, str]]:
     """The slash commands that apply now, with what each does."""
     pause = ("/resume", "Let Claude carry on") if pause_state else ("/pause", "Stop Claude after the tool call it is running")
     found = [("/approve", "Approve the plan and have Claude implement it"), ("/reject", "Reject the plan and tell Claude not to implement it")] if plan_under_review and not changes_shown else []
     found += [("/status", "Switch to the status")] if plan_shown or changes_shown else []
     found += [] if plan_shown else [("/plan", "Switch to the plan")]
     found += [] if changes_shown else [("/changes", "Switch to the files and commits Claude changed")]
+    found += [("/edit", "Take back the last request Claude hasn't read yet, to edit it")] if queued else []
     found.append(("/centre", "Scroll the selected line to the edge, as before" if centred_scrolling else "Keep the selected line in the middle as the text scrolls"))
     following = NOTIFY_LEVELS[(NOTIFY_LEVELS.index(notify_level) + 1) % len(NOTIFY_LEVELS)]
     found.append(("/notify", {"questions": "Notify on questions only", "all": "Also notify when Claude stops with steps left", "off": "Stop notifying"}[following]))
@@ -918,6 +921,7 @@ SHORTCUTS_TEXT = [
     "Ctrl+T      switch between the plan and the status",
     "Ctrl+R      select items in the status with ↑↓ to comment on",
     "Ctrl+D      the files and commits Claude changed; again for the status",
+    "↑           on an empty line, take back the last request Claude hasn't read, to edit",
     "PgUp PgDn   scroll a page, taking the selection along; the wheel scrolls too",
     "Esc         hide a box",
 ]
@@ -953,7 +957,8 @@ def expand_references(request: str, numbered_items: list[str]) -> str:
         number = int(match[1])
         return f'{match[0]} ("{numbered_items[number - 1]}")' if 0 < number <= len(numbered_items) else match[0]
 
-    return REFERENCE_PATTERN.sub(expanded, request)
+    # An @N already followed by its item's text, as in a request taken back to edit, keeps that text.
+    return re.sub(r'@(\d+)(?! \(")', expanded, request)
 
 
 def expand_images(request: str, images_dir: Path) -> str:
@@ -1164,6 +1169,33 @@ class InputLine:
         self.history_index = len(self.history)
         self.draft, self.cursor = "", 0
         self.save_draft()
+
+    def take_back(self, numbered_items: list[str]) -> bool:
+        """
+        Takes the last request queued, which Claude hasn't read yet, out of the inbox and back onto the
+        line to edit. A reference to an item still shown gets that item's number now; one to an item
+        gone keeps its quoted text.
+        """
+        try:
+            queued = self.inbox.read_text().splitlines()
+        except FileNotFoundError:
+            return False
+        if not queued:
+            return False
+        if queued[:-1]:
+            rest = self.inbox.with_suffix(".inbox.editing")
+            rest.write_text("\n".join(queued[:-1]) + "\n")
+            rest.replace(self.inbox)
+        else:
+            self.inbox.unlink(missing_ok=True)
+
+        def renumbered(match: re.Match[str]) -> str:
+            return f"@{numbered_items.index(match[2]) + 1}" if match[2] in numbered_items else match[0]
+
+        self.draft = as_typed(EXPANDED_REFERENCE_PATTERN.sub(renumbered, queued[-1]), [])
+        self.cursor = len(self.draft)
+        self.save_draft()
+        return True
 
     def press(self, key: str | int, numbered_items: list[str]) -> None:
         before, after = self.draft[: self.cursor], self.draft[self.cursor :]
@@ -1731,7 +1763,7 @@ def main(screen: curses.window) -> None:
             footer += f" · Claude is {CLAUDE_STATE_WORDS[claude.state]}"
         if queued:
             footer += f" · {len(queued)} not yet seen by Claude"
-        commands = [c for c in slash_commands(plan_under_review, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown) if c[0].startswith(line.draft)] if COMMAND_PREFIX_PATTERN.match(line.draft) else []
+        commands = [c for c in slash_commands(plan_under_review, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued)) if c[0].startswith(line.draft)] if COMMAND_PREFIX_PATTERN.match(line.draft) else []
         command_choice = min(command_choice, max(len(commands) - 1, 0))
         if not answer_box_hidden:
             answer_box = answer_box_at_cursor(line, numbered_items, open_questions, answer_box)
@@ -1815,10 +1847,13 @@ def main(screen: curses.window) -> None:
                 line.cursor = len(line.draft)
                 line.save_draft()
             elif key in ("\r", "\n", curses.KEY_ENTER) and (
-                command := commands[command_choice][0] if commands else next((name for name, _ in slash_commands(plan_under_review, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown) if line.draft.split(" ")[0] == name), None)
+                command := commands[command_choice][0] if commands else next((name for name, _ in slash_commands(plan_under_review, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued)) if line.draft.split(" ")[0] == name), None)
             ):
                 note = line.draft.partition(" ")[2].strip()
-                if command == "/dev-update":
+                if command == "/edit":
+                    line.draft, line.cursor = "", 0
+                    line.take_back(numbered_items)
+                elif command == "/dev-update":
                     line.draft, line.cursor = "", 0
                     line.save_draft()
                     # Loaded in another process first, so code that fails to load leaves this one running.
@@ -1897,6 +1932,9 @@ def main(screen: curses.window) -> None:
                     answer_box = answer_box_at_cursor(line, numbered_items, open_questions, answer_box)
                 elif " › " in selected_key:
                     line.queue(reference, numbered_items)
+            elif key == curses.KEY_UP and not line.draft and queued and not plan_items and not selecting and not answer_box and line.take_back(numbered_items):
+                # Up on an empty line takes back the last request Claude hasn't read yet, before it walks the history.
+                pass
             elif changes_shown and not opened_change and plan_items and not line.draft.strip() and key in ("\r", "\n", curses.KEY_ENTER) and (
                 change_line := selected_change_line(change_lines, plan_items, plan_heading_of, selected)
             ) and change_line.opens is not None:

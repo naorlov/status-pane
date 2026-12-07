@@ -69,6 +69,12 @@ starts: `questions` (the default), `all` or `off`.
 
 A pane exits when its terminal closes, even where the hangup signal is ignored.
 
+## Editing a request
+
+While a request is still queued, before Claude has read it, ↑ on an empty line, or `/edit`, takes the
+last one back onto the line to edit; Enter queues it again. An item it names by @N gets the number
+the item has now.
+
 ## Changes view
 
 `/changes` or Ctrl+D shows what the session changed, for every repo it wrote or edited a file in:
