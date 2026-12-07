@@ -765,7 +765,7 @@ def changed_spans(old: str, new: str) -> tuple[list[tuple[int, int]], list[tuple
     return [span[:2] for span in old_spans], [span[:2] for span in new_spans]
 
 
-def diff_line_spans(visible: list[tuple[str, bool, bool]]) -> dict[int, list[tuple[int, int]]]:
+def changed_spans_by_line(visible: list[tuple[str, bool, bool]]) -> dict[int, list[tuple[int, int]]]:
     """For each run of removed lines followed by as many added lines, where each pair differs, by line index."""
     spans: dict[int, list[tuple[int, int]]] = {}
     kinds = [source.lstrip("\u200b")[:1] if in_code else "" for source, in_code, _ in visible]
@@ -824,7 +824,7 @@ def render_plan(
     selectable: list[str] = []
     heading_of: list[int | None] = []
     current_heading = None
-    spans = diff_line_spans(visible) if diff_colours else {}
+    spans = changed_spans_by_line(visible) if diff_colours else {}
     for index, (source, in_code, is_plan_heading) in enumerate(visible):
         if not source.strip():
             if lines and (lines[-1].text or lines[-1].label == COMMENT_DRAFT_LABEL):
@@ -2212,7 +2212,7 @@ def main(screen: curses.window) -> None:
         mark_reviewed(path, versions)
         reviewed_at.update(dict.fromkeys(versions, time.time()))
 
-    def review_files_now(files: list[ChangesTabFile]) -> None:
+    def mark_files_reviewed(files: list[ChangesTabFile]) -> None:
         """The files as they are on disk become their last review, shown so before the next read."""
         blobs = store_blobs_on_disk(files)
         for file in files:
@@ -2551,19 +2551,19 @@ def main(screen: curses.window) -> None:
             screen.addstr(len(header_rows), 0, "◀", curses.A_DIM)
         # What the list's rows as drawn stand for, from its first shown, so a click can pick a file or directory.
         shown_row_keys: list[tuple[Path, str] | None] = []
-        shown_plan_rows: list[Path] = []
+        shown_plan_list_files: list[Path] = []
         if (left or plan_list_covers_body) and plan_list_available:
             list_width, list_height = (left - 1 if left else width - 1), height - len(bottom) - len(header_rows)
             # Each plan's name in full, over as many rows as it needs.
-            plan_rows = [
+            plan_list_rows = [
                 (file, f" {PLAN_STATES[file.suffix][0] if not i else ' '} {part}")
                 for file in plan_files
                 for i, part in enumerate(textwrap.wrap(plan_title(file), max(list_width - 3, 8)) or [""])
             ]
-            shown_rows = [i for i, (file, _) in enumerate(plan_rows) if file == shown_plan_file]
-            first = max(0, min((shown_rows[0] + len(shown_rows) // 2 - list_height // 2) if shown_rows else 0, len(plan_rows) - list_height))
-            shown_plan_rows = [file for file, _ in plan_rows[first : first + list_height]]
-            for y, (file, text) in enumerate(plan_rows[first : first + list_height], len(header_rows)):
+            shown_rows = [i for i, (file, _) in enumerate(plan_list_rows) if file == shown_plan_file]
+            first = max(0, min((shown_rows[0] + len(shown_rows) // 2 - list_height // 2) if shown_rows else 0, len(plan_list_rows) - list_height))
+            shown_plan_list_files = [file for file, _ in plan_list_rows[first : first + list_height]]
+            for y, (file, text) in enumerate(plan_list_rows[first : first + list_height], len(header_rows)):
                 attr = (curses.A_REVERSE if plan_list_focused else curses.A_BOLD) if file == shown_plan_file and not tabs_focused else 0
                 screen.addnstr(y, 0, text.ljust(list_width), list_width, attr)
             for y in range(len(header_rows), len(header_rows) + list_height) if left else ():
@@ -2642,7 +2642,7 @@ def main(screen: curses.window) -> None:
                 elif report is None and plan_shown and not line.draft:
                     plan_shown, selected, scroll, scroll_to_selection = False, 0, 0, True
                 if report in REVIEW_ALL_KEY_REPORTS and changes_shown and files_in_scope:
-                    review_files_now(files_in_scope)
+                    mark_files_reviewed(files_in_scope)
                 rows, clicked_row, clicked_column = parse_mouse_report(report or "")
                 clicked_tab = next((tab for start, end, tab in tab_spans if start <= clicked_column < end), None) if clicked_row == 0 else None
                 if clicked_tab:
@@ -2655,12 +2655,12 @@ def main(screen: curses.window) -> None:
                 elif clicked_row is not None and (list_arrow_shown and clicked_row == 0 and clicked_column == 0 or left and clicked_row >= 0 and clicked_column == left - 1):
                     # The ◀ shows the list beside, and its divider hides it, as Ctrl+B does.
                     split_view, list_focused, plan_list_focused, clicked_row = not left, False, False, None
-                elif clicked_row is not None and shown_plan_rows and (plan_list_covers_body or clicked_column < left):
+                elif clicked_row is not None and shown_plan_list_files and (plan_list_covers_body or clicked_column < left):
                     # Beside the plan the list keeps the focus; in its place, the plan clicked takes it back.
-                    if 0 <= clicked_row < len(shown_plan_rows):
-                        chosen_plan, plan_list_focused, selected, scroll, scroll_to_selection = shown_plan_rows[clicked_row], bool(left), 0, 0, True
+                    if 0 <= clicked_row < len(shown_plan_list_files):
+                        chosen_plan, plan_list_focused, selected, scroll, scroll_to_selection = shown_plan_list_files[clicked_row], bool(left), 0, 0, True
                     clicked_row = None
-                elif clicked_row is not None and shown_plan_rows:
+                elif clicked_row is not None and shown_plan_list_files:
                     plan_list_focused = False
                 in_list = clicked_row is not None and shown_row_keys and (list_covers_body or clicked_column < left)
                 if in_list:
@@ -2743,7 +2743,7 @@ def main(screen: curses.window) -> None:
                     line.save_draft()
                 elif command == "/review-all":
                     # Every file in the list, as it is on disk now.
-                    review_files_now(files_in_scope)
+                    mark_files_reviewed(files_in_scope)
                     line.draft, line.cursor = "", 0
                     line.save_draft()
                 elif command == "/side-by-side":
@@ -2900,7 +2900,7 @@ def main(screen: curses.window) -> None:
                 elif shown_file and not opened_change:
                     # The files as they are on disk become their last review, and the next file not yet reviewed is shown.
                     files_to_review = files_under(files_in_scope, current_directory) if current_directory else [shown_file]
-                    review_files_now(files_to_review)
+                    mark_files_reviewed(files_to_review)
                     current_directory = None
                     index = file_keys.index((files_to_review[-1].root, files_to_review[-1].path))
                     current_file = next((candidate for candidate, file in zip(file_keys[index + 1 :] + file_keys[:index], files_in_scope[index + 1 :] + files_in_scope[:index]) if not file.reviewed), current_file)
