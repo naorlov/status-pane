@@ -897,14 +897,88 @@ def add_hunks(lines: list[str], change_lines: ChangeLines, rows: list[str], path
         lines.extend(["```", ""])
 
 
-def file_diff_document(file: ChangesTabFile, diff: str, shown_path) -> tuple[str, ChangeLines]:
-    """One file's diff as Markdown for render_plan: its path as the title, then its hunks."""
+# Starts a row of a side-by-side diff, so draw() colours its halves apart.
+SIDE_BY_SIDE_MARK = GLUE
+SIDE_BY_SIDE_DIVIDER = " │ "
+
+
+def side_by_side_rows(rows: list[str], old_line: int, new_line: int, half_width: int) -> list[tuple[str, str, str]]:
+    """
+    A hunk's lines as rows of old beside new, each half_width ``half_width`` wide with its +/− mark first: a run of
+    removed lines pairs with the run of added lines after it. Each row also gives where_in_file a comment on
+    it points: the new line, or the old one, marked (old), when the row has no new side; and its text.
+    """
+    paired: list[tuple[str, str, str]] = []
+    removed: list[tuple[int, str]] = []
+    added: list[tuple[int, str]] = []
+
+    def pair_pending_runs() -> None:
+        for i in range(max(len(removed), len(added))):
+            left = removed[i] if i < len(removed) else None
+            right = added[i] if i < len(added) else None
+            left_text = f"-{left[1]}"[:half_width].ljust(half_width) if left else " " * half_width
+            right_text = f"+{right[1]}"[:half_width] if right else ""
+            where_in_file = str(right[0]) if right else f"{left[0]} (old)"
+            paired.append((SIDE_BY_SIDE_MARK + left_text + SIDE_BY_SIDE_DIVIDER + right_text, where_in_file, (right or left)[1]))
+        removed.clear()
+        added.clear()
+
+    for row in rows:
+        kind, text = row[:1], row[1:]
+        if kind == "-":
+            if added:
+                pair_pending_runs()
+            removed.append((old_line, text))
+            old_line += 1
+        elif kind == "+":
+            added.append((new_line, text))
+            new_line += 1
+        elif kind == " ":
+            pair_pending_runs()
+            paired.append((SIDE_BY_SIDE_MARK + f" {text}"[:half_width].ljust(half_width) + SIDE_BY_SIDE_DIVIDER + f" {text}"[:half_width], str(new_line), text))
+            old_line += 1
+            new_line += 1
+    pair_pending_runs()
+    return paired
+
+
+def add_side_by_side_hunks(lines: list[str], change_lines: ChangeLines, rows: list[str], path: str, file_reference: str, root: Path, half_width: int) -> None:
+    """One file's hunks, as add_hunks draws them, but old beside new."""
+    hunk_rows: list[str] = []
+    hunk = None
+
+    def emit_hunk() -> None:
+        if hunk is None:
+            return
+        hunk_heading = f"### {path}:{hunk[2]} {hunk[3]}".rstrip()
+        lines.extend([hunk_heading, "```"])
+        add_change_line(change_lines, hunk_heading, hunk_heading, ChangeLine(f"{file_reference}:{hunk[2]}", root))
+        for row, where_in_file, text in side_by_side_rows(hunk_rows, int(hunk[1]), int(hunk[2]), half_width):
+            lines.append(row)
+            quoted = text.strip()[:80].replace('"', "'")
+            add_change_line(change_lines, hunk_heading, row.strip(), ChangeLine(f'{file_reference}:{where_in_file} ("{quoted}")', root))
+        lines.extend(["```", ""])
+
+    for row in rows:
+        if found := HUNK_PATTERN.match(row):
+            emit_hunk()
+            hunk, hunk_rows = found, []
+        elif hunk is not None and row[:1] in (" ", "+", "-"):
+            hunk_rows.append(row)
+    emit_hunk()
+
+
+def file_diff_document(file: ChangesTabFile, diff: str, shown_path, half_width: int | None = None) -> tuple[str, ChangeLines]:
+    """One file's diff as Markdown for render_plan: its path as the title, then its hunks, old beside new if ``half_width`` is given."""
     reference = f"@file {shown_path(file.root / file.path)}"
     title = f"# {file.path}"
     lines = [title, ""]
     change_lines: ChangeLines = {}
     add_change_line(change_lines, title, title, ChangeLine(reference, file.root))
-    add_hunks(lines, change_lines, diff.splitlines(), file.path, reference, file.root)
+    if half_width:
+        add_side_by_side_hunks(lines, change_lines, diff.splitlines(), file.path, reference, file.root, half_width)
+    else:
+        add_hunks(lines, change_lines, diff.splitlines(), file.path, reference, file.root)
     if len(lines) == 2:
         lines.append("No changes since your review." if file.reviewed else "No changes to show.")
     return "\n".join(lines), change_lines
@@ -983,6 +1057,11 @@ def review_rows(requests: list[tuple], width: int) -> list[Row]:
     return rows
 
 
+def changes_list_width(width: int, split_view: bool | None) -> int:
+    """How wide the file list beside the diff is, 0 when it isn't there: as /split set it, else as wide_changes_layout says."""
+    return max(width // 3, min(24, width // 2)) if (wide_changes_layout(width) if split_view is None else split_view) else 0
+
+
 def wide_changes_layout(width: int) -> bool:
     """Whether the Changes tab shows the file list beside the diff: from 120 columns, or as STATUS_PANE_DIFF says."""
     setting = os.environ.get("STATUS_PANE_DIFF", "")
@@ -1033,7 +1112,7 @@ def slash_commands(
     found = [("/approve", "Approve the plan and have Claude implement it"), ("/reject", "Reject the plan and tell Claude not to implement it")] if plan_under_review and not changes_shown else []
     found += [("/status", "Switch to the status")] if plan_shown or changes_shown else []
     found += [] if plan_shown else [("/plan", "Switch to the plan")]
-    found += [("/scope", "Show the changes since review, the uncommitted ones or the commits: /scope commits"), ("/review-all", "Mark every file shown reviewed"), ("/split", "Show the file list beside the diff, or the diff alone")] if changes_shown else [("/changes", "Switch to the files and commits Claude changed")]
+    found += [("/scope", "Show the changes since review, the uncommitted ones or the commits: /scope commits"), ("/review-all", "Mark every file shown reviewed"), ("/split", "Show the file list beside the diff, or the diff alone"), ("/side-by-side", "Show the old lines beside the new, or one under the other")] if changes_shown else [("/changes", "Switch to the files and commits Claude changed")]
     found += [("/edit", "Take back the last request Claude hasn't read yet, to edit it")] if queued else []
     found += [("/review-in-status", "Show comments on the changes in the status too, or stop")] if not plan_shown and not changes_shown else []
     found.append(("/centre", "Scroll the selected line to the edge, as before" if centred_scrolling else "Keep the selected line in the middle as the text scrolls"))
@@ -1660,7 +1739,13 @@ def draw(
         plain_width = len(text) - len(text.lstrip()) + (MARK_WIDTH if attr & curses.A_UNDERLINE and starts_with_request_mark else 0)
         screen.addnstr(y, gutter, text[:plain_width], max(width - gutter - 1, 0), attr & ~curses.A_UNDERLINE)
         screen.addnstr(y, gutter + plain_width, text[plain_width:], max(width - gutter - 1 - plain_width, 0), attr)
-        if colour_counts and text.startswith(("  +", "  -")) and attr & curses.A_DIM:
+        if colour_counts and text.startswith("  " + SIDE_BY_SIDE_MARK) and SIDE_BY_SIDE_DIVIDER in text:
+            # A side-by-side row: the old half red where it was removed, the new half green where added.
+            divider = text.index(SIDE_BY_SIDE_DIVIDER)
+            for start, end, pair in ((3, divider, CONTRADICTED), (divider + len(SIDE_BY_SIDE_DIVIDER), len(text), ADDED)):
+                if text[start : start + 1] in "+-" and text[start : start + 1].strip() and gutter + start < width - 1:
+                    screen.addnstr(y, gutter + start, text[start:end], max(width - gutter - start - 1, 0), attr & ~(curses.A_COLOR | curses.A_DIM) | curses.color_pair(pair))
+        elif colour_counts and text.startswith(("  +", "  -")) and attr & curses.A_DIM:
             # An added or removed line of a diff, drawn as code: green or red, and not dimmed like the context.
             pair = ADDED if text[2] == "+" else CONTRADICTED
             screen.addnstr(y, gutter, text, max(width - gutter - 1, 0), attr & ~(curses.A_COLOR | curses.A_DIM) | curses.color_pair(pair))
@@ -1806,6 +1891,7 @@ def main(screen: curses.window) -> None:
     changes_scope, current_file, list_focused = "since_review", None, False
     # The file list beside the diff, as /split last set it; None leaves it to the width and STATUS_PANE_DIFF.
     split_view: bool | None = None
+    side_by_side = os.environ.get("STATUS_PANE_SIDE_BY_SIDE") == "on"
     file_diffs: dict[tuple, tuple[str, ChangeLines]] = {}
     # A line to select once the document it is in is drawn: the file a commit was opened at.
     select_line: str | None = None
@@ -1904,9 +1990,11 @@ def main(screen: curses.window) -> None:
                     plan_text, change_lines = ("Nothing changed since the session started." if changes_scope == "since_review" else "Nothing uncommitted."), {}
                 else:
                     # Read again only after the changes are; a file's diff is one git call.
-                    diff_key = (changes_scope, current_file, session_changes.generation)
+                    # Each half of a side-by-side row: the diff's width, less the gutter, the code indent and the divider.
+                    half_width = (width - changes_list_width(width, split_view) - LABEL_GUTTER_WIDTH - 4 - len(SIDE_BY_SIDE_DIVIDER)) // 2 if side_by_side else None
+                    diff_key = (changes_scope, current_file, session_changes.generation, half_width)
                     if diff_key not in file_diffs:
-                        file_diffs = {diff_key: file_diff_document(shown_file, file_diff(shown_file, changes_scope), session_changes.shown_path)}
+                        file_diffs = {diff_key: file_diff_document(shown_file, file_diff(shown_file, changes_scope), session_changes.shown_path, half_width)}
                     plan_text, change_lines = file_diffs[diff_key]
             else:
                 plan_text, change_lines = changes_document([RepoChanges(repo.root, [], repo.commits) for repo in repos if repo.commits], session_changes.shown_path)
@@ -1947,7 +2035,7 @@ def main(screen: curses.window) -> None:
         tab = "Changes" if changes_shown else "Plan" if plan_shown else "Status"
         list_focused = list_focused and changes_shown and shown_file is not None and not opened_change
         # The file list beside the diff on a wide pane; on a narrow one it takes the place of the diff while it has the focus.
-        left = max(width // 3, min(24, width // 2)) if changes_shown and changes_scope != "commits" and not opened_change and (wide_changes_layout(width) if split_view is None else split_view) else 0
+        left = changes_list_width(width, split_view) if changes_shown and changes_scope != "commits" and not opened_change else 0
         list_covers_body = list_focused and not left
         selecting = selecting_in[tab] and not list_focused
         # In the status view, an @N in the line being typed selects its item.
@@ -2247,6 +2335,10 @@ def main(screen: curses.window) -> None:
                     blobs = {(file.root, file.path): store_blob_on_disk(file.root, file.path) for file in files_in_scope}
                     mark_reviewed(path, {key: blob for key, blob in blobs.items() if blob})
                     session_changes.read_at = 0
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
+                elif command == "/side-by-side":
+                    side_by_side = not side_by_side
                     line.draft, line.cursor = "", 0
                     line.save_draft()
                 elif command == "/split":

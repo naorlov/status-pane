@@ -1563,3 +1563,27 @@ def test_slash_split_puts_the_file_list_beside_the_diff_and_takes_it_away(home: 
         pane.wait_for(lambda text: "+three" in text and "notes.md · new" not in text)
     finally:
         pane.close()
+
+
+def test_side_by_side_puts_removed_lines_beside_the_ones_that_replaced_them(home: Path) -> None:
+    write_steps(home, 2)
+    repo, _ = session_with_changes(home)
+    (repo / "parser.py").write_text("one\nTWO\nthree\n")
+    pane = Pane(home, extra_env="STATUS_PANE_DIFF=narrow")
+    inbox = status_file(home).with_suffix(".inbox")
+    try:
+        pane.press("C-t", "C-t")
+        pane.wait_for(lambda text: "+TWO" in text)
+        pane.type("/side-by-side")
+        pane.press("Enter")
+        rows = pane.wait_for(lambda text: "│ +TWO" in text).split("\n")
+        assert any("one" in row and row.count("one") == 2 for row in rows)
+        row = next(i for i, row in enumerate(pane.text_with_styles().split("\n")) if "+TWO" in row)
+        assert re.search(r"\x1b\[(\d+;)*32m\+TWO", pane.text_with_styles().split("\n")[row])
+        pane.press("Down", "Down", "Down")
+        pane.type("why upper?")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "▶ why upper?" in text)
+        assert inbox.read_text() == '@file parser.py:2 ("TWO") why upper?\n'
+    finally:
+        pane.close()
