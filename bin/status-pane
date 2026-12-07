@@ -1246,9 +1246,14 @@ def review_rows(requests: list[tuple], width: int) -> list[Row]:
     return rows
 
 
+# Below this width a list beside the diff or the plan leaves too little room for either, whatever /split says.
+NARROWEST_SPLIT_WIDTH = 50
+
+
 def changes_list_width(width: int, split_view: bool | None) -> int:
     """How wide the file list beside the diff is, 0 when it isn't there: as /split set it, else as wide_changes_layout says."""
-    return max(width // 3, min(24, width // 2)) if (wide_changes_layout(width) if split_view is None else split_view) else 0
+    beside = wide_changes_layout(width) if split_view is None else split_view and width >= NARROWEST_SPLIT_WIDTH
+    return max(width // 3, min(24, width // 2)) if beside else 0
 
 
 def wide_changes_layout(width: int) -> bool:

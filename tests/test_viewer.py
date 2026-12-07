@@ -1540,6 +1540,9 @@ def test_a_wide_pane_shows_the_file_list_beside_the_diff(home: Path) -> None:
         hint_row = next(i for i, row in enumerate(rows) if row.startswith("◀"))
         pane.tmux("send-keys", "-l", f"\x1b[<0;1;{hint_row + 1}M\x1b[<0;1;{hint_row + 1}m")
         pane.wait_for(lambda text: "notes.md · new" in text)
+        # A pane as narrow as a phone's has no room for the list beside the diff.
+        pane.tmux("resize-window", "-x", "45")
+        pane.wait_for(lambda text: "notes.md · new" not in text and "+notes" in text)
     finally:
         pane.close()
 
