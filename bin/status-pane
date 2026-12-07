@@ -1284,7 +1284,7 @@ def plans_document(plan_files: list[Path]) -> str:
     if not plan_files:
         return NO_PLAN_TEXT
     state = {".plan": "under review", ".approved": "approved", ".rejected": "rejected"}
-    return "# Plans · Enter opens one\n\n" + "\n".join(f"- {plan_title(file)} · {state[file.suffix]}" for file in plan_files)
+    return "# Plans · → or Enter opens one\n\n" + "\n".join(f"- {plan_title(file)} · {state[file.suffix]}" for file in plan_files)
 
 
 def plan_open_question_count(text: str) -> int:
@@ -2866,7 +2866,7 @@ def main(screen: curses.window) -> None:
             elif key == curses.KEY_UP and not line.draft and queued and not selecting and not answer_box and line.unqueue_last_request(numbered_items):
                 # Up on an empty line takes back the last request Claude hasn't read yet, before it walks the history.
                 pass
-            elif selecting and plan_list_shown and plan_shown and 0 < selected <= len(plan_files) and not line.draft.strip() and key in ("\r", "\n", curses.KEY_ENTER):
+            elif selecting and plan_list_shown and plan_shown and 0 < selected <= len(plan_files) and not line.draft.strip() and key in ("\r", "\n", curses.KEY_ENTER, curses.KEY_RIGHT):
                 chosen_plan, plan_list_shown, selected, scroll, scroll_to_selection = plan_files[selected - 1], False, 0, 0, True
             elif selecting and changes_shown and not opened_change and plan_items and not line.draft.strip() and key in ("\r", "\n", curses.KEY_ENTER) and (
                 change_line := selected_change_line(change_lines, plan_items, plan_heading_of, selected)

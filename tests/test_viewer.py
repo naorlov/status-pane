@@ -1015,7 +1015,8 @@ def test_left_or_a_click_on_the_arrow_on_a_narrow_pane_shows_the_list_of_plans_i
     try:
         pane.press("Left")
         pane.wait_for(lambda text: "Enter opens one" in text)
-        pane.press("Enter")
+        pane.press("Right")
+        pane.wait_for(lambda text: "Enter opens one" not in text)
         pane.tmux("resize-window", "-x", "45")
         rows = pane.wait_for(lambda text: "Enter opens one" not in text and "◀" in text).split("\n")
         hint_row = next(i for i, row in enumerate(rows) if row.startswith("◀"))

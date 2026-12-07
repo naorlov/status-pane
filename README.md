@@ -157,7 +157,7 @@ Type `/approve`, or press Ctrl+A and Enter, to approve the plan: words after the
 agent with the approval. The pane renames the plan to `<session id>.plan.<n>.approved`, numbered so
 no decided plan replaces another, tells the agent to implement it and shows the status again. In the
 plan view, Esc lists all the session's plans, the one under review first, then the decided ones,
-newest first; Enter opens one.
+newest first; → or Enter opens one.
 
 The top line holds three tabs, Status, Plan and Changes, the one shown underlined, each with how many
 things wait in it: questions in the status, open questions in the plan, comments on the changes.
