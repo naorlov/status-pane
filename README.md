@@ -135,8 +135,12 @@ steps, grouped by the file or commit they are on, until Claude has them.
 ## Plan mode
 
 Ask the agent for a plan to review and it writes one, ADR-like, to
-`~/.claude/status/<session id>.plan`. The pane shows it as Markdown in place of the status, under
-any questions that wait on you. ↑/↓ select a line, and ←/→ fold and unfold the section it is in; start typing and you write a comment on it, just
+`~/.claude/status/<session id>.plan`. The pane shows it as Markdown in place of the status; the
+questions that wait on you stay in the Status tab. ↑/↓ select a line, Shift+↑/↓ go to the previous
+or next section, Shift+←/→ fold and unfold the section the line is in, and Ctrl+O folds or opens
+them all. The session's plans are listed beside the plan from 120 columns, as the files are beside a
+diff: ← moves to the list, ↑/↓ there show another plan, and → or Enter go back; on a narrower pane ←
+shows the list in place of the plan. Start typing and you write a comment on the selected line, just
 under it. An `@N` of plan lines in the comment selects them all instead. Enter queues the comment like
 any request, with the line's text, and it stays under the line until the agent answers by revising the
 plan or asking you something. The agent can ask under Waiting on you or as `- [ ]` items in the plan's

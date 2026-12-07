@@ -950,21 +950,59 @@ def test_each_view_shows_only_its_own_requests(home: Path) -> None:
 def test_a_selected_heading_keeps_the_blank_line_after_it(home: Path) -> None:
     pane = open_plan(home)
     try:
-        rows = [row.strip() for row in pane.rows()]
+        rows = [row.removeprefix("◀").strip() for row in pane.rows()]
         assert rows[rows.index("Plan") + 1] == ""
     finally:
         pane.close()
 
 
-def test_left_folds_the_selected_lines_section_and_right_unfolds_it(home: Path) -> None:
+def test_shift_left_folds_the_selected_lines_section_and_right_unfolds_it(home: Path) -> None:
     pane = open_plan(home)
     try:
         pane.press("Down", "Down")
-        pane.press("Left")
+        pane.press("S-Left")
         text = pane.wait_for(lambda text: "Keep the plan apart" not in text)
         assert next(row for row in text.split("\n") if "Decision" in row).endswith("▶")
         pane.press("Right")
         pane.wait_for(lambda text: "Keep the plan apart" in text)
+    finally:
+        pane.close()
+
+
+def test_shift_arrows_in_a_plan_go_from_section_to_section(home: Path) -> None:
+    pane = open_plan(home)
+    try:
+        pane.press("S-Down")
+        pane.wait_for(lambda text: selected_row(pane) == "Decision")
+        pane.press("S-Down")
+        pane.wait_for(lambda text: selected_row(pane) == "Open questions")
+        pane.press("S-Up")
+        pane.wait_for(lambda text: selected_row(pane) == "Decision")
+    finally:
+        pane.close()
+
+
+def test_left_focuses_the_list_of_plans_beside_a_plan(home: Path) -> None:
+    write_steps(home, 2)
+    pane = Pane(home, extra_env="STATUS_PANE_DIFF=wide")
+    status_file(home).with_suffix(".plan.1.approved").write_text("# Earlier plan\n\nDone before.\n")
+    status_file(home).with_suffix(".plan").write_text(PLAN)
+    try:
+        rows = pane.wait_for(lambda text: "Plan under review" in text and "✓ Earlier plan" in text).split("\n")
+        assert any("● Plan" in row and "│" in row for row in rows)
+        pane.press("Left", "Down")
+        pane.wait_for(lambda text: "Done before." in text)
+        pane.press("Enter", "S-Up")
+        pane.wait_for(lambda text: selected_row(pane).endswith("Earlier plan"))
+    finally:
+        pane.close()
+
+
+def test_left_on_a_narrow_pane_shows_the_list_of_plans_in_place_of_the_plan(home: Path) -> None:
+    pane = open_plan(home)
+    try:
+        pane.press("Left")
+        pane.wait_for(lambda text: "Enter opens one" in text)
     finally:
         pane.close()
 
