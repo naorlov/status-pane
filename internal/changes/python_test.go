@@ -55,8 +55,7 @@ func TestPathHelpersMatchPathlib(t *testing.T) {
 		t.Error("withSuffix")
 	}
 	t.Setenv("HOME", "/Users/n/")
-	// As the Python's str.replace, the home directory's first occurrence anywhere becomes ~.
-	for path, want := range map[string]string{"/Users/n/repo": "~/repo", "/Users/nx/repo": "~x/repo", "/x/Users/n": "/x~"} {
+	for path, want := range map[string]string{"/Users/n/repo": "~/repo", "/Users/n": "~", "/Users/nx/repo": "/Users/nx/repo", "/x/Users/n": "/x/Users/n"} {
 		if got := tildePath(path); got != want {
 			t.Errorf("tildePath(%q) = %q, want %q", path, got, want)
 		}

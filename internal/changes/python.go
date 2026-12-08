@@ -122,11 +122,14 @@ func withSuffix(path, suffix string) string {
 	return strings.TrimSuffix(path, filepath.Ext(path)) + suffix
 }
 
-// tildePath is path with the home directory's first occurrence in it written as ~.
+// tildePath is path with the home directory it starts with written as ~.
 func tildePath(path string) string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return path
 	}
-	return strings.Replace(path, filepath.Clean(home), "~", 1)
+	if home = filepath.Clean(home); path == home || strings.HasPrefix(path, home+"/") {
+		return "~" + path[len(home):]
+	}
+	return path
 }
