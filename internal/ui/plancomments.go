@@ -19,17 +19,17 @@ func (m *Model) queuePlanComment(sent string) bool {
 	if !m.planUnderReviewShown(f) || f.document == nil {
 		return false
 	}
-	block := commentedBlock(sent, f.plan.SelectableLines)
-	if block == "" {
+	line := commentedLine(sent, f.plan.SelectableLines)
+	if line == "" {
 		return false
 	}
 	r := rounds.Read(f.planFile)
-	r.Queue(sent, block, *f.document, rounds.Answered(m.path), m.now())
+	r.Queue(sent, line, *f.document, rounds.AnsweredNumbers(m.path), m.now())
 	return r.Write(f.planFile) == nil
 }
 
-// commentedBlock is the plan line the first @N of a request names that is one of items, by its full text.
-func commentedBlock(sent string, items []string) string {
+// commentedLine is the plan line the first @N of a request names that is one of items, by its full text.
+func commentedLine(sent string, items []string) string {
 	for _, match := range expandedReferencePattern.FindAllStringSubmatch(sent, -1) {
 		for _, item := range items {
 			if match[2] == item || match[2] == plans.ShortQuote(item) {
@@ -51,7 +51,7 @@ func (m *Model) handOverPlanComments(planFile string) rounds.Rounds {
 	if err != nil {
 		return r
 	}
-	next, changed := r.Advance(string(text), rounds.Answered(m.path), m.now())
+	next, changed := r.Advance(string(text), rounds.AnsweredNumbers(m.path), m.now())
 	if changed && r.Write(planFile) == nil && next != nil {
 		appendLine(m.line.Inbox, rounds.Request(*next))
 	}
@@ -69,8 +69,8 @@ func (m *Model) handOverWaitingPlanComments(planFile string) {
 	now := m.now()
 	for i := range r.Rounds {
 		if round := &r.Rounds[i]; round.Waiting() {
-			start := string(text)
-			round.Start, round.HandedOver = &start, now
+			planBefore := string(text)
+			round.PlanBefore, round.HandedOver = &planBefore, now
 			appendLine(m.line.Inbox, rounds.Request(*round))
 		}
 	}
@@ -86,8 +86,8 @@ func movePlan(planFile, decided string) {
 	os.Rename(plans.RoundsFile(planFile), plans.RoundsFile(decided))
 }
 
-// planBlocks are a plan's blocks: the lines the plan view selects, which a comment names.
-func planBlocks(text string) []string {
+// selectablePlanLines are the lines of a plan as the plan view selects them, which a comment names.
+func selectablePlanLines(text string) []string {
 	return RenderPlan(text, nil, PlanRenderOptions{}).SelectableLines
 }
 
@@ -96,7 +96,7 @@ var (
 	comparisons      = map[[2]string]rounds.Comparison{}
 )
 
-// comparePlans finds the blocks added, removed and changed from one version of a plan to another.
+// comparePlans finds the lines added, removed and changed from one version of a plan to another.
 // Each frame compares the same versions again, so the last comparisons are kept.
 func comparePlans(old, new string) rounds.Comparison {
 	comparisonsMutex.Lock()
@@ -108,7 +108,7 @@ func comparePlans(old, new string) rounds.Comparison {
 	if len(comparisons) > 100 {
 		clear(comparisons)
 	}
-	comparisons[key] = rounds.Compare(planBlocks(old), planBlocks(new))
+	comparisons[key] = rounds.CompareLines(selectablePlanLines(old), selectablePlanLines(new))
 	return comparisons[key]
 }
 
@@ -134,59 +134,59 @@ func (m *Model) readShownPlanRounds(f *frame, planFiles []string) {
 	f.roundsShown = m.roundsShownFor != ""
 }
 
-// toggleRounds shows the rounds of the plan shown in its place, or the plan again: when it is the
-// plan under review, as it is now, the blocks changed since the version read marked.
+// toggleRounds shows what each comment on the plan shown changed in its place, or the plan again:
+// when it is the plan under review, as it is now, the lines changed since the version last read marked.
 func (m *Model) toggleRounds() {
 	if m.roundsShownFor == "" {
 		m.roundsShownFor = m.frame.shownPlanFile
 	} else {
 		if m.roundsShownFor == m.frame.planFile {
-			m.lookAtChanges()
+			m.showLatestVersion()
 		}
 		m.roundsShownFor = ""
 	}
 	m.selected, m.scroll, m.scrollToSelection = 0, 0, true
 }
 
-// readingOlderVersion is whether the Plan tab holds a version of the plan under review that the
-// agent has changed since.
+// readingOlderVersion is whether the Plan tab shows a pinned version of the plan under review that
+// the agent has changed since.
 func (m *Model) readingOlderVersion() bool {
 	f := &m.frame
-	if !m.planUnderReviewShown(f) || f.planRounds.Held == nil {
+	if !m.planUnderReviewShown(f) || f.planRounds.Pinned == nil {
 		return false
 	}
 	text, err := os.ReadFile(f.planFile)
-	return err == nil && string(text) != f.planRounds.Held.Text
+	return err == nil && string(text) != f.planRounds.Pinned.Text
 }
 
-// lookAtChanges lets go of the version of the plan under review held: the Plan tab shows the plan
-// as it is now, every block changed since the version read marked, the first of them selected.
-func (m *Model) lookAtChanges() {
+// showLatestVersion unpins the version of the plan under review: the Plan tab shows the plan as it is
+// now, every line changed since the version last read marked, the first of them selected.
+func (m *Model) showLatestVersion() {
 	f := &m.frame
 	r := rounds.Read(f.planFile)
-	if r.Held == nil {
+	if r.Pinned == nil {
 		return
 	}
 	if text, err := os.ReadFile(f.planFile); err == nil {
-		for _, change := range comparePlans(r.Held.Text, string(text)).Changes {
+		for _, change := range comparePlans(r.Pinned.Text, string(text)).Changes {
 			if change.Kind != rounds.Removed {
 				m.pendingSelectedLine = change.New
 				break
 			}
 		}
 	}
-	r.LookAtChanges()
+	r.Unpin()
 	r.Write(f.planFile)
 }
 
-// planChangesSinceRead are the blocks of the plan under review changed since the version the user
-// read, once they have looked at the changes; nil while a version is held, or none was.
-func (m *Model) planChangesSinceRead(f *frame) *rounds.Comparison {
-	since := f.planRounds.MarksSince
-	if !m.planUnderReviewShown(f) || f.document == nil || since == nil || f.planRounds.Held != nil {
+// planChangesSinceLastRead are the lines of the plan under review changed since the version the user
+// last read, once they have unpinned it; nil while a version is pinned, or none was.
+func (m *Model) planChangesSinceLastRead(f *frame) *rounds.Comparison {
+	lastRead := f.planRounds.LastRead
+	if !m.planUnderReviewShown(f) || f.document == nil || lastRead == nil || f.planRounds.Pinned != nil {
 		return nil
 	}
-	changes := comparePlans(since.Text, *f.document)
+	changes := comparePlans(lastRead.Text, *f.document)
 	return &changes
 }
 
@@ -198,15 +198,15 @@ func countPhrase(count int, noun string) string {
 }
 
 // roundsHeaderParts are what the header of the plan under review says of the comments on it: the
-// version read and how many of the comments on it are answered; or, once the changes are looked at,
-// what the comments changed.
+// version pinned and how many of the comments on it are answered; or, once it is unpinned, what the
+// comments changed.
 func (m *Model) roundsHeaderParts(f *frame) []string {
 	r := f.planRounds
 	if !m.planUnderReviewShown(f) {
 		return nil
 	}
-	comments := r.SinceRead()
-	if r.Held != nil {
+	comments := r.RoundsSinceLastRead()
+	if r.Pinned != nil {
 		answered := 0
 		for _, round := range comments {
 			if round.IsAnswered() {
@@ -214,17 +214,17 @@ func (m *Model) roundsHeaderParts(f *frame) []string {
 			}
 		}
 		return []string{
-			"Reading the version of " + r.Held.Time.Local().Format("15:04"),
+			"Reading the version of " + r.Pinned.Time.Local().Format("15:04"),
 			strconv.Itoa(answered) + " of " + countPhrase(len(comments), "comment") + " answered",
 			"Ctrl+D shows the changes",
 		}
 	}
-	changes := m.planChangesSinceRead(f)
+	changes := m.planChangesSinceLastRead(f)
 	if changes == nil {
 		return nil
 	}
-	parts := []string{"Your " + countPhrase(len(comments), "comment") + " changed " + countPhrase(len(changes.Changes), "block")}
-	if changes.Rewrite() {
+	parts := []string{"Your " + countPhrase(len(comments), "comment") + " changed " + countPhrase(len(changes.Changes), "line")}
+	if changes.IsRewrite() {
 		parts[0] = "Rewritten after your comment"
 		if len(comments) != 1 {
 			parts[0] += "s"
@@ -233,7 +233,7 @@ func (m *Model) roundsHeaderParts(f *frame) []string {
 	if strings.HasPrefix(m.line.Draft, "/approve") {
 		parts = append(parts, "Enter approves this version")
 	} else {
-		parts = append(parts, "Ctrl+D shows the rounds")
+		parts = append(parts, "Ctrl+D shows what each comment changed")
 	}
 	return parts
 }

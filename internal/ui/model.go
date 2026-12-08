@@ -90,7 +90,7 @@ type Model struct {
 	// The plan whose rounds, what each comment on it changed, the Plan tab shows in its place.
 	roundsShownFor string
 	// The plans before a rewrite opened in the rounds view, which are folded until then, by the line that folds them.
-	openedPlansBefore map[string]bool
+	openedPlansBeforeRewrite map[string]bool
 	// The selected line of the text a tab other than Status shows, by its index among the lines that can be selected.
 	selected int
 	// The plan headings whose sections ← folded, by their text.
@@ -193,7 +193,7 @@ func New(path string) *Model {
 		openedFolds:              map[string]bool{},
 		foldedSections:           map[string]bool{},
 		unfoldedDismissedReplies: map[string]bool{},
-		openedPlansBefore:        map[string]bool{},
+		openedPlansBeforeRewrite: map[string]bool{},
 		queuedDrafts:             map[string]bool{},
 		changesScope:             changes.ScopeSinceReview,
 		sideBySide:               os.Getenv("PITWALL_SIDE_BY_SIDE") == "on",
@@ -220,7 +220,7 @@ func (m *Model) openSession(path string) {
 	m.path = path
 	_, isKimi := m.agent.(*agents.KimiProcess)
 	m.line, m.sessionTitle, m.stepTimes = InputLineFor(path), &agents.SessionTitleReader{SessionID: m.sessionID(), IsKimi: isKimi}, StepTimesFor(path)
-	m.line.TakePlanComment = m.queuePlanComment
+	m.line.QueuePlanComment = m.queuePlanComment
 	m.scroll, m.status, m.answerBox = 0, nil, nil
 	m.planText, m.planWasUnderReview, m.selected = nil, false, 0
 	if m.tab != "Later" {

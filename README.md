@@ -192,25 +192,26 @@ something. The agent can ask under Waiting on you or as `- [ ]` items in the pla
 the open comments, and says how to approve.
 
 Comments on a plan under review go to the agent one at a time, in the order you wrote them, so each change
-to the plan belongs to one comment. The pane keeps the ones waiting their turn, `▶` under their lines, and
-hands over the next only once the agent has marked the last one answered; a request that isn't about a
-line of the plan goes at once. From your first comment the Plan tab holds the version you are reading, so
-it doesn't change under you while you read on and comment: "Reading the version of 01:17 · 3 of 7 comments
-answered · Ctrl+D shows the changes". Ctrl+D, or `/rounds`, shows the rounds in place of the plan: each
-comment, newest first, under the line it was on as you saw it, then what the agent changed for it, each line
-changed with its old text dimmed above the new and the words that changed standing out, the lines added, and
-the lines removed, dimmed and struck through; a comment still being answered or waiting its turn says so.
-Ctrl+D again shows the plan as it is now, every line changed since the version you read marked with a bar
-in the margin, its changed words standing out, and the lines removed as one dim line, `‹ 2 blocks removed ›`,
-where they were: "Your 7 comments changed 9 blocks". A line that only moved isn't a change. When the agent
-kept fewer than half of the lines it is a new plan rather than nearly every line changed: the plan shows
-unmarked under "Rewritten after your comment", and the rounds view folds the plan before under the comment,
-for → to open. The marks stay until your next comment, which holds a new version. Approving while you read a
-version the agent has changed since shows the latest one first, marked, for Enter to approve it.
+to the plan belongs to one comment. The pane keeps the comments waiting their turn, `▶` under their lines,
+and hands over the next only once the agent has marked the last one answered; a request that isn't about a
+line of the plan goes at once. From your first comment the Plan tab keeps showing the version you are
+reading, so it doesn't change under you while you read on and comment: "Reading the version of 01:17 · 3 of
+7 comments answered · Ctrl+D shows the changes". Ctrl+D, or `/comments`, shows what each comment changed, in
+place of the plan: each comment, newest first, under the line it was on as you saw it, then what the agent
+changed for it: each line changed, its old text dimmed above the new and the words that changed standing
+out; the lines added; and the lines removed, dimmed and struck through. A comment still being answered or
+waiting its turn says so. Ctrl+D again shows the plan as it is now, every line changed since the version you
+read with a bar in the margin, its changed words standing out, and the lines removed as one dim line,
+`‹ 2 lines removed ›`, where they were: "Your 7 comments changed 9 lines". A line that only moved isn't a
+change. When the agent kept fewer than half of the lines it is a new plan rather than nearly every line
+changed: the plan shows unmarked under "Rewritten after your comment", and the view of what each comment
+changed folds the plan before under the comment, for → to open. The bars and changed words stay until your
+next comment, and from it the version you read stays shown again. Approving while you read a version the
+agent has changed since shows the latest one first, its changes marked, for Enter to approve it.
 
 `/reject` saves the plan as `<session id>.plan.<n>.rejected` and tells the agent not to implement it.
-A decided plan keeps its rounds, as `<session id>.plan.<n>.rounds.json`, and Ctrl+D shows them there too;
-the comments still waiting their turn go to the agent ahead of the decision.
+A decided plan keeps its comments and what each changed, as `<session id>.plan.<n>.rounds.json`, and Ctrl+D
+shows them there too; the comments still waiting their turn go to the agent ahead of the decision.
 Type `/approve`, or press Ctrl+A and Enter, to approve the plan: words after the command go to the
 agent with the approval. The pane renames the plan to `<session id>.plan.<n>.approved`, numbered so
 no decided plan replaces another, tells the agent to implement it, handing the work off to a subagent so

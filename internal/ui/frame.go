@@ -321,7 +321,7 @@ func (m *Model) render() {
 	var requests []request
 	// A comment on the plan is shown without the number the agent marks it answered by.
 	withoutRoundNumber := func(text string) string {
-		_, comment, _ := rounds.NumberOf(text)
+		_, comment, _ := rounds.ParsePlanComment(text)
 		return comment
 	}
 	for _, text := range readLines(deliveredFile) {
@@ -415,7 +415,7 @@ func (m *Model) render() {
 			// The plan before a rewrite is folded until opened.
 			folded = maps.Clone(m.foldedSections)
 			for _, round := range f.shownPlanRounds.Rounds {
-				if before := PlanBeforeHeading(round); !m.openedPlansBefore[before] {
+				if before := PlanBeforeRewriteHeading(round); !m.openedPlansBeforeRewrite[before] {
 					folded[before] = true
 				}
 			}
@@ -429,9 +429,9 @@ func (m *Model) render() {
 				}
 			}
 		}
-		var marks *PlanMarks
-		if changes := m.planChangesSinceRead(&f); changes != nil && !changes.Rewrite() {
-			marks = marksOf(*changes)
+		var changeMarks *ChangeMarks
+		if changes := m.planChangesSinceLastRead(&f); changes != nil && !changes.IsRewrite() {
+			changeMarks = changeMarksOf(*changes)
 		}
 		renderPlan := func() RenderedPlan {
 			selected := -1
@@ -447,7 +447,7 @@ func (m *Model) render() {
 			return RenderPlan(*f.document, slices.Clone(f.render.NumberedItems), PlanRenderOptions{
 				Numbered: f.numbered, RequestLinesByItem: requestLinesByItem, Selected: selected, Mentioned: mentioned, FoldedSections: folded,
 				PlainSubheadings: tab == "Changes" && m.openedChange == nil, IsDiff: tab == "Changes", Width: width - f.left - LabelGutterWidth,
-				Marks: marks,
+				ChangeMarks: changeMarks,
 			})
 		}
 		f.plan = renderPlan()

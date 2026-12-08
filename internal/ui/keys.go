@@ -298,7 +298,7 @@ func (m *Model) press(key Key) {
 		m.selected = f.plan.HeadingOf[m.selected]
 		m.foldedSections[items[m.selected]] = true
 		delete(m.unfoldedDismissedReplies, items[m.selected])
-		delete(m.openedPlansBefore, items[m.selected])
+		delete(m.openedPlansBeforeRewrite, items[m.selected])
 		m.scrollToSelection = true
 	case f.selecting && len(items) > 0 && m.line.Draft == "" && key.Is("right", "shift+right"):
 		delete(m.foldedSections, items[min(m.selected, len(items)-1)])
@@ -306,7 +306,7 @@ func (m *Model) press(key Key) {
 			m.unfoldedDismissedReplies[items[min(m.selected, len(items)-1)]] = true
 		}
 		if f.roundsShown {
-			m.openedPlansBefore[items[min(m.selected, len(items)-1)]] = true
+			m.openedPlansBeforeRewrite[items[min(m.selected, len(items)-1)]] = true
 		}
 	case f.selecting && len(items) > 0 && m.answerBox == nil && key.Is("up", "down"):
 		m.selected = min(max(m.selected+direction(key), 0), len(items)-1)
@@ -518,7 +518,7 @@ func (m *Model) run(command string) {
 	if command == "/approve" && m.readingOlderVersion() {
 		// Approved while reading a version the agent has changed since: the latest shows first, its
 		// changes marked, and the line stays for Enter to approve it.
-		m.lookAtChanges()
+		m.showLatestVersion()
 		return
 	}
 	switch command {
@@ -631,7 +631,7 @@ func (m *Model) run(command string) {
 		}
 	case "/thoughts":
 		m.toggleThoughts()
-	case "/rounds":
+	case "/comments":
 		m.toggleRounds()
 	case "/dismiss":
 		m.toggleReplyDismissed()

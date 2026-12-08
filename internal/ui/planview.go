@@ -27,48 +27,48 @@ type PlanRenderOptions struct {
 	IsDiff bool
 	// The columns the rows are wrapped to, which a table is laid out to fit; 0 draws a table at its full width.
 	Width int
-	// Marks, if set, are the blocks of a plan changed since a version the user read, marked in it.
-	Marks *PlanMarks
+	// ChangeMarks, if set, are the lines of a plan changed since the version the user last read, marked in it.
+	ChangeMarks *ChangeMarks
 }
 
-// PlanMarks are the blocks of a plan changed since a version the user read: each changed or added
-// block has a bar in the margin, the words that changed in a changed one stand out, and the blocks
+// ChangeMarks are the lines of a plan changed since the version the user last read: each changed or
+// added line has a bar in the margin, the words that changed in a changed one stand out, and the lines
 // removed show as one dim line where they were.
-type PlanMarks struct {
-	// The text each changed block had, by its text now.
+type ChangeMarks struct {
+	// The text each changed line had, by its text now.
 	ChangedFrom map[string]string
 	Added       map[string]bool
-	// How many blocks were removed after each block, by its text; "" for those before the first.
+	// How many lines were removed after each line, by its text; "" for those before the first.
 	RemovedAfter map[string]int
 }
 
-// marksOf are the marks for the blocks a comparison found changed.
-func marksOf(comparison rounds.Comparison) *PlanMarks {
-	marks := &PlanMarks{map[string]string{}, map[string]bool{}, map[string]int{}}
+// changeMarksOf are the change marks for the lines a comparison found changed.
+func changeMarksOf(comparison rounds.Comparison) *ChangeMarks {
+	changeMarks := &ChangeMarks{map[string]string{}, map[string]bool{}, map[string]int{}}
 	for _, change := range comparison.Changes {
 		switch change.Kind {
 		case rounds.Changed:
-			marks.ChangedFrom[change.New] = change.Old
+			changeMarks.ChangedFrom[change.New] = change.Old
 		case rounds.Added:
-			marks.Added[change.New] = true
+			changeMarks.Added[change.New] = true
 		case rounds.Removed:
-			marks.RemovedAfter[change.AfterBlock]++
+			changeMarks.RemovedAfter[change.AfterLine]++
 		}
 	}
-	return marks
+	return changeMarks
 }
 
-// removedRow is the dim line that stands for count blocks removed.
+// removedRow is the dim line that stands for count lines removed.
 func removedRow(count int, indent string) Row {
-	noun := "block"
+	noun := "line"
 	if count > 1 {
-		noun = "blocks"
+		noun = "lines"
 	}
 	return Row{Text: indent + "‹ " + strconv.Itoa(count) + " " + noun + " removed ›", Attr: Dim}
 }
 
-// withChangedWords is shown, a block's text as drawn, with the words where it differs from the
-// block's old text marked; source is the block's text, and old its old text, both as the plan has them.
+// withChangedWords is shown, a line's text as drawn, with the words where it differs from the
+// line's old text marked; source is the line's text, and old its old text, both as the plan has them.
 func withChangedWords(shown, source, old string, inCode bool) string {
 	oldShown, _ := plans.StyleLine(old, inCode)
 	newShown, _ := plans.StyleLine(source, inCode)
@@ -76,7 +76,7 @@ func withChangedWords(shown, source, old string, inCode bool) string {
 	if !ok {
 		return shown
 	}
-	// What shown has before the block's own text: the indent of a nested item.
+	// What shown has before the line's own text: the indent of a nested item.
 	return withSpansMarked(shown, spans, utf8.RuneCountInString(shown)-utf8.RuneCountInString(newShown))
 }
 
@@ -185,8 +185,8 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 		spans = plans.ChangedSpansByLine(lines)
 	}
 	currentHeading := -1
-	if options.Marks != nil && options.Marks.RemovedAfter[""] > 0 {
-		render.Rows = append(render.Rows, removedRow(options.Marks.RemovedAfter[""], ""))
+	if options.ChangeMarks != nil && options.ChangeMarks.RemovedAfter[""] > 0 {
+		render.Rows = append(render.Rows, removedRow(options.ChangeMarks.RemovedAfter[""], ""))
 	}
 	for index, line := range visible {
 		source := line.Text
@@ -243,10 +243,10 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 			shown, attr = "  "+shown, 0
 		}
 		item := strings.TrimSpace(source)
-		marked := false
-		if options.Marks != nil {
-			old, changed := options.Marks.ChangedFrom[item]
-			marked = changed || options.Marks.Added[item]
+		changeBar := false
+		if options.ChangeMarks != nil {
+			old, changed := options.ChangeMarks.ChangedFrom[item]
+			changeBar = changed || options.ChangeMarks.Added[item]
 			if changed && grid == nil {
 				shown = withChangedWords(shown, item, old, line.InCode)
 			}
@@ -258,7 +258,7 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 		}
 		folded := line.isHeading && options.FoldedSections[item]
 		render.SelectableLineRows = append(render.SelectableLineRows, len(render.Rows))
-		row := Row{Text: shown, Attr: attr, PrewrappedRows: tableLines, Marked: marked}
+		row := Row{Text: shown, Attr: attr, PrewrappedRows: tableLines, ChangeBar: changeBar}
 		if options.Numbered {
 			row.Label = "@" + strconv.Itoa(len(render.NumberedItems))
 		}
@@ -281,8 +281,8 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 			// Its margin note carries the indent the comment is typed at.
 			render.Rows = append(render.Rows, Row{Label: CommentDraftLabel, MarginNote: indent})
 		}
-		if options.Marks != nil && options.Marks.RemovedAfter[item] > 0 {
-			render.Rows = append(render.Rows, removedRow(options.Marks.RemovedAfter[item], strings.Repeat(" ", leadingSpaces(shown))))
+		if options.ChangeMarks != nil && options.ChangeMarks.RemovedAfter[item] > 0 {
+			render.Rows = append(render.Rows, removedRow(options.ChangeMarks.RemovedAfter[item], strings.Repeat(" ", leadingSpaces(shown))))
 		}
 		if folded {
 			render.Rows = append(render.Rows, Row{})
@@ -299,11 +299,11 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 	return render
 }
 
-// planHeaderRows are the line above the plan, if it has anything to say: first what leads says, then
+// planHeaderRows are the line above the plan, if it has anything to say: first leadingParts, then
 // how many of the plan's Open questions are unanswered, how many comments on its lines the agent
 // hasn't answered yet, and how to approve it; on a second row what doesn't fit width on the first,
 // cut where that doesn't fit either.
-func planHeaderRows(planText string, underReview bool, requests []request, planItems []string, leads []string, width int) []HeaderRow {
+func planHeaderRows(planText string, underReview bool, requests []request, planItems []string, leadingParts []string, width int) []HeaderRow {
 	counted := func(count int, noun string) []string {
 		switch {
 		case count == 0:
@@ -326,7 +326,7 @@ func planHeaderRows(planText string, underReview bool, requests []request, planI
 			}
 		}
 	}
-	parts := slices.Concat(leads, counted(unanswered, "unanswered question"), counted(comments, "open comment"))
+	parts := slices.Concat(leadingParts, counted(unanswered, "unanswered question"), counted(comments, "open comment"))
 	if underReview {
 		parts = append(parts, "Ctrl+A to approve")
 	}

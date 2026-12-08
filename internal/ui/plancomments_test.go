@@ -40,7 +40,7 @@ func TestPlanCommentsReachTheAgentOneAtATimeEachOnceTheLastIsMarkedAnswered(t *t
 	p.Text()
 	p.inboxIs(`@plan-comment 2: @5 ("- [ ] Keep every approved plan?") yes, all` + "\n")
 	r := rounds.Read(p.SessionFile(".plan"))
-	if len(r.Rounds) != 2 || *r.Rounds[0].Start != testPlan || *r.Rounds[0].Result != answered || *r.Rounds[1].Start != answered || r.Rounds[1].Result != nil {
+	if len(r.Rounds) != 2 || *r.Rounds[0].PlanBefore != testPlan || *r.Rounds[0].PlanAfter != answered || *r.Rounds[1].PlanBefore != answered || r.Rounds[1].PlanAfter != nil {
 		t.Fatalf("the rounds kept: %+v", r.Rounds)
 	}
 }
@@ -59,11 +59,11 @@ func TestApprovingHandsOverTheCommentsStillWaitingAndTakesTheRoundsWithThePlan(t
 	}
 }
 
-func TestAPlansBlocksAreTheLinesThePlanViewSelects(t *testing.T) {
+func TestComparingPlansGoesByTheLinesThePlanViewSelects(t *testing.T) {
 	answered := strings.Replace(testPlan, "Keep the plan apart from the status.", "Keep the plan apart\nfrom the status file.", 1)
 	got := comparePlans(testPlan, answered)
 	if len(got.Changes) != 1 || got.Changes[0].Kind != rounds.Changed || got.Changes[0].New != "Keep the plan apart from the status file." {
-		t.Fatalf("a paragraph rewrapped and changed is one block changed: %+v", got.Changes)
+		t.Fatalf("a paragraph rewrapped and changed is one line changed: %+v", got.Changes)
 	}
 }
 
@@ -83,7 +83,7 @@ func paneReadingAnOlderVersion(t *testing.T) *testPane {
 func TestTheVersionCommentedOnStaysShownWithHowManyCommentsAreAnswered(t *testing.T) {
 	p := paneWithPlan(t)
 	p.commentOn(2, "why apart?")
-	read := rounds.Read(p.SessionFile(".plan")).Held.Time.Local().Format("15:04")
+	read := rounds.Read(p.SessionFile(".plan")).Pinned.Time.Local().Format("15:04")
 	p.WaitFor(contains("Reading the version of "+read, "0 of 1 comment answered"))
 	p.Write(p.SessionFile(".plan"), answeredPlan)
 	p.Write(p.SessionFile(".plan.answered"), "1\n")
@@ -93,32 +93,32 @@ func TestTheVersionCommentedOnStaysShownWithHowManyCommentsAreAnswered(t *testin
 	}
 }
 
-func TestCtrlDShowsTheLatestVersionWithTheBlocksChangedSinceTheOneRead(t *testing.T) {
+func TestCtrlDShowsTheLatestVersionWithTheLinesChangedSinceTheOneRead(t *testing.T) {
 	p := paneReadingAnOlderVersion(t)
 	p.Press("C-d")
 	p.WaitFor(contains("Your comments, newest first"))
 	p.Press("C-d")
-	p.WaitFor(contains("Your 1 comment changed 2 blocks", "status file."))
+	p.WaitFor(contains("Your 1 comment changed 2 lines", "status file."))
 	if selected := p.SelectedRow(); !strings.Contains(selected, "status file.") {
-		t.Fatalf("the first block changed isn't selected: %q", selected)
+		t.Fatalf("the first line changed isn't selected: %q", selected)
 	}
 	p.Press("Up")
 	rows := p.Rows()
 	changed := yOfRowWith(t, rows, "status file.")
-	if !strings.HasPrefix(rows[changed], "  "+ChangedBlockBar) || p.AttrOf(changed, "file.")&Reverse == 0 || p.AttrOf(changed, "Keep")&Reverse != 0 {
+	if !strings.HasPrefix(rows[changed], "  "+ChangedLineBar) || p.AttrOf(changed, "file.")&Reverse == 0 || p.AttrOf(changed, "Keep")&Reverse != 0 {
 		t.Fatalf("the changed line has no bar, or its changed word doesn't stand out: %q", rows[changed])
 	}
-	removed := yOfRowWith(t, rows, "‹ 1 block removed ›")
+	removed := yOfRowWith(t, rows, "‹ 1 line removed ›")
 	if !strings.Contains(rows[removed-1], "Keep every approved plan?") || p.AttrOf(removed, "‹")&Dim == 0 {
-		t.Fatalf("the removed block isn't a dim line where it was:\n%s", strings.Join(rows, "\n"))
+		t.Fatalf("the removed line isn't a dim line where it was:\n%s", strings.Join(rows, "\n"))
 	}
-	if unchanged := rows[yOfRowWith(t, rows, "Keep every approved plan?")]; strings.Contains(unchanged, ChangedBlockBar) {
+	if unchanged := rows[yOfRowWith(t, rows, "Keep every approved plan?")]; strings.Contains(unchanged, ChangedLineBar) {
 		t.Fatalf("an unchanged line is marked: %q", unchanged)
 	}
 
 	p.commentOn(0, "and the status?")
 	text := p.WaitFor(contains("Reading the version of", "0 of 1 comment answered"))
-	if strings.Contains(text, ChangedBlockBar) || strings.Contains(text, "removed ›") {
+	if strings.Contains(text, ChangedLineBar) || strings.Contains(text, "removed ›") {
 		t.Fatalf("the marks stay after the next comment:\n%s", text)
 	}
 }
@@ -128,8 +128,8 @@ func TestAVersionThatKeptLittleOfTheOneReadShowsAsANewPlan(t *testing.T) {
 	p.commentOn(2, "start over")
 	p.Write(p.SessionFile(".plan"), "# Another plan\n\nSomething else entirely.\n")
 	p.Press("C-d", "C-d")
-	if text := p.WaitFor(contains("Rewritten after your comment", "Something else entirely.")); strings.Contains(text, ChangedBlockBar) || strings.Contains(text, "removed ›") {
-		t.Fatalf("a rewrite is marked block by block:\n%s", text)
+	if text := p.WaitFor(contains("Rewritten after your comment", "Something else entirely.")); strings.Contains(text, ChangedLineBar) || strings.Contains(text, "removed ›") {
+		t.Fatalf("a rewrite is marked line by line:\n%s", text)
 	}
 }
 
@@ -147,21 +147,21 @@ func TestApprovingAnOlderVersionShowsTheLatestFirstAndEnterApprovesIt(t *testing
 	}
 }
 
-func TestTheRoundsViewShowsEachCommentUnderItsBlockNewestFirstWithWhatItChanged(t *testing.T) {
+func TestTheRoundsViewShowsEachCommentUnderItsLineNewestFirstWithWhatItChanged(t *testing.T) {
 	p := paneReadingAnOlderVersion(t)
 	p.Resize(testWidth, 40)
 	p.commentOn(0, "and this?")
 	p.commentOn(2, "drop it")
-	p.Type("/rounds")
+	p.Type("/comments")
 	p.Press("Enter")
-	rows := strings.Split(p.WaitFor(contains("Comment 3 · waiting", "Comment 2 · Claude is on it", "Comment 1 · 2 blocks changed")), "\n")
+	rows := strings.Split(p.WaitFor(contains("Comment 3 · waiting", "Comment 2 · Claude is on it", "Comment 1 · 2 lines changed")), "\n")
 	order := []int{yOfRowWith(t, rows, "Comment 3"), yOfRowWith(t, rows, "Comment 2"), yOfRowWith(t, rows, "Comment 1")}
 	if !slices.IsSorted(order) {
 		t.Fatalf("the comments aren't newest first:\n%s", strings.Join(rows, "\n"))
 	}
 	first := order[2]
 	want := []string{
-		"Comment 1 · 2 blocks changed",
+		"Comment 1 · 2 lines changed",
 		"Keep the plan apart from the status.",
 		"▷ why apart?",
 		"changed",
@@ -179,10 +179,10 @@ func TestTheRoundsViewShowsEachCommentUnderItsBlockNewestFirstWithWhatItChanged(
 		t.Fatal("the old text isn't dim above the new, or the changed word doesn't stand out")
 	}
 	if attr := p.AttrOf(first+7, "Name of the file"); attr&Strike == 0 || attr&Dim == 0 {
-		t.Fatal("a removed block isn't dim and struck through")
+		t.Fatal("a removed line isn't dim and struck through")
 	}
 	if !strings.Contains(rows[order[0]+2], "▶ drop it") {
-		t.Fatalf("the comment waiting isn't under its block:\n%s", strings.Join(rows[order[0]:], "\n"))
+		t.Fatalf("the comment waiting isn't under its line:\n%s", strings.Join(rows[order[0]:], "\n"))
 	}
 }
 

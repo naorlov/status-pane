@@ -32,32 +32,32 @@ func RoundHeading(round rounds.Round, underReview bool, agentName string) string
 	case round.Answering():
 		state = "never marked answered"
 	default:
-		switch changes := comparePlans(*round.Start, *round.Result); {
-		case changes.Rewrite():
+		switch changes := comparePlans(*round.PlanBefore, *round.PlanAfter); {
+		case changes.IsRewrite():
 			state = "rewritten as a new plan"
 		case len(changes.Changes) == 0:
 			state = "the plan unchanged"
 		default:
-			state = countPhrase(len(changes.Changes), "block") + " changed"
+			state = countPhrase(len(changes.Changes), "line") + " changed"
 		}
 	}
 	return "Comment " + strconv.Itoa(round.Number) + " · " + state
 }
 
-// PlanBeforeHeading is the line a rewrite's plan before it is folded under.
-func PlanBeforeHeading(round rounds.Round) string {
+// PlanBeforeRewriteHeading is the line a rewrite's plan before it is folded under.
+func PlanBeforeRewriteHeading(round rounds.Round) string {
 	return "The plan before comment " + strconv.Itoa(round.Number)
 }
 
-// blockRow is a block of the plan as the plan view draws it, indented by indent.
-func blockRow(block, indent string, attr Attr) Row {
-	shown, style := plans.StyleLine(block, false)
+// lineRow is a line of the plan as the plan view draws it, indented by indent.
+func lineRow(line, indent string, attr Attr) Row {
+	shown, style := plans.StyleLine(line, false)
 	return Row{Text: indent + shown, Attr: styleAttr(style) | attr}
 }
 
-// RenderRounds is the rounds view of a plan: each comment on it, newest first, under the block it is
-// on as the user saw it, then what the agent changed for it: each block changed, its old text dim
-// above the new, the words that changed standing out; the blocks added; and the blocks removed, dim
+// RenderRounds is the rounds view of a plan: each comment on it, newest first, under the line it is
+// on as the user saw it, then what the agent changed for it: each line changed, its old text dim
+// above the new, the words that changed standing out; the lines added; and the lines removed, dim
 // and struck through. A rewrite's plan before it is folded under it.
 func RenderRounds(all []rounds.Round, numberedItems []string, options RoundsRenderOptions) RenderedPlan {
 	render := RenderedPlan{NumberedItems: numberedItems, Selected: options.Selected}
@@ -97,26 +97,26 @@ func RenderRounds(all []rounds.Round, numberedItems []string, options RoundsRend
 		if options.FoldedSections[title] {
 			continue
 		}
-		block := blockRow(round.Block, "  ", 0)
-		render.Rows = append(render.Rows, block)
+		commented := lineRow(round.Line, "  ", 0)
+		render.Rows = append(render.Rows, commented)
 		mark, attr := "▷", Pair(QueuedColor)|Dim
 		if round.Waiting() {
 			mark, attr = "▶", Pair(QueuedColor)
 		}
-		words := CommentByItem(round.Comment)[round.Block]
+		words := CommentByItem(round.Comment)[round.Line]
 		if words == "" {
-			words = cmp.Or(CommentByItem(round.Comment)[plans.ShortQuote(round.Block)], WithoutExpansions(round.Comment, nil))
+			words = cmp.Or(CommentByItem(round.Comment)[plans.ShortQuote(round.Line)], WithoutExpansions(round.Comment, nil))
 		}
-		render.Rows = append(render.Rows, Row{Text: strings.Repeat(" ", leadingSpaces(block.Text)+2) + mark + " " + words, Attr: attr})
+		render.Rows = append(render.Rows, Row{Text: strings.Repeat(" ", leadingSpaces(commented.Text)+2) + mark + " " + words, Attr: attr})
 		if !round.IsAnswered() {
 			continue
 		}
-		changes := comparePlans(*round.Start, *round.Result)
-		if changes.Rewrite() {
-			before := PlanBeforeHeading(round)
+		changes := comparePlans(*round.PlanBefore, *round.PlanAfter)
+		if changes.IsRewrite() {
+			before := PlanBeforeRewriteHeading(round)
 			selectable(Row{Text: "  " + before, Attr: Dim}, before, true)
 			if !options.FoldedSections[before] {
-				for _, row := range RenderPlan(*round.Start, nil, PlanRenderOptions{Selected: -1}).Rows {
+				for _, row := range RenderPlan(*round.PlanBefore, nil, PlanRenderOptions{Selected: -1}).Rows {
 					row.Text, row.Attr = "    "+row.Text, row.Attr|Dim
 					for i := range row.PrewrappedRows {
 						row.PrewrappedRows[i] = "    " + row.PrewrappedRows[i]
@@ -126,7 +126,7 @@ func RenderRounds(all []rounds.Round, numberedItems []string, options RoundsRend
 			}
 			continue
 		}
-		var changed, added, removed []rounds.BlockChange
+		var changed, added, removed []rounds.LineChange
 		for _, change := range changes.Changes {
 			switch change.Kind {
 			case rounds.Changed:
@@ -141,7 +141,7 @@ func RenderRounds(all []rounds.Round, numberedItems []string, options RoundsRend
 			label("changed")
 		}
 		for _, change := range changed {
-			oldRow, newRow := blockRow(change.Old, "    ", Dim), blockRow(change.New, "    ", 0)
+			oldRow, newRow := lineRow(change.Old, "    ", Dim), lineRow(change.New, "    ", 0)
 			oldShown, _ := plans.StyleLine(change.Old, false)
 			newShown, _ := plans.StyleLine(change.New, false)
 			if oldSpans, newSpans, ok := plans.ChangedSpans(oldShown, newShown); ok {
@@ -153,13 +153,13 @@ func RenderRounds(all []rounds.Round, numberedItems []string, options RoundsRend
 			label("added")
 		}
 		for _, change := range added {
-			render.Rows = append(render.Rows, blockRow(change.New, "    ", 0))
+			render.Rows = append(render.Rows, lineRow(change.New, "    ", 0))
 		}
 		if len(removed) > 0 {
 			label("removed")
 		}
 		for _, change := range removed {
-			render.Rows = append(render.Rows, blockRow(change.Old, "    ", Dim|Strike))
+			render.Rows = append(render.Rows, lineRow(change.Old, "    ", Dim|Strike))
 		}
 	}
 	if len(render.SelectableLines) > 0 && options.Selected >= len(render.SelectableLines) {

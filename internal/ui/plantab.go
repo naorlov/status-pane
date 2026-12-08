@@ -78,9 +78,9 @@ func (m *Model) readPlanFiles(f *frame, planFiles []string) {
 func (m *Model) readPlanText(f *frame) string {
 	agentName := m.agent.AgentName()
 	text := strings.ReplaceAll(NewPlanPrompt, "{agent}", agentName)
-	if held := f.planRounds.Held; held != nil && m.planUnderReviewShown(f) {
-		// The version the user is reading and commenting on, until they look at the changes.
-		text = held.Text
+	if pinned := f.planRounds.Pinned; pinned != nil && m.planUnderReviewShown(f) {
+		// The version the user is reading and commenting on, until they unpin it.
+		text = pinned.Text
 	} else if data, err := os.ReadFile(f.shownTextFile); err == nil {
 		text = string(data)
 	} else if f.planDraftShown {
