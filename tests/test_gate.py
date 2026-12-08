@@ -94,6 +94,19 @@ def test_a_line_saying_nothing_waits_is_no_question_and_blocks_the_turn(home: Pa
     assert "has a current step" in reason and "says under Waiting on you that nothing waits (`Nothing at the moment`)" in reason
 
 
+def test_a_plan_numbered_as_a_decided_one_is_named_so_the_agent_moves_it_where_the_pane_shows_it(home: Path) -> None:
+    status_file(home).write_text(FINISHED_STATUS)
+    mark_waiter_running(home)
+    misnamed = status_file(home).with_suffix(".plan.2")
+    misnamed.write_text("# Plan\n")
+    status_file(home).with_suffix(".plan.1.approved").write_text("# Plan\n")
+    status_file(home).with_suffix(".plan.draft.3").write_text("thoughts\n")
+    transcript = claude_transcript(home, ("Write", {"file_path": str(status_file(home))}))
+    reason = claude_block_reason(run_gate(home, {"transcript_path": str(transcript)}))
+    assert f"The plan {misnamed} has a name the pane doesn't show" in reason and f"goes in {status_file(home).with_suffix('.plan')}" in reason
+    assert "approved" not in reason and "draft" not in reason
+
+
 def test_queued_requests_are_handed_over_and_the_inbox_emptied(home: Path) -> None:
     status_file(home).write_text(FINISHED_STATUS)
     mark_waiter_running(home)

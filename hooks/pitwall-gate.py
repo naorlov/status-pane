@@ -19,6 +19,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import NamedTuple
@@ -207,6 +208,13 @@ def block_reasons(agent, hook_input: dict, path: Path) -> list[str]:
             "If you need something from the user, ask it under Waiting on you, as a question with its "
             "options; if the step waits on background work, say so in its substep and finish. Never "
             "write under Waiting on you that nothing is needed."
+        )
+    # A plan named as the pane names decided ones, <id>.plan.<n>, which it never shows for review.
+    for misnamed in sorted(file for file in path.parent.glob(f"{path.stem}.plan.*") if re.fullmatch(rf"{re.escape(path.stem)}\.plan\.\d+", file.name)):
+        reasons.append(
+            f"The plan {misnamed} has a name the pane doesn't show. A plan for review always goes in "
+            f"{path.with_suffix('.plan')}, even after other plans were decided: the pane numbers a plan "
+            "itself once it is decided. Move it there with Bash mv, unless a plan is already under review there."
         )
     if status.nothing_waits_lines:
         reasons.append(

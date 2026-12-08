@@ -43,8 +43,9 @@ A handoff or summary written for a later session ends with the status file copie
 word, so the agreed steps survive a restart.
 
 When the user asks for a plan to review, or a design should be agreed before you build it, write
-it as markdown, ADR-like (context, decision, consequences), to `~/.local/state/pitwall/<session id>.plan`
-and keep the status file current as usual. The pane shows the plan in place of the status, and the
+it as markdown, ADR-like (context, decision, consequences), to `~/.local/state/pitwall/<session id>.plan`,
+always that name, even after earlier plans were decided: the pane numbers a plan once it is decided. Keep
+the status file current as usual. The pane shows the plan in place of the status, and the
 user comments on its lines: a comment arrives as a request whose `@N` is followed by the plan line
 it is about, cut to its first sentence when it is long. Answer it by editing the plan, or with a question. Ask either under Waiting on you, or
 as a `- [ ]` item in the plan's `## Open questions` section, ticked `- [x]` once settled; the pane
