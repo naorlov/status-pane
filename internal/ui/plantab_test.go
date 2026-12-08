@@ -247,7 +247,7 @@ func TestShiftArrowsInAPlanGoFromSectionToSection(t *testing.T) {
 }
 
 func TestLeftFocusesTheListOfPlansBesideAPlan(t *testing.T) {
-	p := newTestPane(t)
+	p := newTestPaneInItsOwnHome(t)
 	p.WriteSteps(2, "")
 	t.Setenv("PITWALL_DIFF", "wide")
 	p.Open()
@@ -346,8 +346,8 @@ func TestANumberedPlanListShowsOneItemPerLine(t *testing.T) {
 	}
 }
 
-func longPlanPane(t *testing.T, lines int) *testPane {
-	p := newTestPane(t)
+// showLongPlan opens p on a plan of lines numbered lines.
+func showLongPlan(p *testPane, lines int) *testPane {
 	p.WriteSteps(2, "")
 	p.Open()
 	var plan strings.Builder
@@ -361,8 +361,9 @@ func longPlanPane(t *testing.T, lines int) *testPane {
 }
 
 func TestWithCentredScrollingTheSelectedPlanLineStaysInTheMiddleUntilTheEnd(t *testing.T) {
+	p := newTestPaneInItsOwnHome(t)
 	t.Setenv("PITWALL_SCROLL", "centre")
-	p := longPlanPane(t, 40)
+	showLongPlan(p, 40)
 	selectedY := func() int {
 		p.Rows()
 		return p.highlightedYs()[0]
@@ -386,7 +387,7 @@ func TestWithCentredScrollingTheSelectedPlanLineStaysInTheMiddleUntilTheEnd(t *t
 }
 
 func TestPageDownMovesTheSelectionAPageAndTheArrowsGoOnFromThere(t *testing.T) {
-	p := longPlanPane(t, 60)
+	p := showLongPlan(newTestPane(t), 60)
 	selectedLine := func() int {
 		fields := strings.Fields(p.HighlightedRows()[0])
 		n, _ := strconv.Atoi(fields[len(fields)-1])

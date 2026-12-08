@@ -300,7 +300,7 @@ func (p *testPane) Append(path, text string) {
 }
 
 func TestAKimiSessionIsFollowedThroughItsPresenceFileAndTranscriptAndOnToANewSession(t *testing.T) {
-	p := newTestPane(t)
+	p := newTestPaneInItsOwnHome(t)
 	first, second := "session_11111111-1111-1111-1111-111111111111", "session_22222222-2222-2222-2222-222222222222"
 	stateDir := filepath.Dir(p.StatusFile())
 	p.Write(filepath.Join(stateDir, first+".md"), "# Goal\nParse the logs\n\n# Steps\n- [>] Read them\n")
@@ -331,11 +331,10 @@ func TestAKimiSessionIsFollowedThroughItsPresenceFileAndTranscriptAndOnToANewSes
 
 func TestThePaneFollowsTheTranscriptWhenItMovesToAnotherProject(t *testing.T) {
 	p := paneWithThirtySteps(t)
-	projects := filepath.Join(p.home, ".claude", "projects")
-	transcript := filepath.Join(projects, "-some-project", testSession+".jsonl")
+	transcript := p.Transcript("-some-project")
 	p.Write(transcript, `{"type":"custom-title","customTitle":"Before cd","sessionId":"test"}`+"\n")
 	p.WaitFor(func(string) bool { return p.Title() == "Before cd" })
-	moved := filepath.Join(projects, "-other-project", testSession+".jsonl")
+	moved := p.Transcript("-other-project")
 	os.MkdirAll(filepath.Dir(moved), 0o755)
 	if err := os.Rename(transcript, moved); err != nil {
 		t.Fatal(err)
@@ -345,7 +344,7 @@ func TestThePaneFollowsTheTranscriptWhenItMovesToAnotherProject(t *testing.T) {
 }
 
 func TestThePaneAndItsInboxSwitchToTheNewSessionAfterClear(t *testing.T) {
-	p := newTestPane(t)
+	p := newTestPaneInItsOwnHome(t)
 	p.WriteSteps(3, "")
 	record := filepath.Join(p.home, ".claude", "sessions", "123.json")
 	p.Write(record, `{"pid":123,"sessionId":"test"}`)
@@ -561,7 +560,7 @@ func TestAnItemThatMentionsAnImageIsQuotedAsWritten(t *testing.T) {
 func TestAPastedImageFilePathBecomesAnImagePlaceholder(t *testing.T) {
 	p := newTestPane(t)
 	p.WriteSteps(2, "")
-	image := filepath.Join(p.home, "rex-clipboard-1.png")
+	image := filepath.Join(p.dir, "rex-clipboard-1.png")
 	p.Write(image, "\x89PNG from rex")
 	p.Open()
 	p.Type("see " + image + " here")
@@ -667,7 +666,9 @@ func TestTheStatusStopsUpdatingWhileTheLineHasAnAtSign(t *testing.T) {
 }
 
 func TestTheFooterSaysWhetherClaudeIsWorkingOrIdle(t *testing.T) {
-	p := paneWithThirtySteps(t)
+	p := newTestPaneInItsOwnHome(t)
+	p.WriteSteps(30, "")
+	p.Open()
 	record := filepath.Join(p.home, ".claude", "sessions", "123.json")
 	p.Write(record, `{"pid":123,"sessionId":"test","status":"busy"}`)
 	p.WaitFor(contains("Claude is working"))
@@ -698,7 +699,7 @@ func TestSlashPauseAsksForAPauseAndSlashResumeEndsIt(t *testing.T) {
 const selectionStatus = "# Goal\nG\n\n# Waiting on you\n- Pick one:\n  - red\n  - blue\n\n# Steps\n- [x] A\n- [x] B\n- [x] C\n- [>] D\n  - [ ] D1\n- [ ] E\n"
 
 func selectingPane(t *testing.T) *testPane {
-	p := newTestPane(t)
+	p := newTestPaneInItsOwnHome(t)
 	p.Write(p.StatusFile(), selectionStatus)
 	t.Setenv("PITWALL_SELECTION", "on")
 	return p.Open()
@@ -805,4 +806,16 @@ func TestANothingWaitsItemIsHiddenAndNotCountedButAnOptionSayingNoneIsKept(t *te
 	if !strings.Contains(text, "Status ·1") || !strings.Contains(text, "None") || strings.Contains(text, "Nothing.") {
 		t.Fatalf("wrong items or count:\n%s", text)
 	}
+}
+
+func TestWithSelectionOnACommentTypedStraightAfterAReferenceDropsTheReference(t *testing.T) {
+	p := selectingPane(t)
+	p.Type("@6why?")
+	p.WaitFor(contains("❯ why?"))
+	if strings.Contains(p.Text(), "@6") || !p.highlights("D1") {
+		t.Fatalf("the reference wasn't taken as a selection:\n%s", p.Text())
+	}
+	p.Press("Enter")
+	p.WaitFor(contains("▶ why?"))
+	p.inboxIs(`@6 ("D1") why?` + "\n")
 }

@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,44 +17,101 @@ import (
 	"pitwall/internal/state"
 )
 
-const testSession = "test"
-
 const testWidth, testHeight = 60, 17
 
-// testPane is the viewer as tests/test_viewer.py's tmux pane runs it, without the terminal: in a home
-// of its own, 60 columns by 17 rows, its keys decoded from the bytes the terminal would send, and its
-// screen read off the frame, which is drawn again each time it is read, as the half-second tick would.
+// testPane is the viewer as tests/test_viewer.py's tmux pane runs it, without the terminal: 60 columns
+// by 17 rows, its keys decoded from the bytes the terminal would send, and its screen read off the
+// frame, which is drawn again each time it is read, as the half-second tick would.
 type testPane struct {
-	t     *testing.T
-	home  string
-	model *Model
-	// How far the pane's clock runs ahead of the real one.
-	ahead time.Duration
+	t *testing.T
+	// The pane's $HOME, and a directory of the test's own for what it works on, such as a repo.
+	home, dir string
+	session   string
+	model     *Model
+	// How far the pane's clock runs ahead of the real one; the changes are read in the background on it.
+	ahead atomic.Int64
 }
 
-// newTestPane makes the pane's home, with the state dir and the session's files still to write; Open
-// starts the pane on them.
+// sharedHome is the $HOME of the panes that run in parallel, each on a session of its own.
+var sharedHome string
+
+var sessionCount atomic.Int64
+
+func TestMain(m *testing.M) {
+	home, err := os.MkdirTemp("", "pitwall-ui-test")
+	if err == nil {
+		sharedHome, err = filepath.EvalSymlinks(home)
+	}
+	if err == nil {
+		err = makeHome(sharedHome)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	// Off the user's settings, and off the repo the tests run in: git exports GIT_DIR inside a hook,
+	// which would send the pane's git to the wrong repo.
+	for _, name := range []string{
+		"PITWALL_DIFF", "PITWALL_SELECTION", "PITWALL_SCROLL", "PITWALL_SIDE_BY_SIDE", "PITWALL_REVIEW_IN_STATUS", "KIMI_CODE_HOME",
+		"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+		"GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CEILING_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+	} {
+		os.Unsetenv(name)
+	}
+	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	os.Setenv("HOME", sharedHome)
+	os.Setenv("XDG_STATE_HOME", "")
+	// Keeps the tests' questions and plans from reaching the real notification centre.
+	os.Setenv("PITWALL_NOTIFY", "off")
+	os.Setenv("REX_BLOCK", "")
+	code := m.Run()
+	os.RemoveAll(sharedHome)
+	os.Exit(code)
+}
+
+func makeHome(home string) error {
+	for _, dir := range []string{".local/state/pitwall", ".claude", "bin"} {
+		if err := os.MkdirAll(filepath.Join(home, dir), 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// newTestPane makes a pane on a session of its own, with its files still to write, in parallel with
+// the other tests; Open starts it on them.
 func newTestPane(t *testing.T) *testPane {
 	t.Helper()
-	home, err := filepath.EvalSymlinks(t.TempDir())
+	t.Parallel()
+	return &testPane{t: t, home: sharedHome, dir: resolvedTempDir(t), session: fmt.Sprintf("test-%d", sessionCount.Add(1))}
+}
+
+// newTestPaneInItsOwnHome makes a pane in a $HOME of its own, for a test that sets the environment,
+// such as a PITWALL_ setting or a command first on PATH, or writes what any session in the home would
+// see, such as .claude/sessions or ~/.kimi-code. It runs alone, not in parallel.
+func newTestPaneInItsOwnHome(t *testing.T) *testPane {
+	t.Helper()
+	home := resolvedTempDir(t)
+	if err := makeHome(home); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	// Commands in the home's bin, such as a fake osascript, come before the real ones.
+	t.Setenv("PATH", filepath.Join(home, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return &testPane{t: t, home: home, dir: home, session: "test"}
+}
+
+func resolvedTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, dir := range []string{".local/state/pitwall", ".claude", "bin"} {
-		if err := os.MkdirAll(filepath.Join(home, dir), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_STATE_HOME", "")
-	// Commands in the home's bin, such as a fake osascript, come before the real ones.
-	t.Setenv("PATH", filepath.Join(home, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("PITWALL_NOTIFY", "off")
-	t.Setenv("REX_BLOCK", "")
-	return &testPane{t: t, home: home}
+	return dir
 }
 
-func (p *testPane) StatusFile() string { return state.StatusFile(testSession) }
+func (p *testPane) StatusFile() string { return state.StatusFile(p.session) }
 
 // SessionFile is the session's file beside its status file with suffix, such as ".plan".
 func (p *testPane) SessionFile(suffix string) string { return state.WithSuffix(p.StatusFile(), suffix) }
@@ -94,7 +152,7 @@ func (p *testPane) WriteSteps(count int, waiting string) {
 	p.Write(p.StatusFile(), text.String())
 }
 
-// FakeCommand puts a shell script called name first on the pane's PATH.
+// FakeCommand puts a shell script called name first on the PATH of a pane in its own home.
 func (p *testPane) FakeCommand(name, script string) {
 	p.t.Helper()
 	path := filepath.Join(p.home, "bin", name)
@@ -104,12 +162,17 @@ func (p *testPane) FakeCommand(name, script string) {
 	}
 }
 
-// Open starts the pane on the session's files, as `pitwall test` does, or again, as after a restart.
-func (p *testPane) Open() *testPane { return p.OpenSession(testSession) }
+// Transcript is where Claude keeps the session's transcript when it works in project.
+func (p *testPane) Transcript(project string) string {
+	return filepath.Join(p.home, ".claude", "projects", project, p.session+".jsonl")
+}
+
+// Open starts the pane on the session's files, as `pitwall <session>` does, or again, as after a restart.
+func (p *testPane) Open() *testPane { return p.OpenSession(p.session) }
 
 func (p *testPane) OpenSession(id string) *testPane {
 	p.model = New(state.StatusFile(id))
-	p.model.now = func() time.Time { return time.Now().Add(p.ahead) }
+	p.model.now = func() time.Time { return time.Now().Add(time.Duration(p.ahead.Load())) }
 	p.send(tea.WindowSizeMsg{Width: testWidth, Height: testHeight})
 	return p
 }
@@ -118,7 +181,7 @@ func (p *testPane) OpenSession(id string) *testPane {
 func (p *testPane) Resize(width, height int) { p.send(tea.WindowSizeMsg{Width: width, Height: height}) }
 
 // Advance moves the pane's clock on by d.
-func (p *testPane) Advance(d time.Duration) { p.ahead += d }
+func (p *testPane) Advance(d time.Duration) { p.ahead.Add(int64(d)) }
 
 func (p *testPane) send(msg tea.Msg) { p.model.Update(msg) }
 
