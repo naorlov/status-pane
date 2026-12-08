@@ -274,7 +274,7 @@ class ChangesTabFile:
 SCOPES = ("since_review", "uncommitted", "commits", "branch")
 SCOPE_TITLES = {"since_review": "Since review", "uncommitted": "Uncommitted", "commits": "Commits", "branch": "Branch"}
 # What the Branch scope compares a repo with when /base hasn't named a ref, the first the repo has.
-DEFAULT_BASES = ("main", "master")
+DEFAULT_BASE_BRANCHES = ("main", "master")
 
 
 def reviewed_versions(status_file: Path) -> dict[str, str]:
@@ -416,7 +416,7 @@ class SessionChanges:
     def branch_base_of(self, root: Path) -> tuple[str, str]:
         """The ref the Branch scope compares the repo with, and where HEAD forked from it; the merge base is "" if the repo has no such ref."""
         remote_default = git(root, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD").strip()
-        candidates = [self.base_ref] if self.base_ref else [*DEFAULT_BASES, remote_default]
+        candidates = [self.base_ref] if self.base_ref else [*DEFAULT_BASE_BRANCHES, remote_default]
         for ref in filter(None, candidates):
             if merge_base := git(root, "merge-base", ref, "HEAD").strip():
                 return ref, merge_base

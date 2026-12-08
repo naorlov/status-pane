@@ -1937,7 +1937,7 @@ def test_ctrl_s_shows_the_uncommitted_changes_the_commits_then_the_branch(home: 
         text = pane.wait_for(lambda text: "Commits in 1 repo" in text and session_commit in text and "Add the parser" in text)
         # The commit the session started from shows too, as context.
         assert "Before the session" in text
-        # The repo's own branch, main or master as git's config names it, so only what is uncommitted differs.
+        # The repo's initial branch, main or master as init.defaultBranch names it, so only what is uncommitted differs.
         pane.press("Down", "C-y", "C-s")
         pane.wait_for(lambda text: re.search(r"Since ma(in|ster) · 2 files · \+1 −0", text))
         pane.press("C-s")
@@ -1961,7 +1961,7 @@ def test_a_commit_message_too_long_for_the_pane_wraps_with_the_graph_line_carrie
         pane.close()
 
 
-def test_the_branch_scope_shows_what_differs_from_main_and_slash_base_picks_another_ref(home: Path) -> None:
+def test_the_branch_scope_falls_back_to_master_and_slash_base_picks_another_ref(home: Path) -> None:
     write_steps(home, 2)
     repo, _ = session_with_changes(home)
 
