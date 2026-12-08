@@ -13,20 +13,34 @@ import (
 	"pitwall/internal/rounds"
 )
 
-// queuePlanComment keeps a comment on the plan under review, as the Plan tab shows it, as a round for
-// the pane to hand over in its turn, and says whether it did.
+// queuePlanComment keeps a comment on a line of the plan under review, as the Plan tab shows it, as a
+// round for the pane to hand over in its turn, and says whether it did. From the view of what each
+// comment changed, the plan shown is the version pinned, else the latest.
 func (m *Model) queuePlanComment(sent string) bool {
 	f := &m.frame
-	if !m.planUnderReviewShown(f) || f.document == nil {
+	var shown string
+	switch {
+	case m.planUnderReviewShown(f) && f.document != nil:
+		shown = *f.document
+	case m.tab == "Plan" && f.roundsShown && f.planUnderReview && f.shownPlanFile == f.planFile:
+		text, err := os.ReadFile(f.planFile)
+		if err != nil {
+			return false
+		}
+		shown = string(text)
+		if f.planRounds.Pinned != nil {
+			shown = f.planRounds.Pinned.Text
+		}
+	default:
 		return false
 	}
 	// Not a line removed, which the plan view shows too.
-	line := commentedLine(sent, selectablePlanLines(*f.document))
+	line := commentedLine(sent, selectablePlanLines(shown))
 	if line == "" {
 		return false
 	}
 	r := rounds.Read(f.planFile)
-	r.Queue(sent, line, *f.document, rounds.AnsweredNumbers(m.path), m.now())
+	r.Queue(sent, line, shown, rounds.AnsweredNumbers(m.path), m.now())
 	return r.Write(f.planFile) == nil
 }
 

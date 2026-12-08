@@ -239,7 +239,7 @@ func TestARewriteFoldsThePlanBeforeItInTheRoundsViewAndRightOpensIt(t *testing.T
 	if strings.Contains(text, "Decision") {
 		t.Fatalf("the plan before is open:\n%s", text)
 	}
-	p.Press("Down", "Right")
+	p.Press("Down", "Down", "Right")
 	p.WaitFor(contains("Decision", "Keep every approved plan?"))
 	p.Press("S-Left")
 	if text := p.WaitFor(func(text string) bool { return !strings.Contains(text, "Decision") }); !strings.Contains(text, "The plan before comment 1") {
@@ -353,4 +353,34 @@ func TestReviewAllInThePlanTabReviewsEveryMarkedLine(t *testing.T) {
 	if text := p.Text(); strings.Contains(text, "/review-all") && strings.Contains(text, "Mark every") {
 		t.Fatalf("/review-all is offered with nothing to review:\n%s", text)
 	}
+}
+
+func TestEveryLineInTheRoundsViewCanBeSelectedAndCommentedOn(t *testing.T) {
+	p := paneReadingAnOlderVersion(t)
+	p.Resize(testWidth, 40)
+	// Unpinned, so the plan has the new text and not the old.
+	p.Press("C-d", "C-d")
+	p.WaitFor(contains("Your 1 comment changed 2 lines"))
+	p.Press("C-d")
+	p.WaitFor(contains("Comment 1 · 2 lines changed"))
+	p.Press("Down", "Down")
+	p.Type("why was it?")
+	p.Press("Enter")
+	p.Text()
+	p.inboxIs(`@3 ("Keep the plan apart from the status.") why was it?` + "\n")
+	state.TakeInbox(p.StatusFile())
+
+	p.Press("Down", "Down")
+	if !p.isSelected("Name of the file") {
+		t.Fatalf("a removed line in the rounds view can't be selected:\n%s", p.Text())
+	}
+	p.Press("Up")
+	p.Type("good")
+	p.Press("Enter")
+	p.Text()
+	r := rounds.Read(p.SessionFile(".plan"))
+	if len(r.Rounds) != 2 || r.Rounds[1].Line != "Keep the plan apart from the status file." {
+		t.Fatalf("a comment on a line the plan has isn't a plan comment: %+v", r.Rounds)
+	}
+	p.inboxIs(`@plan-comment 2: @4 ("Keep the plan apart from the status file.") good` + "\n")
 }

@@ -58,7 +58,8 @@ func lineRow(line, indent string, attr Attr) Row {
 // RenderRounds is the rounds view of a plan: each comment on it, newest first, under the line it is
 // on as the user saw it, then what the agent changed for it: each line changed, its old text dim
 // above the new, the words that changed standing out; the lines added; and the lines removed, dim
-// and struck through. A rewrite's plan before it is folded under it.
+// and struck through. A rewrite's plan before it is folded under it. Every line can be selected, as
+// in the plan; the headings fold.
 func RenderRounds(all []rounds.Round, numberedItems []string, options RoundsRenderOptions) RenderedPlan {
 	render := RenderedPlan{NumberedItems: numberedItems, Selected: options.Selected}
 	heading := -1
@@ -98,7 +99,7 @@ func RenderRounds(all []rounds.Round, numberedItems []string, options RoundsRend
 			continue
 		}
 		commented := lineRow(round.Line, "  ", 0)
-		render.Rows = append(render.Rows, commented)
+		selectable(commented, round.Line, false)
 		mark, attr := "▷", Pair(QueuedColor)|Dim
 		if round.Waiting() {
 			mark, attr = "▶", Pair(QueuedColor)
@@ -148,19 +149,20 @@ func RenderRounds(all []rounds.Round, numberedItems []string, options RoundsRend
 			if oldSpans, newSpans, ok := plans.ChangedSpans(oldShown, newShown); ok {
 				oldRow.Text, newRow.Text = withSpansMarked(oldRow.Text, oldSpans, 4), withSpansMarked(newRow.Text, newSpans, 4)
 			}
-			render.Rows = append(render.Rows, oldRow, newRow)
+			selectable(oldRow, change.Old, false)
+			selectable(newRow, change.New, false)
 		}
 		if len(added) > 0 {
 			label("added")
 		}
 		for _, change := range added {
-			render.Rows = append(render.Rows, lineRow(change.New, "    ", 0))
+			selectable(lineRow(change.New, "    ", 0), change.New, false)
 		}
 		if len(removed) > 0 {
 			label("removed")
 		}
 		for _, change := range removed {
-			render.Rows = append(render.Rows, lineRow(change.Old, "    ", Dim|Strike))
+			selectable(lineRow(change.Old, "    ", Dim|Strike), change.Old, false)
 		}
 	}
 	if len(render.SelectableLines) > 0 && options.Selected >= len(render.SelectableLines) {

@@ -892,7 +892,7 @@ func (m *Model) footerKeys(f *frame) []string {
 	case f.planDraftShown:
 		keys = []string{"Enter edits", "Ctrl+A ready", "← plans"}
 	case f.roundsShown:
-		keys = []string{"↑↓ pick", "Shift+←→ fold", "Ctrl+D back to the plan"}
+		keys = []string{"↑↓ pick", "type to comment", "Shift+←→ fold", "Ctrl+D back to the plan"}
 	case m.thoughtsShownFor != "":
 		keys = []string{"Ctrl+R select", "Ctrl+G back to the plan", "← plans"}
 		if f.selecting {

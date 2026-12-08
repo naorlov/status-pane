@@ -200,7 +200,8 @@ reading, so it doesn't change under you while you read on and comment: "Reading 
 place of the plan: each comment, newest first, under the line it was on as you saw it, then what the agent
 changed for it: each line changed, its old text dimmed above the new and the words that changed on red in
 the old and on green in the new; the lines added; and the lines removed, dimmed and struck through. A comment still being answered or
-waiting its turn says so. Ctrl+D again shows the plan as it is now, every line changed since you last
+waiting its turn says so. Every line there can be selected, as in the plan: a comment on one the plan has is a
+comment on the plan, and on any other an ordinary request quoting it. Ctrl+D again shows the plan as it is now, every line changed since you last
 reviewed it with a bar in the margin, its changed words on green, and the lines removed where they were, red
 and struck through: "Your 7 comments changed 9 lines". A line that only moved isn't a change. Ctrl+Y marks
 the selected line reviewed, which drops its mark, and moves on to the next one marked; `/review-all` marks
