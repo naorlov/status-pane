@@ -73,7 +73,8 @@ for the rest.
 
 `/dev-update` builds `pitwall` again in the clone it was built in and restarts the pane on it,
 keeping the view, the selection, folds and the line being typed. Code that fails to build leaves
-the pane running and shows the error.
+the pane running and shows the error. `SIGUSR1` does the same, so a script can reload every open
+pane.
 
 ## Centred scrolling
 

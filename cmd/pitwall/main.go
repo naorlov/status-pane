@@ -6,9 +6,11 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -93,8 +95,16 @@ func view(sessionID string) int {
 		return 1
 	}
 	model := ui.New(path)
+	program := tea.NewProgram(model)
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGUSR1)
+	go func() {
+		for range signals {
+			program.Send(ui.DevUpdateMsg{})
+		}
+	}()
 	// A terminal that hung up fails the last write, and has nobody left to tell.
-	if _, err := tea.NewProgram(model).Run(); err != nil && !ui.TerminalHungUp() {
+	if _, err := program.Run(); err != nil && !ui.TerminalHungUp() {
 		fmt.Fprintln(os.Stderr, "pitwall:", err)
 		return 1
 	}

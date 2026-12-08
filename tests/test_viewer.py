@@ -1682,6 +1682,23 @@ def test_dev_update_builds_the_viewer_again_and_restarts_it_keeping_what_it_show
         pane.close()
 
 
+def test_sigusr1_builds_the_viewer_again_and_restarts_it_as_dev_update_does(tmp_path: Path, home: Path) -> None:
+    clone = copy_go_module_into(tmp_path / "clone")
+    go = go_environment()
+    subprocess.run(["go", "build", "-o", "build/pitwall", "./cmd/pitwall"], cwd=clone, env={**os.environ, **go}, check=True)
+    labels = clone / "internal" / "plans" / "files.go"
+    write_steps(home, 2)
+    pane = Pane(home, viewer=clone / "build" / "pitwall", extra_env="REX_BLOCK= " + " ".join(f"{name}={shlex.quote(value)}" for name, value in go.items() if name != "PATH"))
+    status_file(home).with_suffix(".plan").write_text(PLAN)
+    try:
+        pane.wait_for(lambda text: "Under review · Plan" in text)
+        labels.write_text(labels.read_text().replace('"Under review"', '"In review"'))
+        os.kill(int(pane.tmux("display-message", "-p", "#{pane_pid}")), signal.SIGUSR1)
+        pane.wait_for(lambda text: "In review · Plan" in text, seconds=60)
+    finally:
+        pane.close()
+
+
 def session_with_changes(home: Path, subject: str = "Add the parser") -> tuple[Path, str]:
     """A repo with a commit from before the session, one made in it, an edit and a new file; the session's transcript."""
     repo = home / "repo"

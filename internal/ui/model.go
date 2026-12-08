@@ -239,6 +239,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.MouseMsg:
 		m.mouse(msg)
+	case DevUpdateMsg:
+		m.pendingBuild = true
 	case builtMsg:
 		if msg.errorLines == nil {
 			m.reload()

@@ -81,6 +81,9 @@ func (m *Model) RestartIfReloadRequested() error {
 	return syscall.Exec(executable, os.Args, os.Environ())
 }
 
+// DevUpdateMsg asks the pane to build its code again and restart on it, as /dev-update does.
+type DevUpdateMsg struct{}
+
 // builtMsg is how building the pane's code again went: the build's last lines when it failed.
 type builtMsg struct{ errorLines []string }
 
