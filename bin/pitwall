@@ -2279,7 +2279,7 @@ HELP_TEXT = [
     "@N names item N, so the request keeps meaning it after the plan changes. Tab answers a question under Waiting on you.",
     "When Claude writes a plan for review, it shows here in place of the status: ↑↓ pick a line, and what you type is a comment on it. /approve hands the plan back to be implemented.",
     "+ New plan in the list of plans, or /new-plan, opens a draft to write your thoughts for a plan in, saved as you type; Esc leaves the text for the commands, and Ctrl+A or /ready hands it to Claude to make a plan of.",
-    "Later holds ideas put off for later in this repo, as a list saved as you type: Enter starts the next idea, Tab makes a line a detail of the one above, and Ctrl+A moves the idea at the caret into a new draft. /stash in a draft puts it there.",
+    "Later holds ideas put off for later in this repo, as a list saved as you type: Enter starts the next idea, Tab makes a line a detail of the one above, and Ctrl+A moves the idea at the caret into a new draft. Ctrl+R or Esc goes to the input line for requests and commands. /stash in a draft puts it there.",
     "Typing / lists the commands. /shortcuts lists the keys.",
 ]
 SHORTCUTS_TEXT = [
@@ -2297,7 +2297,7 @@ SHORTCUTS_TEXT = [
     "Ctrl+G      a plan's thoughts, the draft it was made from, and back",
     "In a draft  Ctrl+←→ a word, Home/End, Ctrl+W/Ctrl+K delete, Tab/Shift+Tab indent an item, Esc to the commands",
     "Ctrl+T      the next tab: Status, Plan, Changes, Later; or ↑ from the first line, then ←→",
-    "Ctrl+R      switch the tab between selecting lines and typing requests",
+    "Ctrl+R      switch the tab between selecting lines and typing requests; in Later, between the list and the input line",
     "Ctrl+↑↓     earlier requests, in either mode; ↑↓ too while typing; /history lists them",
     "Ctrl+F      the file list beside a diff, or the list of plans beside a plan, and back; ← and → too",
     "Ctrl+B      show or hide the list beside a diff or a plan; a click on ◀ or its divider too",
@@ -3465,9 +3465,9 @@ def main(screen: curses.window) -> None:
             elif new_plan_shown:
                 keys = ["Enter or → opens a draft", "← plans"]
             elif later_shown and editor_shown and typing_in_draft:
-                keys = ["Esc commands", "Ctrl+A to a plan draft", "Tab makes it a detail"]
+                keys = ["Ctrl+R requests and commands", "Ctrl+A to a plan draft", "Tab makes it a detail"]
             elif later_shown and editor_shown:
-                keys = ["Enter edits", "Ctrl+A to a plan draft", "/drop"]
+                keys = ["typing sends a request", "Ctrl+R back to the list", "/drop"]
             elif plan_draft_shown and typing_in_draft:
                 keys = ["Esc commands", "Ctrl+A ready", "Tab indents an item", "← at the start: plans"]
             elif plan_draft_shown:
@@ -3541,7 +3541,7 @@ def main(screen: curses.window) -> None:
                 screen.addstr(y, 0, text, attr)
         # The selected line shows where a comment goes; the cursor shows only once one is typed.
         try:
-            curses.curs_set(0 if typing_inline and not comment_rows or editor_layout and not typing_in_draft else 1)
+            curses.curs_set(0 if typing_inline and not comment_rows or editor_layout and draft_editor.has_focus and not typing_in_draft else 1)
         except curses.error:
             pass
         if editor_layout and typing_in_draft:
@@ -3713,16 +3713,6 @@ def main(screen: curses.window) -> None:
                 line.draft = commands[command_choice][0] + " "
                 line.cursor = len(line.draft)
                 line.save_draft()
-            elif later_shown and key in ("\r", "\n", curses.KEY_ENTER) and line.draft.strip() and not line.draft.startswith("/"):
-                # Typed in the input line, an idea goes at the end of the list, and the text has the focus again.
-                if ideas_dir is None:
-                    text_box = ("Can't add the idea yet", ["The session's repo isn't known yet."])
-                else:
-                    add_idea(ideas_dir, line.draft.strip())
-                    line.draft, line.cursor = "", 0
-                    line.save_draft()
-                    if draft_editor:
-                        draft_editor.has_focus = True
             elif key in ("\r", "\n", curses.KEY_ENTER) and (
                 command := commands[command_choice][0] if commands else next((name for name, _ in slash_commands(plan_under_review and shown_plan_file == plan_file, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued), plan_draft_shown, has_thoughts, later_shown, bool(caret_idea_file)) if line.draft.split(" ")[0] == name), None)
             ):
@@ -3947,8 +3937,8 @@ def main(screen: curses.window) -> None:
             elif new_plan_shown and isinstance(key, str) and key.isprintable() and not (line.draft or key).startswith("/"):
                 # + New plan takes no request: it has to be opened first.
                 pass
-            elif editor_shown and key in ("\r", "\n", curses.KEY_ENTER) and not line.draft.startswith("/"):
-                # Back into the text; what was typed in the input line goes in at the caret.
+            elif editor_shown and key in ("\r", "\n", curses.KEY_ENTER) and not line.draft.startswith("/") and (plan_draft_shown or not line.draft.strip()):
+                # Back into the text; in a draft, what was typed in the input line goes in at the caret.
                 if line.draft.strip():
                     draft_editor.insert(line.draft)
                     unsaved_new_draft = unsaved_new_draft if draft_editor.file.exists() else draft_editor.file
@@ -4039,6 +4029,9 @@ def main(screen: curses.window) -> None:
                         blobs = {(change_line.root, file): git(change_line.root, "rev-parse", "-q", "--verify", f"{change_line.opens}:{file}").strip() for file in touched}
                         mark_reviewed_now({key: blob for key, blob in blobs.items() if blob})
                 session_changes.read_at = 0
+            elif key == "\x12" and later_shown and draft_editor and not tabs_focused:
+                # Between the list and the input line, where a line is a request to the agent or a command.
+                draft_editor.has_focus = not draft_editor.has_focus
             elif key == "\x12":
                 # From a list or the tabs, to the input line; else between it and selecting lines.
                 if list_focused or plan_list_focused or tabs_focused:

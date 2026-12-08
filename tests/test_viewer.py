@@ -73,6 +73,9 @@ class Pane:
     def input_line(self) -> str:
         return next(row for row in self.rows() if row.startswith("❯")).rstrip()
 
+    def cursor_shown(self) -> bool:
+        return self.tmux("display-message", "-p", "#{cursor_flag}").strip() == "1"
+
     def cursor(self) -> tuple[int, int]:
         x, y = self.tmux("display-message", "-p", "#{cursor_x} #{cursor_y}").split()
         return int(x), int(y)
@@ -2452,5 +2455,28 @@ def test_drafts_in_the_old_plan_drafts_stash_move_into_the_later_list(home: Path
         assert moved.read_text() == "# Old idea\n"
         open_later_tab(pane)
         pane.wait_for(lambda text: "• Old idea" in text)
+    finally:
+        pane.close()
+
+
+def test_ctrl_r_in_the_later_tab_moves_to_the_input_line_where_a_line_is_a_request_and_back(home: Path) -> None:
+    write_steps(home, 2)
+    later = ideas_dir_of_session_in(home, home / "work")
+    [idea] = ideas_in(later, "First idea\n")
+    inbox = status_file(home).with_suffix(".inbox")
+    pane = Pane(home)
+    try:
+        open_later_tab(pane)
+        pane.press("C-r")
+        pane.wait_for(lambda text: "typing sends a request" in text)
+        assert pane.cursor_shown() and pane.cursor()[1] == pane.rows().index("❯")
+        pane.type("look at the first idea")
+        pane.press("Enter")
+        pane.wait_for(lambda text: inbox.exists() and inbox.read_text() == "look at the first idea\n")
+        pane.press("C-r")
+        pane.wait_for(lambda text: "Ctrl+R requests and" in text)
+        pane.type("Second idea")
+        pane.wait_for(lambda text: len(list(later.glob("*.md"))) == 2)
+        assert idea.read_text() == "First idea\n"
     finally:
         pane.close()
