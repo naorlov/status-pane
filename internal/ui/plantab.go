@@ -31,9 +31,9 @@ func (m *Model) readPlanFiles(f *frame, planFiles []string) {
 	f.draftFiles = append(f.draftFiles, plans.SessionDraftFiles(m.path)...)
 	// Handed over with /ready and the agent's plan not written yet: the plan's page shows the thoughts meanwhile.
 	if !f.planUnderReview && fileExists(plans.ThoughtsFile(f.planFile)) {
-		f.awaitedPlanEntries = []string{f.planFile}
+		f.planBeingWrittenEntries = []string{f.planFile}
 	}
-	f.planListEntries = slices.Concat([]string{newPlanEntry}, f.draftFiles, f.awaitedPlanEntries, planFiles)
+	f.planListEntries = slices.Concat([]string{newPlanEntry}, f.draftFiles, f.planBeingWrittenEntries, planFiles)
 	switch {
 	case slices.Contains(f.planListEntries, m.chosenPlan):
 		f.shownPlanFile = m.chosenPlan
@@ -45,8 +45,8 @@ func (m *Model) readPlanFiles(f *frame, planFiles []string) {
 	f.newPlanShown = planShown && f.shownPlanFile == newPlanEntry
 	f.planDraftShown = planShown && slices.Contains(f.draftFiles, f.shownPlanFile)
 	f.hasThoughts = planShown && slices.Contains(planFiles, f.shownPlanFile) && fileExists(plans.ThoughtsFile(f.shownPlanFile))
-	if !f.hasThoughts || m.showingThoughts != f.shownPlanFile {
-		m.showingThoughts = ""
+	if !f.hasThoughts || m.thoughtsShownFor != f.shownPlanFile {
+		m.thoughtsShownFor = ""
 	}
 	switch {
 	case m.tab == "Later" && f.ideasDir != "":
@@ -65,9 +65,9 @@ func (m *Model) readPlanFiles(f *frame, planFiles []string) {
 	if m.tab == "Later" && m.editor != nil && m.editor.EditsIdeas() {
 		f.caretIdeaFile = m.editor.CaretIdeaFile()
 	}
-	f.awaitedPlanShown = planShown && slices.Contains(f.awaitedPlanEntries, f.shownPlanFile)
+	f.planBeingWrittenShown = planShown && slices.Contains(f.planBeingWrittenEntries, f.shownPlanFile)
 	f.shownTextFile = f.shownPlanFile
-	if m.showingThoughts != "" || f.awaitedPlanShown {
+	if m.thoughtsShownFor != "" || f.planBeingWrittenShown {
 		f.shownTextFile = plans.ThoughtsFile(f.shownPlanFile)
 	}
 	f.planExists = fileExists(f.shownTextFile)
@@ -104,7 +104,7 @@ func planListMarkAndName(f *frame, file string) (string, string) {
 		return "+", filepath.Base(newPlanEntry)
 	case slices.Contains(f.draftFiles, file):
 		return "✎", plans.DraftTitle(file)
-	case slices.Contains(f.awaitedPlanEntries, file):
+	case slices.Contains(f.planBeingWrittenEntries, file):
 		thoughts := plans.ThoughtsFile(file)
 		if title := plans.Title(thoughts); title != filepath.Base(thoughts) {
 			return "◌", title
@@ -155,23 +155,23 @@ func (m *Model) drawPlanList(f *frame, top, listWidth, listHeight int) {
 	}
 }
 
-// planViewRow is the line above a plan or draft: what state it is in and what to do with it.
-func (m *Model) planViewRow(f *frame, document string, requests []request) []HeaderRow {
+// planHeaderLine is the line above a plan or draft: what state it is in and what to do with it.
+func (m *Model) planHeaderLine(f *frame, document string, requests []request) []HeaderRow {
 	agentName := m.agent.AgentName()
-	said := func(text string) []HeaderRow {
+	boldHeader := func(text string) []HeaderRow {
 		return []HeaderRow{{{strings.Repeat(" ", LabelGutterWidth) + text, Bold}}}
 	}
 	switch {
 	case f.planDraftShown && m.queuedDrafts[f.shownPlanFile] && f.planUnderReview:
-		return said("Handed to " + agentName + " · another plan is under review, so " + agentName + " asks about that one first")
+		return boldHeader("Handed to " + agentName + " · another plan is under review, so " + agentName + " asks about that one first")
 	case f.planDraftShown && m.queuedDrafts[f.shownPlanFile]:
-		return said("Handed to " + agentName + " · another plan is still being written, so " + agentName + " asks about that one first")
+		return boldHeader("Handed to " + agentName + " · another plan is still being written, so " + agentName + " asks about that one first")
 	case f.planDraftShown:
-		return said("Draft · Ctrl+A or /ready when the thoughts are ready")
-	case m.showingThoughts != "":
-		return said("Thoughts the plan was made from · Ctrl+G back to the plan")
-	case f.awaitedPlanShown:
-		return said(agentName + " is writing a plan from these thoughts; it shows here when it's ready")
+		return boldHeader("Draft · Ctrl+A or /ready when the thoughts are ready")
+	case m.thoughtsShownFor != "":
+		return boldHeader("Thoughts the plan was made from · Ctrl+G back to the plan")
+	case f.planBeingWrittenShown:
+		return boldHeader(agentName + " is writing a plan from these thoughts; it shows here when it's ready")
 	}
 	planItems := slices.Clone(f.plan.SelectableLines)
 	for _, quote := range m.line.ShortQuotes {
@@ -185,9 +185,9 @@ func (m *Model) planTitleState(f *frame) string {
 	switch {
 	case f.planDraftShown:
 		return "✎ Draft"
-	case f.awaitedPlanShown:
+	case f.planBeingWrittenShown:
 		return "◌ Plan being written from"
-	case m.showingThoughts != "":
+	case m.thoughtsShownFor != "":
 		return "Thoughts"
 	}
 	state, _ := plans.StateOf(f.shownPlanFile)

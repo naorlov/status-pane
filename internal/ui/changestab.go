@@ -11,7 +11,7 @@ import (
 )
 
 // A reviewed file leaves Since review this long after its review, unless it is the one shown.
-const reviewedFileLinger = 15 * time.Second
+const reviewedFileStaysListedFor = 15 * time.Second
 
 // readChangesFiles works out the files the scope lists and the one whose diff is shown.
 func (m *Model) readChangesFiles(f *frame, snapshot changes.Snapshot) {
@@ -21,7 +21,7 @@ func (m *Model) readChangesFiles(f *frame, snapshot changes.Snapshot) {
 			var listed []*changes.ScopedFile
 			for _, file := range f.filesInScope {
 				key := file.Key()
-				if !file.Reviewed || m.currentFile != nil && key == *m.currentFile || time.Since(m.reviewedAt[key]) < reviewedFileLinger {
+				if !file.Reviewed || m.currentFile != nil && key == *m.currentFile || time.Since(m.reviewedAt[key]) < reviewedFileStaysListedFor {
 					listed = append(listed, file)
 				}
 			}
@@ -46,7 +46,7 @@ func (m *Model) readChangesFiles(f *frame, snapshot changes.Snapshot) {
 			f.shownFile = f.filesInScope[slices.Index(f.fileKeys, *m.currentFile)]
 		}
 	}
-	if m.currentDirectory != nil && !(m.listFocused && len(changes.FilesUnder(f.filesInScope, *m.currentDirectory)) > 0) {
+	if m.currentDirectory != nil && !(m.fileListFocused && len(changes.FilesUnder(f.filesInScope, *m.currentDirectory)) > 0) {
 		m.currentDirectory = nil
 	}
 }
@@ -98,8 +98,8 @@ func (m *Model) changesDocument(f *frame, snapshot changes.Snapshot, width int) 
 	return document
 }
 
-// changesViewRow is the line above the changes: what they are, how many comments wait, how to leave.
-func (m *Model) changesViewRow(f *frame, snapshot changes.Snapshot, commentCount int) []HeaderRow {
+// changesHeaderLine is the line above the changes: what they are, how many comments wait, how to leave.
+func (m *Model) changesHeaderLine(f *frame, snapshot changes.Snapshot, commentCount int) []HeaderRow {
 	repoCount := 0
 	for _, repo := range snapshot.Repos {
 		if len(repo.Commits) > 0 {
@@ -136,7 +136,7 @@ func (m *Model) drawFileList(f *frame, top, listWidth, listHeight int) {
 		}
 		if key, ok := row.Entry.Key(); ok && current != nil && key == *current {
 			attrs[i], currentRow = Bold, i
-			if m.listFocused {
+			if m.fileListFocused {
 				attrs[i] = Reverse
 			}
 		}
@@ -206,17 +206,17 @@ func (f *frame) selectedCommit(selected int) string {
 
 // openChange opens the commit, or the uncommitted changes, a line of the changes names, at its file.
 func (m *Model) openChange(line changes.ChangeLine) {
-	m.openedChange, m.listSelected, m.selected, m.scroll = &changes.OpenedChange{Root: line.Root, Commit: line.Commit}, m.selected, 0, 0
-	m.selectLine, m.scrollToSelection = "", true
+	m.openedChange, m.selectedBeforeOpen, m.selected, m.scroll = &changes.OpenedChange{Root: line.Root, Commit: line.Commit}, m.selected, 0, 0
+	m.pendingSelectedLine, m.scrollToSelection = "", true
 	if line.Path != "" {
-		m.selectLine = "## " + line.Path
+		m.pendingSelectedLine = "## " + line.Path
 	}
 }
 
-// review marks reviewed what Ctrl+Y is on: the hunk selected in a file's diff since its review, which
+// markSelectionReviewed marks reviewed what Ctrl+Y is on: the hunk selected in a file's diff since its markSelectionReviewed, which
 // selects the next; else the file shown, or the directory picked, which shows the next not reviewed;
 // else in the graph the commit selected or opened, each of its files as it was in it.
-func (m *Model) review() {
+func (m *Model) markSelectionReviewed() {
 	f := &m.frame
 	items := f.plan.SelectableLines
 	hunks := 0
@@ -226,7 +226,7 @@ func (m *Model) review() {
 		}
 	}
 	reviewed, ok := "", false
-	if f.shownFile != nil && m.openedChange == nil && m.changesScope == changes.ScopeSinceReview && !m.listFocused && f.selecting && hunks > 0 {
+	if f.shownFile != nil && m.openedChange == nil && m.changesScope == changes.ScopeSinceReview && !m.fileListFocused && f.selecting && hunks > 0 {
 		reviewed, ok = changes.WithHunkApplied(changes.BaseContent(f.shownFile), changes.FileDiff(f.shownFile, m.changesScope), hunks-1)
 	}
 	blob := ""
@@ -239,7 +239,7 @@ func (m *Model) review() {
 		// The hunk under the selection, applied to the file's last review, becomes its review; the next hunk is selected.
 		m.markReviewedNow(map[changes.FileKey]string{*m.currentFile: blob})
 		f.shownFile.Base, f.shownFile.EverReviewed = blob, true
-		m.fileDiff, m.pendingHunkIndex, m.scrollToSelection, m.hunkToTop = nil, new(hunks-1), true, true
+		m.fileDiff, m.pendingHunkIndex, m.scrollToSelection, m.selectionToTop = nil, new(hunks-1), true, true
 	case f.shownFile != nil && m.openedChange == nil:
 		// The files as they are on disk become their last review, and the next file not yet reviewed is shown.
 		reviewing := []*changes.ScopedFile{f.shownFile}

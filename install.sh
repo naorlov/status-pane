@@ -48,12 +48,12 @@ from pathlib import Path
 path = Path.home() / ".claude" / "settings.json"
 settings = json.loads(path.read_text()) if path.exists() else {}
 # The hook commands an earlier install added, which ran scripts that now only start the binary.
-earlier = {"~/.claude/hooks/pitwall-gate.py": "~/.claude/bin/pitwall gate", "~/.claude/hooks/pitwall-start.sh": "~/.claude/bin/pitwall start"}
+replaced_hook_commands = {"~/.claude/hooks/pitwall-gate.py": "~/.claude/bin/pitwall gate", "~/.claude/hooks/pitwall-start.sh": "~/.claude/bin/pitwall start"}
 for event, command in (("Stop", "~/.claude/bin/pitwall gate"), ("SessionStart", "~/.claude/bin/pitwall start")):
     groups = settings.setdefault("hooks", {}).setdefault(event, [])
     for group in groups:
         for hook in group.get("hooks", []):
-            hook["command"] = earlier.get(hook.get("command"), hook.get("command"))
+            hook["command"] = replaced_hook_commands.get(hook.get("command"), hook.get("command"))
     if not any(hook.get("command") == command for group in groups for hook in group.get("hooks", [])):
         groups.append({"hooks": [{"type": "command", "command": command}]})
 path.write_text(json.dumps(settings, indent=2) + "\n")

@@ -70,19 +70,19 @@ const INBOX_PROMPT_HEADER = 'The user queued these requests in the pitwall pane:
 
 // The most recent status texts whose progress lines are kept, so a row drawn again runs nothing.
 const MAX_KEPT_PROGRESS_LINES = 200
-const progressLines = new Map<string, Promise<string | undefined>>()
+const progressLineCache = new Map<string, Promise<string | undefined>>()
 
 // Top-level steps done out of the total, and the current step with its parent steps, as the viewer
 // counts them: from `pitwall status --progress`. None when it can't run.
 function progressLine($: EngineInterface, status: string): Promise<string | undefined> {
-  let line = progressLines.get(status)
+  let line = progressLineCache.get(status)
   if (line === undefined) {
     line = $.env
       .get('HOME')
       .then(home => $.process.run([`${home}/.claude/bin/pitwall`, 'status', '--progress'], { stdin: status, timeoutMs: 5000 }))
       .then(ran => (ran.exitCode === 0 ? ran.stdout.trim() || undefined : undefined), () => undefined)
-    progressLines.set(status, line)
-    if (progressLines.size > MAX_KEPT_PROGRESS_LINES) progressLines.delete(progressLines.keys().next().value!)
+    progressLineCache.set(status, line)
+    if (progressLineCache.size > MAX_KEPT_PROGRESS_LINES) progressLineCache.delete(progressLineCache.keys().next().value!)
   }
   return line
 }

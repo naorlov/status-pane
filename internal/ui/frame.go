@@ -68,19 +68,19 @@ type frame struct {
 	// Columns left of the body, for the list beside it.
 	left int
 
-	planFile           string
-	planUnderReview    bool
-	draftFiles         []string
-	awaitedPlanEntries []string
-	planListEntries    []string
-	shownPlanFile      string
+	planFile                string
+	planUnderReview         bool
+	draftFiles              []string
+	planBeingWrittenEntries []string
+	planListEntries         []string
+	shownPlanFile           string
 	// The file whose text the Plan tab shows: the plan's, or the thoughts shown in its place.
-	shownTextFile    string
-	planExists       bool
-	newPlanShown     bool
-	planDraftShown   bool
-	hasThoughts      bool
-	awaitedPlanShown bool
+	shownTextFile         string
+	planExists            bool
+	newPlanShown          bool
+	planDraftShown        bool
+	hasThoughts           bool
+	planBeingWrittenShown bool
 	// Which plan each row of the list of plans drawn stands for, from its first shown.
 	shownPlanListFiles []string
 	planListAvailable  bool
@@ -100,8 +100,8 @@ type frame struct {
 	shownFile    *changes.ScopedFile
 	allReviewed  bool
 	// The rows of the graph that start a commit.
-	commitRows     map[string]bool
-	listCoversBody bool
+	commitRows         map[string]bool
+	fileListCoversBody bool
 	// What each row of the file list drawn stands for, from its first shown; nil for a repo's heading.
 	shownRowKeys []*changes.FileKey
 }
@@ -335,17 +335,17 @@ func (m *Model) render() {
 	}
 
 	tab := m.tab
-	m.listFocused = m.listFocused && tab == "Changes" && f.shownFile != nil && m.openedChange == nil
+	m.fileListFocused = m.fileListFocused && tab == "Changes" && f.shownFile != nil && m.openedChange == nil
 	f.planListAvailable = tab == "Plan"
 	// The file list beside the diff on a wide pane; on a narrow one it takes the place of the diff while it has the focus.
 	if tab == "Changes" && m.changesScope != changes.ScopeCommits && m.openedChange == nil || f.planListAvailable {
 		f.left = changes.ChangesListWidth(width, m.splitView)
 	}
-	f.listCoversBody = m.listFocused && f.left == 0
+	f.fileListCoversBody = m.fileListFocused && f.left == 0
 	m.planListFocused = m.planListFocused && f.planListAvailable
 	// Without room beside the plan, the list of plans takes its place while it has the focus.
 	f.planListCoversBody = m.planListFocused && f.left == 0
-	f.selecting = m.selectingIn[tab] && !m.listFocused && !m.planListFocused && !f.editorShown
+	f.selecting = m.selectingIn[tab] && !m.fileListFocused && !m.planListFocused && !f.editorShown
 	// In the status view, an @N in the line being typed selects its item.
 	if reference := referencePattern.FindStringSubmatch(m.line.Draft); f.selecting && f.document == nil && reference != nil {
 		if n, _ := strconv.Atoi(reference[1]); n > 0 && n <= len(last.numberedItems) {
@@ -364,7 +364,7 @@ func (m *Model) render() {
 		})
 		f.render.Selectable, f.render.SelectableByLine = nil, nil
 		folded := m.foldedSections
-		if f.planDraftShown || m.showingThoughts != "" {
+		if f.planDraftShown || m.thoughtsShownFor != "" {
 			folded = nil
 		}
 		renderPlan := func() RenderedPlan {
@@ -385,18 +385,18 @@ func (m *Model) render() {
 					hunks = append(hunks, i)
 				}
 			}
-			m.selectLine = ""
+			m.pendingSelectedLine = ""
 			if len(hunks) > 0 {
 				index := min(*m.pendingHunkIndex, len(hunks)-1)
 				if index < 0 {
 					index = max(len(hunks)+index, 0)
 				}
-				m.selectLine = f.plan.SelectableLines[hunks[index]]
+				m.pendingSelectedLine = f.plan.SelectableLines[hunks[index]]
 			}
 			m.pendingHunkIndex = nil
 		}
-		if m.selectLine != "" && slices.Contains(f.plan.SelectableLines, m.selectLine) {
-			m.selected, m.selectLine, selectedPlanLine, m.scrollToSelection = indexOf(f.plan.SelectableLines, m.selectLine), "", "", true
+		if m.pendingSelectedLine != "" && slices.Contains(f.plan.SelectableLines, m.pendingSelectedLine) {
+			m.selected, m.pendingSelectedLine, selectedPlanLine, m.scrollToSelection = indexOf(f.plan.SelectableLines, m.pendingSelectedLine), "", "", true
 			f.selecting, m.selectingIn[tab] = true, true
 			f.plan = renderPlan()
 		}
@@ -585,28 +585,28 @@ func (m *Model) render() {
 	tabs, spans := tabBar(tab, waitingIn, m.tabsFocused)
 	f.tabSpans = spans
 	// The tabs, then the pause's line and the plan's or the changes', under one rule.
-	var viewRows []HeaderRow
+	var headerLineRows []HeaderRow
 	switch {
 	case tab == "Changes":
-		viewRows = m.changesViewRow(&f, sessionChanges, changeComments)
+		headerLineRows = m.changesHeaderLine(&f, sessionChanges, changeComments)
 	case f.document != nil:
-		viewRows = m.planViewRow(&f, *f.document, requests)
-		viewRows = viewRows[:min(len(viewRows), 1)]
+		headerLineRows = m.planHeaderLine(&f, *f.document, requests)
+		headerLineRows = headerLineRows[:min(len(headerLineRows), 1)]
 	}
 	// What the tab shown says goes beside the tabs, or under them when the two don't fit on one line.
 	// The divider closes the tabs even with nothing beside them.
 	tabs = append(tabs, Segment{tabDivider, Dim})
-	if len(viewRows) > 0 {
-		viewLine := Segment{strings.TrimSpace(viewRows[0][0].Text), viewRows[0][0].Attr}
+	if len(headerLineRows) > 0 {
+		viewLine := Segment{strings.TrimSpace(headerLineRows[0][0].Text), headerLineRows[0][0].Attr}
 		used := DisplayWidth(viewLine.Text)
 		for _, segment := range tabs {
 			used += DisplayWidth(segment.Text)
 		}
 		if used <= width-1 {
-			tabs, viewRows = append(tabs, viewLine), nil
+			tabs, headerLineRows = append(tabs, viewLine), nil
 		}
 	}
-	headerRows := append([]HeaderRow{tabs}, viewRows...)
+	headerRows := append([]HeaderRow{tabs}, headerLineRows...)
 	pauseRows := PauseRows(pauseState, width-1)
 	headerRows = append(headerRows, pauseRows[:min(len(pauseRows), 1)]...)
 	headerRows = append(headerRows, HeaderRow{{strings.Repeat("─", width-1), Dim}})
@@ -620,8 +620,8 @@ func (m *Model) render() {
 			m.scroll = max(ScrollToCentre(body, draftAt-1, m.scroll, f.bodyHeight), ScrollToShow(body, draftAt-1, draftAt-1+len(commentRows), 0, f.bodyHeight))
 		}
 	}
-	if m.hunkToTop && draftAt >= 0 {
-		m.scroll, m.hunkToTop = max(0, min(draftAt-1, ScrollLimit(body, f.bodyHeight))), false
+	if m.selectionToTop && draftAt >= 0 {
+		m.scroll, m.selectionToTop = max(0, min(draftAt-1, ScrollLimit(body, f.bodyHeight))), false
 	}
 	var caret editorCaret
 	if m.editor != nil && f.typingInDraft {
@@ -681,10 +681,10 @@ func (m *Model) render() {
 	screen := f.screen
 	var pieces []LinkPiece
 	drawnBody := body
-	if f.listCoversBody {
+	if f.fileListCoversBody {
 		m.scroll = 0
 	}
-	if f.listCoversBody || f.planListCoversBody {
+	if f.fileListCoversBody || f.planListCoversBody {
 		drawnBody = nil
 	}
 	options := DrawOptions{ColourCounts: tab == "Changes", ListWidth: f.left, LinkPieces: &pieces}
@@ -693,13 +693,13 @@ func (m *Model) render() {
 	}
 	f.shown = Draw(screen, drawnBody, bottom, m.scroll, headerRows, options)
 	f.body = body
-	listHidden := f.left == 0 && !f.listCoversBody && !f.planListCoversBody
+	listHidden := f.left == 0 && !f.fileListCoversBody && !f.planListCoversBody
 	f.listArrowShown = (tab == "Changes" && f.shownFile != nil && m.openedChange == nil || f.planListAvailable) && listHidden
 	if f.listArrowShown {
 		// The file list, or the list of plans, is out of sight: an arrow in the corner says ← brings it.
 		screen.AddStr(len(headerRows), 0, "◀", Dim)
 	}
-	if f.left > 0 || f.listCoversBody || f.planListCoversBody {
+	if f.left > 0 || f.fileListCoversBody || f.planListCoversBody {
 		listWidth := width - 1
 		if f.left > 0 {
 			listWidth = f.left - 1
@@ -775,7 +775,7 @@ func (m *Model) footerKeys(f *frame) []string {
 	switch {
 	case m.tabsFocused:
 		keys = []string{"←→ tab", "↓ back to the tab"}
-	case m.listFocused:
+	case m.fileListFocused:
 		keys = []string{"↑↓ file or folder", "→ diff", "Ctrl+Y reviewed", "Ctrl+B hide list"}
 	case m.planListFocused:
 		keys = []string{"↑↓ plan", "→ open plan", "Ctrl+B hide list"}
@@ -799,7 +799,7 @@ func (m *Model) footerKeys(f *frame) []string {
 		keys = []string{"Esc commands", "Ctrl+A ready", "Tab indents an item", "← at the start: plans"}
 	case f.planDraftShown:
 		keys = []string{"Enter edits", "Ctrl+A ready", "← plans"}
-	case m.showingThoughts != "":
+	case m.thoughtsShownFor != "":
 		keys = []string{"Ctrl+R select", "Ctrl+G back to the plan", "← plans"}
 		if f.selecting {
 			keys[0] = "↑↓ pick"

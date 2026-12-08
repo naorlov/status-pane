@@ -4,7 +4,7 @@ import type { On } from 'claude-code/testing'
 const STATUS = '# Goal\nG\n\n# Steps\n- [x] Done\n- [>] Build it\n  - [x] Plan\n  - [>] Write the code\n- [ ] Ship\n'
 
 // The pitwall binary, standing for the engine running it: the progress of the status on its stdin.
-function binaryCountingProgress(on: On, ran: string[][] = []): void {
+function fakePitwallBinary(on: On, ran: string[][] = []): void {
   on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home' : undefined }))
   on('process.run', (_, e) => {
     ran.push([...e.argv])
@@ -23,7 +23,7 @@ const writeRow = (file_path: string, isExpanded = false) =>
 
 test('a status write shows as one line with the progress the pitwall binary counts', async ($, on) => {
   const ran: string[][] = []
-  binaryCountingProgress(on, ran)
+  fakePitwallBinary(on, ran)
   const ui = await $.ui.mount(writeRow('/Users/u/.local/state/pitwall/0b5e8a3c-1d2f-4e6a-9b7c-8d9e0f1a2b3c.md'))
   expect((await ui.find({ type: 'Text' }))?.text).toBe('● Status 1/3 ◼ Build it › Write the code')
   await ui.unmount()
@@ -62,7 +62,7 @@ test('a status write hides its diff', async $ => {
 })
 
 test('a status edit shows one line with the progress after the edit', async ($, on) => {
-  binaryCountingProgress(on)
+  fakePitwallBinary(on)
   const props = { tool_use_id: 't2', tool: 'Edit', isRunning: false, isErrored: false, isInterrupted: false, isExpanded: false }
   const file_path = '/Users/u/.local/state/pitwall/0b5e8a3c-1d2f-4e6a-9b7c-8d9e0f1a2b3c.md'
   const input = { file_path, old_string: '- [ ] Ship', new_string: '- [x] Ship' }

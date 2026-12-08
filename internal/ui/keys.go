@@ -111,8 +111,8 @@ func (m *Model) press(key Key) {
 		m.toggleThoughts()
 	case m.tabsFocused && key.Is("left", "right"):
 		m.setTab(Tabs[min(max(indexOf(Tabs, tab)+direction(key), 0), len(Tabs)-1)])
-	case key.Is("up") && m.line.Draft == "" && m.answerBox == nil && (f.selecting || m.listFocused || m.planListFocused) &&
-		(m.listFocused && m.currentListKey() == fileListRowKeys(f.filesInScope)[0] ||
+	case key.Is("up") && m.line.Draft == "" && m.answerBox == nil && (f.selecting || m.fileListFocused || m.planListFocused) &&
+		(m.fileListFocused && m.currentListKey() == fileListRowKeys(f.filesInScope)[0] ||
 			m.planListFocused && m.currentPlanEntry() == f.planListEntries[0] ||
 			f.selecting && len(items) > 0 && m.selected == 0 ||
 			f.selecting && len(items) == 0 && indexOf(f.render.Selectable, m.selectedKey) <= 0):
@@ -161,9 +161,9 @@ func (m *Model) press(key Key) {
 			if forward {
 				m.selected = sections[0]
 			}
-			m.scrollToSelection, m.hunkToTop = true, true
+			m.scrollToSelection, m.selectionToTop = true, true
 		}
-	case tab == "Changes" && len(items) > 0 && !m.listFocused && m.answerBox == nil && key.Is("shift+down", "shift+up"):
+	case tab == "Changes" && len(items) > 0 && !m.fileListFocused && m.answerBox == nil && key.Is("shift+down", "shift+up"):
 		// The next or previous hunk; past the file's last, the next file's first, and back the same way.
 		forward, at := key.Is("shift+down"), -1
 		if f.selecting {
@@ -191,17 +191,17 @@ func (m *Model) press(key Key) {
 			if forward {
 				m.selected = targets[0]
 			}
-			m.scrollToSelection, m.hunkToTop = true, true
+			m.scrollToSelection, m.selectionToTop = true, true
 		case following >= 0 && following < len(f.fileKeys):
 			hunk := -1
 			if forward {
 				hunk = 0
 			}
-			m.currentFile, m.currentDirectory, m.pendingHunkIndex, m.scroll, m.hunkToTop = &f.fileKeys[following], nil, &hunk, 0, true
+			m.currentFile, m.currentDirectory, m.pendingHunkIndex, m.scroll, m.selectionToTop = &f.fileKeys[following], nil, &hunk, 0, true
 		}
 	case (tab == "Changes" || tab == "Plan") && key.Is("ctrl+b"):
 		beside := f.left == 0
-		m.splitView, m.listFocused, m.planListFocused = &beside, false, false
+		m.splitView, m.fileListFocused, m.planListFocused = &beside, false, false
 	case tab == "Changes" && m.changesScope == changes.ScopeCommits && m.openedChange == nil && f.selecting && len(items) > 0 && m.line.Draft == "" &&
 		key.Is("right", "left") && f.selectedCommit(m.selected) != "":
 		// → shows a commit's files under it in the graph, ← folds them, back on its first row.
@@ -212,7 +212,7 @@ func (m *Model) press(key Key) {
 			delete(m.openedCommits, commit)
 			for key, line := range f.changeLines.All() {
 				if line.CanOpen && line.Commit == commit && f.commitRows[key.Item] {
-					m.selectLine = key.Item
+					m.pendingSelectedLine = key.Item
 					break
 				}
 			}
@@ -221,11 +221,11 @@ func (m *Model) press(key Key) {
 		m.changesScope = changes.Scopes[(slices.Index(changes.Scopes, m.changesScope)+1)%len(changes.Scopes)]
 		m.showScopeFromTheTop()
 	case tab == "Changes" && f.shownFile != nil && m.openedChange == nil && key.Is("ctrl+f"):
-		m.listFocused = !m.listFocused
+		m.fileListFocused = !m.fileListFocused
 	case tab == "Changes" && f.shownFile != nil && m.openedChange == nil && m.line.Draft == "" && m.answerBox == nil && key.Is("left", "right"):
 		// ← and → go between the file list and a file's diff, in place of folding a section of the diff.
-		m.listFocused = key.Is("left")
-	case tab == "Changes" && f.shownFile != nil && m.openedChange == nil && m.listFocused && m.answerBox == nil && key.Is("up", "down"):
+		m.fileListFocused = key.Is("left")
+	case tab == "Changes" && f.shownFile != nil && m.openedChange == nil && m.fileListFocused && m.answerBox == nil && key.Is("up", "down"):
 		// ↑↓ stop on directories too, Ctrl+N/P only on files.
 		keys := fileListRowKeys(f.filesInScope)
 		next := keys[min(max(slices.Index(keys, m.currentListKey())+direction(key), 0), len(keys)-1)]
@@ -241,18 +241,18 @@ func (m *Model) press(key Key) {
 		}
 		m.currentFile = &f.fileKeys[min(max(slices.Index(f.fileKeys, *m.currentFile)+step, 0), len(f.fileKeys)-1)]
 		m.currentDirectory, m.selected, m.scroll, m.scrollToSelection = nil, 0, 0, true
-	case m.listFocused && strings.TrimSpace(m.line.Draft) == "" && key.IsEnter():
-		m.listFocused, m.currentDirectory = false, nil
+	case m.fileListFocused && strings.TrimSpace(m.line.Draft) == "" && key.IsEnter():
+		m.fileListFocused, m.currentDirectory = false, nil
 		m.selected, m.scroll, m.scrollToSelection = 0, 0, true
 	case tab == "Changes" && key.Is("ctrl+y"):
-		m.review()
+		m.markSelectionReviewed()
 	case key.Is("ctrl+r") && tab == "Later" && m.editor != nil && !m.tabsFocused:
 		// Between the list and the input line, where a line is a request to the agent or a command.
 		m.editor.HasFocus = !m.editor.HasFocus
 	case key.Is("ctrl+r"):
 		// From a list, to the input line; else between it and selecting lines.
-		if m.listFocused || m.planListFocused {
-			m.listFocused, m.planListFocused = false, false
+		if m.fileListFocused || m.planListFocused {
+			m.fileListFocused, m.planListFocused = false, false
 			m.selectingIn[tab] = false
 		} else {
 			m.selectingIn[tab] = !f.selecting
@@ -370,16 +370,16 @@ func (m *Model) currentListKey() changes.FileKey {
 
 // showScopeFromTheTop shows the scope just picked from its first file, with the diff's focus.
 func (m *Model) showScopeFromTheTop() {
-	m.currentFile, m.listFocused, m.openedChange = nil, false, nil
+	m.currentFile, m.fileListFocused, m.openedChange = nil, false, nil
 	m.selected, m.scroll, m.scrollToSelection = 0, 0, true
 }
 
 // toggleThoughts shows the thoughts the plan shown was made from in its place, or the plan again.
 func (m *Model) toggleThoughts() {
-	if m.showingThoughts != "" {
-		m.showingThoughts = ""
+	if m.thoughtsShownFor != "" {
+		m.thoughtsShownFor = ""
 	} else {
-		m.showingThoughts = m.frame.shownPlanFile
+		m.thoughtsShownFor = m.frame.shownPlanFile
 	}
 	m.selected, m.scroll, m.scrollToSelection = 0, 0, true
 }
@@ -390,7 +390,7 @@ func (m *Model) typeKey(key Key) {
 	draft := m.line.Draft
 	items := f.plan.SelectableLines
 	typedRequest := key.IsEnter() && strings.TrimSpace(draft) != "" && !strings.HasPrefix(draft, "/") && !strings.HasPrefix(draft, "@")
-	if m.listFocused && f.shownFile != nil && typedRequest {
+	if m.fileListFocused && f.shownFile != nil && typedRequest {
 		// Typed with the file list focused, a comment is on the file, or the directory picked.
 		reference := m.changesReference(f)
 		m.line.Draft, m.line.Cursor = reference+draft, m.line.Cursor+utf8.RuneCountInString(reference)
@@ -403,9 +403,9 @@ func (m *Model) typeKey(key Key) {
 	default:
 		selectedNumber = indexOf(f.numberedItems, m.selectedKey) + 1
 	}
-	firstLine, onTheChanges := changes.ChangeLine{}, false
+	firstLine, hasChangeLines := changes.ChangeLine{}, false
 	if m.tab == "Changes" && len(items) > 0 {
-		firstLine, onTheChanges = f.selectedChangeLine(0)
+		firstLine, hasChangeLines = f.selectedChangeLine(0)
 	}
 	switch {
 	case selectedNumber > 0 && key.IsEnter() && strings.TrimSpace(m.line.Draft) != "" && !referencePattern.MatchString(m.line.Draft) && !strings.HasPrefix(m.line.Draft, "/"):
@@ -415,7 +415,7 @@ func (m *Model) typeKey(key Key) {
 			reference = line.Reference + " "
 		}
 		m.line.Draft, m.line.Cursor = reference+m.line.Draft, m.line.Cursor+utf8.RuneCountInString(reference)
-	case onTheChanges && key.IsEnter() && strings.TrimSpace(m.line.Draft) != "" && !strings.HasPrefix(m.line.Draft, "/") && !strings.HasPrefix(m.line.Draft, "@"):
+	case hasChangeLines && key.IsEnter() && strings.TrimSpace(m.line.Draft) != "" && !strings.HasPrefix(m.line.Draft, "/") && !strings.HasPrefix(m.line.Draft, "@"):
 		// A request naming no line is about what the tab shows: the file, the commit or the repo.
 		reference := firstLine.Reference + " "
 		m.line.Draft, m.line.Cursor = reference+m.line.Draft, m.line.Cursor+utf8.RuneCountInString(reference)
@@ -470,10 +470,10 @@ func (m *Model) escape() {
 		m.selectingIn[m.tab] = false
 	case m.planListFocused:
 		m.planListFocused = false
-	case m.listFocused:
-		m.listFocused = false
+	case m.fileListFocused:
+		m.fileListFocused = false
 	case m.tab == "Changes" && m.openedChange != nil:
-		m.openedChange, m.selected, m.scrollToSelection = nil, m.listSelected, true
+		m.openedChange, m.selected, m.scrollToSelection = nil, m.selectedBeforeOpen, true
 	case m.tab != "Status":
 		// An opened commit stays, for the Changes tab to show again.
 		m.tab, m.selected, m.scroll, m.scrollToSelection = "Status", 0, 0, true
@@ -519,7 +519,7 @@ func (m *Model) run(command string) {
 		m.sideBySide = !m.sideBySide
 	case "/split":
 		beside := f.left == 0
-		m.splitView, m.listFocused = &beside, false
+		m.splitView, m.fileListFocused = &beside, false
 	case "/scope":
 		next := changes.Scopes[(slices.Index(changes.Scopes, m.changesScope)+1)%len(changes.Scopes)]
 		if fields := strings.Fields(m.line.Draft); len(fields) > 1 && slices.Contains(changes.Scopes, changes.Scope(fields[1])) {
@@ -593,7 +593,7 @@ func (m *Model) run(command string) {
 			if f.ideasDir == "" {
 				m.textBox = &TextBox{"Can't put the idea back yet", []string{"The session's repo isn't known yet; the draft is kept."}}
 			} else {
-				later.MoveToUnusedName(f.shownPlanFile, f.ideasDir, firstLineOf(nameFile))
+				later.MoveToUnusedName(f.shownPlanFile, f.ideasDir, readTrimmed(nameFile))
 				os.Remove(nameFile)
 			}
 		} else {
@@ -620,7 +620,7 @@ func (m *Model) run(command string) {
 	m.line.Clear()
 }
 
-func firstLineOf(file string) string {
+func readTrimmed(file string) string {
 	text, err := os.ReadFile(file)
 	if err != nil {
 		return ""
@@ -690,7 +690,7 @@ func (m *Model) stash(typed string) {
 	if !fileExists(file) {
 		return
 	}
-	stashed, err := later.MoveToUnusedName(file, f.ideasDir, firstLineOf(nameFile))
+	stashed, err := later.MoveToUnusedName(file, f.ideasDir, readTrimmed(nameFile))
 	if err != nil {
 		return
 	}

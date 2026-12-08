@@ -95,7 +95,7 @@ class Pane:
 
 
 @pytest.fixture(scope="session", autouse=True)
-def viewer_built() -> None:
+def pitwall_binary_built() -> None:
     """Built before any test writes a status, so the build's time doesn't age it: "updated 0s ago" stays so."""
     pitwall_binary()
 
@@ -1637,7 +1637,7 @@ def go_environment() -> dict[str, str]:
     return {"PATH": f"/usr/bin:/bin:{go.parent}", **dict(zip(("GOMODCACHE", "GOCACHE", "GOPATH"), caches))}
 
 
-def copy_of_the_module(clone: Path) -> Path:
+def copy_go_module_into(clone: Path) -> Path:
     for name in ("cmd", "internal"):
         shutil.copytree(REPO / name, clone / name)
     for name in ("go.mod", "go.sum"):
@@ -1646,7 +1646,7 @@ def copy_of_the_module(clone: Path) -> Path:
 
 
 def test_dev_update_builds_the_viewer_again_and_restarts_it_keeping_what_it_showed(tmp_path: Path, home: Path) -> None:
-    clone = copy_of_the_module(tmp_path / "clone")
+    clone = copy_go_module_into(tmp_path / "clone")
     go = go_environment()
     subprocess.run(["go", "build", "-o", "build/pitwall", "./cmd/pitwall"], cwd=clone, env={**os.environ, **go}, check=True)
     labels = clone / "internal" / "plans" / "files.go"
@@ -2392,7 +2392,7 @@ def test_update_pulls_the_clone_the_binary_was_built_in_and_installs_it(tmp_path
     def git(repo: Path, *args: str) -> str:
         return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args], capture_output=True, text=True, check=True).stdout
 
-    upstream, clone = copy_of_the_module(tmp_path / "upstream"), tmp_path / "clone"
+    upstream, clone = copy_go_module_into(tmp_path / "upstream"), tmp_path / "clone"
     for name in ("bin/pitwall-inbox-wait", "install.sh", "instructions.md"):
         (upstream / name).parent.mkdir(exist_ok=True)
         shutil.copy(REPO / name, upstream / name)

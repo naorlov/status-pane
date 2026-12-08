@@ -82,7 +82,7 @@ func (m *Model) RestartIfReloadRequested() error {
 }
 
 // builtMsg is how building the pane's code again went: the build's last lines when it failed.
-type builtMsg struct{ failure []string }
+type builtMsg struct{ errorLines []string }
 
 // CloneDir is the clone the running binary was built in, from its build/ directory; "" for a binary
 // built elsewhere.
@@ -97,9 +97,9 @@ func CloneDir() string {
 	return ""
 }
 
-// buildAgain builds the binary again in the clone it was built in, so code that fails to build
+// rebuild builds the binary again in the clone it was built in, so code that fails to build
 // leaves this one running. A binary from no clone is started again as it is.
-func buildAgain() tea.Msg {
+func rebuild() tea.Msg {
 	clone := CloneDir()
 	if clone == "" {
 		return builtMsg{}

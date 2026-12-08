@@ -207,27 +207,27 @@ func readFilesSinceReview(root, start string, uncommitted []ChangedFile, reviewe
 
 // Two blobs' numstat never changes, so each is read once, not on every read of the changes.
 var (
-	numstats   = map[[3]string][]string{}
-	numstatsMu sync.Mutex
+	blobNumstatCache   = map[[3]string][]string{}
+	blobNumstatCacheMu sync.Mutex
 )
 
 const maxKeptNumstats = 10000
 
 func blobNumstat(root, from, to string) []string {
 	key := [3]string{root, from, to}
-	numstatsMu.Lock()
-	numstat, ok := numstats[key]
-	numstatsMu.Unlock()
+	blobNumstatCacheMu.Lock()
+	numstat, ok := blobNumstatCache[key]
+	blobNumstatCacheMu.Unlock()
 	if ok {
 		return numstat
 	}
 	numstat = strings.Split(Git(root, "diff", "--numstat", from, to), "\t")
-	numstatsMu.Lock()
-	if len(numstats) >= maxKeptNumstats {
-		clear(numstats)
+	blobNumstatCacheMu.Lock()
+	if len(blobNumstatCache) >= maxKeptNumstats {
+		clear(blobNumstatCache)
 	}
-	numstats[key] = numstat
-	numstatsMu.Unlock()
+	blobNumstatCache[key] = numstat
+	blobNumstatCacheMu.Unlock()
 	return numstat
 }
 

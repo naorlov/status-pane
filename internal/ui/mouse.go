@@ -77,12 +77,12 @@ func (m *Model) mouse(msg tea.MouseMsg) {
 	switch {
 	case f.listArrowShown && row == 0 && column == 0 && changes.ChangesListWidth(UsableWidth(m.width), new(true)) == 0:
 		// Too narrow for the list beside: the ◀ shows it in place, as ← does.
-		m.listFocused, m.planListFocused = m.tab == "Changes", m.tab != "Changes"
+		m.fileListFocused, m.planListFocused = m.tab == "Changes", m.tab != "Changes"
 		return
 	case f.listArrowShown && row == 0 && column == 0 || f.left > 0 && row >= 0 && column == f.left-1:
 		// The ◀ shows the list beside, and its divider hides it, as Ctrl+B does.
 		beside := f.left == 0
-		m.splitView, m.listFocused, m.planListFocused = &beside, false, false
+		m.splitView, m.fileListFocused, m.planListFocused = &beside, false, false
 		return
 	case len(f.shownPlanListFiles) > 0 && (f.planListCoversBody || column < f.left):
 		// Beside the plan the list keeps the focus; in its place, the plan clicked takes it back.
@@ -95,20 +95,20 @@ func (m *Model) mouse(msg tea.MouseMsg) {
 		m.planListFocused = false
 	}
 	switch {
-	case len(f.shownRowKeys) > 0 && (f.listCoversBody || column < f.left):
+	case len(f.shownRowKeys) > 0 && (f.fileListCoversBody || column < f.left):
 		// A click on a file shows its diff; beside the diff the list keeps the focus, else the diff takes its place.
 		if 0 <= row && row < len(f.shownRowKeys) && f.shownRowKeys[row] != nil {
 			clicked := *f.shownRowKeys[row]
-			m.currentDirectory, m.listFocused = nil, f.left > 0
+			m.currentDirectory, m.fileListFocused = nil, f.left > 0
 			if strings.HasSuffix(clicked.Path, "/") {
-				m.currentDirectory, m.listFocused = &clicked, true
+				m.currentDirectory, m.fileListFocused = &clicked, true
 				clicked = changes.FilesUnder(f.filesInScope, clicked)[0].Key()
 			}
 			m.currentFile, m.selected, m.scroll, m.scrollToSelection = &clicked, 0, 0, true
 		}
 		return
 	case f.left > 0 && !clickedTab:
-		m.listFocused = false
+		m.fileListFocused = false
 	}
 	if row < 0 || row >= len(f.shown) || f.shown[row].Index < 0 {
 		return

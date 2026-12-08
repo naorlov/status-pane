@@ -83,7 +83,7 @@ type Model struct {
 	// A draft opened from + New plan whose first line isn't saved yet: it has no file until then.
 	unsavedNewDraft string
 	// The plan whose thoughts, the draft it was made from, are shown in its place.
-	showingThoughts string
+	thoughtsShownFor string
 	// The draft shown, or the Later tab's ideas, as the text being written in it.
 	editor *MarkdownEditor
 	// Drafts handed to the agent while another plan's thoughts were in the thoughts file, which it asks about first.
@@ -93,9 +93,9 @@ type Model struct {
 	// The list beside the plan or the diff, as /split or Ctrl+B last set it; nil leaves it to the width and PITWALL_DIFF.
 	splitView *bool
 	// A line to select once the text it is in is drawn.
-	selectLine string
+	pendingSelectedLine string
 	// Whether the selected line, a section or hunk just moved to, goes to the top, so what is under it shows.
-	hunkToTop bool
+	selectionToTop bool
 	// Where the caret was when the view last followed it: the wheel may move the view off it until it moves.
 	followedCaret editorCaret
 	// The idea /stash has just made, for the Later tab to open with the caret on.
@@ -105,15 +105,15 @@ type Model struct {
 	changes              *changes.Session
 
 	// The Changes tab: which changes it shows, the file whose diff is shown, and whether its file list has the focus.
-	changesScope changes.Scope
-	currentFile  *changes.FileKey
-	listFocused  bool
+	changesScope    changes.Scope
+	currentFile     *changes.FileKey
+	fileListFocused bool
 	// A directory picked in the file list, which Ctrl+Y reviews whole; the diff shows its first file.
 	currentDirectory *changes.FileKey
-	// The commit opened from the changes, Commit "" for the uncommitted changes; and the line of the list to go back to.
-	openedChange *changes.OpenedChange
-	listSelected int
-	sideBySide   bool
+	// The commit opened from the changes, Commit "" for the uncommitted changes; and the line selected before it opened, to go back to.
+	openedChange       *changes.OpenedChange
+	selectedBeforeOpen int
+	sideBySide         bool
 	// A hunk to select once the next file's diff is drawn: 0 its first, -1 its last.
 	pendingHunkIndex *int
 	// The commits opened in the graph to show their files.
@@ -240,10 +240,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseMsg:
 		m.mouse(msg)
 	case builtMsg:
-		if msg.failure == nil {
+		if msg.errorLines == nil {
 			m.reload()
 		} else {
-			m.textBox = &TextBox{"The new code fails to build", msg.failure}
+			m.textBox = &TextBox{"The new code fails to build", msg.errorLines}
 		}
 	}
 	if m.quitting {
@@ -252,7 +252,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.render()
 	var build tea.Cmd
 	if m.pendingBuild {
-		m.pendingBuild, build = false, buildAgain
+		m.pendingBuild, build = false, rebuild
 	}
 	return m, tea.Batch(m.bell(), build)
 }
