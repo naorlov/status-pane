@@ -42,11 +42,13 @@ questions section, how many comments are open, and how to approve. /approve, or 
 The list of plans starts with + New plan, shown while there is no plan, which opens a draft: the
 user's thoughts for a plan, written in a small editor and saved as typed to <session id>.plan.draft.<n>. /ready
 moves it to <session id>.plan.thoughts and asks Claude to make a plan of it; /stash moves it to the
-project's plan-drafts, listed in each of its sessions. Wrapped plan lines are joined as Markdown
-joins them. The top line
-holds three tabs, Status, Plan and Changes, the last showing the files and commits the session changed,
+Later list. Wrapped plan lines are joined as Markdown joins them. The top line
+holds four tabs, Status, Plan, Changes and Later. Changes shows the files and commits the session changed,
 to comment on as on a plan, where a request typed with no line selected starts with the reference of the
-file, commit or repo shown; Ctrl+T moves to the next, a click or /status, /plan, /changes to one. An @N of plan lines in the comment selects them,
+file, commit or repo shown. Later lists the ideas put off for later in the session's repo, one file each
+under the state dir's later/<repo path>, whichever agent runs the session: a line typed there is added as
+one, Ctrl+A moves the selected one into a new draft, and /discard on that draft puts it back. Ctrl+T moves
+to the next tab, a click or /status, /plan, /changes, /later to one. An @N of plan lines in the comment selects them,
 and a command is typed at the bottom. Typing / lists the commands.
 
 Ctrl+R or /select turns on selection in the status view, as in a plan: up and down select an item,
@@ -61,6 +63,7 @@ from __future__ import annotations
 
 import curses
 import difflib
+import functools
 import itertools
 import json
 import locale
@@ -118,11 +121,14 @@ LIST_ITEM_PATTERN = re.compile(r"^(\s*)[-*+] (?:\[([ xX])\] )?(.*)$")
 PLAN_OPEN_QUESTION_PATTERN = re.compile(r"^\s*[-*+] \[ \] ")
 COMMAND_PREFIX_PATTERN = re.compile(r"^/\S*$")
 NEW_PLAN_PROMPT = "Enter or → opens a new draft: write down your thoughts for a plan, then hand them to Claude to make one."
-EMPTY_DRAFT_HINT = "Write your thoughts here; they are saved as you type. Ctrl+A or /ready hands them to Claude to make a plan of; after Esc, /stash keeps them for a later session and /discard throws them away."
+EMPTY_DRAFT_HINT = "Write your thoughts here; they are saved as you type. Ctrl+A or /ready hands them to Claude to make a plan of; after Esc, /stash puts them in the Later list and /discard throws them away."
 # Stand-in path for the list of plans' first row, + New plan; it never exists on disk.
 NEW_PLAN_ENTRY = Path("/dev/null/New plan")
-# Where a project's stashed drafts are kept, under its directory in ~/.claude/projects.
-STASH_DIRECTORY = "plan-drafts"
+# Where /stash kept drafts before the Later tab, under Claude Code's project directory; moved into the Later list.
+OLD_STASH_DIRECTORY = "plan-drafts"
+# The ideas put off for later, under the state dir, one directory per repo.
+LATER_DIRECTORY = "later"
+EMPTY_LATER_TEXT = "Nothing put off for later in this repo yet. Type an idea and press Enter to add it."
 # Stands in the plan's lines for the comment being typed under the selected line.
 COMMENT_DRAFT_LABEL = "\0draft"
 # Begins the selection key of a fold line, followed by its fold key.
@@ -918,7 +924,7 @@ def draft_title(file: Path) -> str:
 
 
 def draft_number(file: Path) -> int:
-    return int(re.search(r"(\d+)(?:\.md)?$", file.name)[1])
+    return int(re.search(r"(\d+)$", file.name)[1])
 
 
 def session_plan_draft_files(status_file: Path) -> list[Path]:
@@ -927,17 +933,99 @@ def session_plan_draft_files(status_file: Path) -> list[Path]:
     return sorted(drafts, key=lambda file: file.stat().st_mtime, reverse=True)
 
 
-def stashed_draft_files(project_dir: Path | None) -> list[Path]:
-    """The drafts stashed in the project's store, the last written first."""
-    if project_dir is None:
-        return []
-    drafts = [file for file in (project_dir / STASH_DIRECTORY).glob("*.md") if file.stem.isdigit()]
-    return sorted(drafts, key=lambda file: file.stat().st_mtime, reverse=True)
+@functools.lru_cache(maxsize=None)
+def repo_ideas_dir(cwd: Path) -> Path:
+    """
+    Where the ideas put off for later in ``cwd``'s repo are kept: under the state dir, named by
+    the path of the repo's main worktree, so its worktrees share them, with each / as -, as Claude
+    Code names its projects. Outside a repo, by ``cwd`` itself.
+    """
+    common = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+    root = Path(common).parent if common.endswith("/.git") else Path(git(cwd, "rev-parse", "--show-toplevel").strip() or cwd)
+    return PITWALL_STATE_DIR / LATER_DIRECTORY / str(root).replace("/", "-")
+
+
+def idea_files(ideas_dir: Path) -> list[Path]:
+    """The ideas, in the order they were added, which their names start with."""
+    return sorted(ideas_dir.glob("*.md"))
+
+
+def idea_title(file: Path) -> str:
+    """An idea's first line, without its heading marks."""
+    try:
+        first = next((source.strip() for source in file.read_text().splitlines() if source.strip()), "")
+    except OSError:
+        first = ""
+    return first.lstrip("#").strip() or file.name
+
+
+def move_without_overwriting(source: Path, destination: Path) -> bool:
+    """Moves ``source`` to ``destination`` unless something is there already, which a rename would replace."""
+    try:
+        os.link(source, destination)
+    except FileExistsError:
+        return False
+    source.unlink()
+    return True
+
+
+def move_to_unused_name(file: Path, ideas_dir: Path, name: str | None = None) -> Path:
+    """
+    Moves ``file`` into ``ideas_dir``: under ``name`` if that is free, else named by the time and a
+    slug of its title. Never over a file already there, the agent's or the user's.
+    """
+    ideas_dir.mkdir(parents=True, exist_ok=True)
+    if name and move_without_overwriting(file, ideas_dir / name):
+        return ideas_dir / name
+    stamp = time.strftime("%Y-%m-%d-%H%M")
+    slug = re.sub(r"[^a-z0-9]+", "-", idea_title(file).lower()).strip("-")[:40] or "idea"
+    return next(destination for n in itertools.count(1) if move_without_overwriting(file, destination := ideas_dir / f"{stamp}-{slug}{f'-{n}' * (n > 1)}.md"))
+
+
+def add_idea(ideas_dir: Path, text: str) -> Path:
+    """A new idea, in a file of its own, so it never replaces one the agent is writing."""
+    ideas_dir.mkdir(parents=True, exist_ok=True)
+    typed = ideas_dir / f".typed-{os.getpid()}"
+    typed.write_text(f"# {text}\n")
+    return move_to_unused_name(typed, ideas_dir)
+
+
+def idea_name_file(draft: Path) -> Path:
+    """Beside a draft Ctrl+A made from an idea: the idea's name, so /discard or /stash puts it back under it."""
+    return draft.with_name(draft.name + ".idea")
+
+
+def later_document(ideas_dir: Path | None) -> tuple[str, list[tuple[str, Path]]]:
+    """The ideas as Markdown for render_plan, each its title as a heading over its details; and each title's heading with its file."""
+    if ideas_dir is None:
+        return "The session's working directory isn't known yet, so neither is its repo's list.", []
+    lines, shown = ["# Ideas put off for later", ""], []
+    for idea in idea_files(ideas_dir):
+        try:
+            sources = idea.read_text().splitlines()
+        except OSError:
+            continue
+        first = next((i for i, source in enumerate(sources) if source.strip()), len(sources))
+        # Headings in the details sit under the idea's own.
+        details = [re.sub(r"^(#+) ", lambda marks: "#" * min(len(marks[1]) + 2, 6) + " ", source) for source in sources[first + 1 :]]
+        heading = f"## {idea_title(idea)}"
+        lines += [heading, "", *details, ""]
+        shown.append((heading, idea))
+    return "\n".join(lines + [EMPTY_LATER_TEXT] * (not shown)), shown
+
+
+def selected_idea_index(plan_items: list[str], selected: int, headings: list[str]) -> int | None:
+    """Which idea the selected line is in: the last of the ideas' headings, in their order, at or above it."""
+    found = -1
+    for item in plan_items[: selected + 1]:
+        if found + 1 < len(headings) and item == headings[found + 1]:
+            found += 1
+    return found if found >= 0 else None
 
 
 def last_draft_number_file(draft: Path) -> Path:
     """Where the last number handed out to a draft in ``draft``'s directory is kept, so none is used twice."""
-    return draft.parent / ".last" if draft.suffix == ".md" else draft.with_name(draft.name.split(".plan.draft.")[0] + ".plan.draft.last")
+    return draft.with_name(draft.name.split(".plan.draft.")[0] + ".plan.draft.last")
 
 
 def next_draft_file(counter: Path, path_for_number) -> Path:
@@ -1961,25 +2049,27 @@ def plan_open_question_count(text: str) -> int:
 
 def slash_commands(
     plan_under_review: bool, plan_shown: bool, pause_state: str, selecting: bool, notify_level: str, centred_scrolling: bool, changes_shown: bool = False, queued: bool = False,
-    plan_draft_shown: bool = False, draft_stashed: bool = False, has_thoughts: bool = False,
+    plan_draft_shown: bool = False, has_thoughts: bool = False, later_shown: bool = False, idea_selected: bool = False,
 ) -> list[tuple[str, str]]:
     """The slash commands that apply now, with what each does."""
     pause = ("/resume", "Let Claude carry on") if pause_state else ("/pause", "Stop Claude after the tool call it is running")
-    drafts = [("/ready", "Hand the draft to Claude to make a plan of it")] + [("/stash", "Keep the draft for a later session of this project")] * (not draft_stashed) + [("/discard", "Delete the draft")]
+    drafts = [("/ready", "Hand the draft to Claude to make a plan of it"), ("/stash", "Put the draft in the Later list"), ("/discard", "Delete the draft, or put one made from an idea back in the Later list")]
     found = drafts if plan_draft_shown else []
     found += [("/thoughts", "Show the thoughts the plan was made from, or the plan again")] if has_thoughts else []
     found += [("/approve", "Approve the plan and have Claude implement it"), ("/reject", "Reject the plan and tell Claude not to implement it")] if plan_under_review and not changes_shown else []
-    found += [("/stash", "Keep the thoughts the plan was made from for a later session, and withdraw the plan")] if plan_under_review and has_thoughts and not changes_shown else []
-    found += [("/status", "Switch to the status")] if plan_shown or changes_shown else []
+    found += [("/stash", "Put the thoughts the plan was made from in the Later list, and withdraw the plan")] if plan_under_review and has_thoughts and not changes_shown and not later_shown else []
+    found += [("/drop", "Move the selected idea out of the list, into dropped/")] if later_shown and idea_selected else []
+    found += [("/status", "Switch to the status")] if plan_shown or changes_shown or later_shown else []
     found += [] if plan_shown else [("/plan", "Switch to the plan")]
     found.append(("/new-plan", "Open a new draft to write thoughts for a plan in"))
     found += [("/scope", "Show the changes since review, the uncommitted ones or the commits: /scope commits"), ("/review-all", "Mark every file shown reviewed"), ("/split", "Show the file list beside the diff, or the diff alone"), ("/side-by-side", "Show the old lines beside the new, or one under the other")] if changes_shown else [("/changes", "Switch to the files and commits Claude changed")]
     found += [("/edit", "Take back the last request Claude hasn't read yet, to edit it")] if queued else []
-    found += [("/review-in-status", "Show comments on the changes in the status too, or stop")] if not plan_shown and not changes_shown else []
+    found += [] if later_shown else [("/later", "Switch to the ideas put off for later")]
+    found += [("/review-in-status", "Show comments on the changes in the status too, or stop")] if not plan_shown and not changes_shown and not later_shown else []
     found.append(("/centre", "Scroll the selected line to the edge, as before" if centred_scrolling else "Keep the selected line in the middle as the text scrolls"))
     next_notify_level = NOTIFY_LEVELS[(NOTIFY_LEVELS.index(notify_level) + 1) % len(NOTIFY_LEVELS)]
     found.append(("/notify", {"questions": "Notify on questions only", "all": "Also notify when Claude stops with steps left", "off": "Stop notifying"}[next_notify_level]))
-    if not plan_shown and not changes_shown:
+    if not plan_shown and not changes_shown and not later_shown:
         found.append(("/select", "Stop selecting items" if selecting else "Select items with ↑↓ to comment on"))
     return found + [pause, ("/history", "Pick one of the last requests to send again"), ("/help", "What the pane does"), ("/shortcuts", "The keys"), ("/dev-update", "Restart the pane on its current code, keeping what it shows")]
 
@@ -2036,6 +2126,7 @@ HELP_TEXT = [
     "@N names item N, so the request keeps meaning it after the plan changes. Tab answers a question under Waiting on you.",
     "When Claude writes a plan for review, it shows here in place of the status: ↑↓ pick a line, and what you type is a comment on it. /approve hands the plan back to be implemented.",
     "+ New plan in the list of plans, or /new-plan, opens a draft to write your thoughts for a plan in, saved as you type; Esc leaves the text for the commands, and Ctrl+A or /ready hands it to Claude to make a plan of.",
+    "Later lists ideas put off for later in this repo: type one and press Enter to add it, and Ctrl+A moves the selected one into a new draft. /stash in a draft puts it there.",
     "Typing / lists the commands. /shortcuts lists the keys.",
 ]
 SHORTCUTS_TEXT = [
@@ -2049,10 +2140,10 @@ SHORTCUTS_TEXT = [
     "Shift+←→    fold or open the section of the selected line in a plan or a commit",
     "←           in a plan, the list of plans",
     "Shift+↑↓    the previous or next section in a plan",
-    "Ctrl+A      approve the plan; /reject rejects it; in a draft, hand it to Claude",
+    "Ctrl+A      approve the plan; /reject rejects it; in a draft, hand it to Claude; in Later, the idea to a draft",
     "Ctrl+G      a plan's thoughts, the draft it was made from, and back",
     "In a draft  Ctrl+←→ a word, Home/End, Ctrl+W/Ctrl+K delete, Tab/Shift+Tab indent an item, Esc to the commands",
-    "Ctrl+T      the next tab: Status, Plan, Changes; or ↑ from the first line, then ←→",
+    "Ctrl+T      the next tab: Status, Plan, Changes, Later; or ↑ from the first line, then ←→",
     "Ctrl+R      switch the tab between selecting lines and typing requests",
     "Ctrl+↑↓     earlier requests, in either mode; ↑↓ too while typing; /history lists them",
     "Ctrl+F      the file list beside a diff, or the list of plans beside a plan, and back; ← and → too",
@@ -2704,7 +2795,7 @@ REVIEWED_FILE_LINGER_SECONDS = 15
 # as read after the escape: each reviews every file in the list.
 REVIEW_ALL_KEY_REPORTS = ("y", "Y", "[121;6u", "[89;6u", "[27;6;121~", "[27;6;89~")
 
-TABS = ("Status", "Plan", "Changes")
+TABS = ("Status", "Plan", "Changes", "Later")
 TAB_DIVIDER = "  │  "
 
 
@@ -2775,7 +2866,7 @@ def main(screen: curses.window) -> None:
     # Selection in the status view: whether it is on, and the key of the selected line, kept by its text.
     # Per tab: select mode, where ↑↓ move a selection and typing comments on it, or input mode, where
     # the line at the bottom has the cursor; Ctrl+R switches the tab shown.
-    selecting_in = {"Status": os.environ.get("PITWALL_SELECTION") == "on", "Plan": True, "Changes": True}
+    selecting_in = {"Status": os.environ.get("PITWALL_SELECTION") == "on", "Plan": True, "Changes": True, "Later": True}
     # Keeps the selected line in the middle while the text scrolls under it, rather than at the edge.
     centred_scrolling = os.environ.get("PITWALL_SCROLL") == "centre"
     review_in_status = os.environ.get("PITWALL_REVIEW_IN_STATUS") == "on"
@@ -2788,7 +2879,11 @@ def main(screen: curses.window) -> None:
     status_selectable_by_line: dict[int, str] = {}
     # The plan headings whose sections ← folded, by their text.
     folded_sections: set[str] = set()
-    plan_shown = plan_was_under_review = scroll_to_selection = changes_shown = False
+    plan_shown = plan_was_under_review = scroll_to_selection = changes_shown = later_shown = False
+    # The Later tab's ideas, each its heading in the tab with its file.
+    later_ideas: list[tuple[str, Path]] = []
+    # The project whose drafts stashed before the Later tab have been moved into its list.
+    old_stash_moved_for: Path | None = None
     # Whether ↑ from the first line moved the selection up to the tabs, where ←→ pick one.
     tabs_focused = False
     # The plan picked from the list of the session's plans; None shows the latest.
@@ -2850,9 +2945,9 @@ def main(screen: curses.window) -> None:
     # What the viewer was showing before it reloaded itself on new code.
     if reloaded := json.loads(os.environ.pop(RELOAD_STATE_VARIABLE, "{}")):
         plan_shown, plan_was_under_review, selected, scroll = reloaded["plan_shown"], reloaded["plan_was_under_review"], reloaded["selected"], reloaded["scroll"]
-        changes_shown = reloaded.get("changes_shown", False)
+        changes_shown, later_shown = reloaded.get("changes_shown", False), reloaded.get("later_shown", False)
         chosen_plan = Path(reloaded["chosen_plan"]) if reloaded.get("chosen_plan") else None
-        selecting_in, selected_key, centred_scrolling, notify_level = reloaded["selecting_in"], reloaded["selected_key"], reloaded["centred_scrolling"], reloaded["notify_level"]
+        selecting_in, selected_key, centred_scrolling, notify_level = {**selecting_in, **reloaded["selecting_in"]}, reloaded["selected_key"], reloaded["centred_scrolling"], reloaded["notify_level"]
         review_in_status = reloaded.get("review_in_status", review_in_status)
         folded_sections, opened_folds = set(reloaded["folded_sections"]), set(reloaded["opened_folds"])
         scroll_to_selection = True
@@ -2887,7 +2982,7 @@ def main(screen: curses.window) -> None:
         plan_under_review = plan_file.exists()
         # A plan Claude has just written for review is shown in place of the status.
         if plan_under_review and not plan_was_under_review:
-            plan_shown, changes_shown, selected, scroll_to_selection = True, False, 0, True
+            plan_shown, changes_shown, later_shown, selected, scroll_to_selection = True, False, False, 0, True
             chosen_plan = None
         if not numbered:
             turn_ended = notified_state == "busy" and agent.state == "idle"
@@ -2897,18 +2992,22 @@ def main(screen: curses.window) -> None:
         plan_was_under_review = plan_under_review
         # The plan picked from the list, else the one under review, else the last one decided.
         project_dir = session_title.transcript.parent if session_title.transcript else None
+        ideas_dir = repo_ideas_dir(session_changes.cwd) if session_changes.cwd else None
+        if ideas_dir and project_dir and project_dir != old_stash_moved_for:
+            for stashed in sorted((project_dir / OLD_STASH_DIRECTORY).glob("*.md"), key=lambda file: file.stat().st_mtime):
+                move_to_unused_name(stashed, ideas_dir)
+            old_stash_moved_for = project_dir
         if unsaved_new_draft and (unsaved_new_draft.exists() or chosen_plan != unsaved_new_draft or not plan_shown or changes_shown or plan_list_focused):
             # Left before anything was written in it: dropped, and its number not used up.
             chosen_plan = NEW_PLAN_ENTRY if chosen_plan == unsaved_new_draft and not unsaved_new_draft.exists() else chosen_plan
             unsaved_new_draft = None
         draft_files = [unsaved_new_draft] * bool(unsaved_new_draft) + session_plan_draft_files(path)
-        stashed_drafts = stashed_draft_files(project_dir)
         # Handed over with /ready and Claude's plan not written yet: the plan's page shows the thoughts meanwhile.
         awaited_plan_entries = [plan_file] * (not plan_under_review and thoughts_file(plan_file).exists())
-        plan_list_entries = [NEW_PLAN_ENTRY] + draft_files + awaited_plan_entries + plan_files + stashed_drafts
+        plan_list_entries = [NEW_PLAN_ENTRY] + draft_files + awaited_plan_entries + plan_files
         shown_plan_file = chosen_plan if chosen_plan in plan_list_entries else plan_files[0] if plan_files else NEW_PLAN_ENTRY
         new_plan_shown = plan_shown and not changes_shown and shown_plan_file == NEW_PLAN_ENTRY
-        plan_draft_shown = plan_shown and not changes_shown and (shown_plan_file in draft_files or shown_plan_file in stashed_drafts)
+        plan_draft_shown = plan_shown and not changes_shown and shown_plan_file in draft_files
         has_thoughts = plan_shown and not changes_shown and shown_plan_file in plan_files and thoughts_file(shown_plan_file).exists()
         showing_thoughts = showing_thoughts if has_thoughts and showing_thoughts == shown_plan_file else None
         if not plan_draft_shown:
@@ -2924,7 +3023,8 @@ def main(screen: curses.window) -> None:
             plan_text = shown_text_file.read_text() if plan_exists else "" if plan_draft_shown else NEW_PLAN_PROMPT
             plan_text = plan_text if plan_text.strip() or not plan_draft_shown else EMPTY_DRAFT_HINT
         # Read in the background, so a slow git never holds up a key; the first read starts with the pane.
-        if changes_shown or not session_changes.has_read:
+        # Read again while the session's directory isn't known, which the Later tab and /stash need.
+        if changes_shown or not session_changes.has_read or session_changes.cwd is None:
             session_changes.refresh(path)
         repos = session_changes.repos
         files_in_scope: list[ChangesTabFile] = []
@@ -2982,6 +3082,9 @@ def main(screen: curses.window) -> None:
                     commit_graph = (graph_key, commit_graph_document([repo for repo in repos if repo.commits], session_changes.start_commits, opened_commits, session_changes.shown_path))
                 plan_text, change_lines, commit_rows, unique_prefix_lengths = commit_graph[1]
                 plan_text = plan_text or NO_CHANGES_TEXT
+        if later_shown:
+            plan_text, later_ideas = later_document(ideas_dir)
+        later_headings = [heading for heading, _ in later_ideas] if later_shown else []
         change_items_by_reference = {line.reference: item for (_, item, _), line in change_lines.items()} if changes_shown else {}
         queued = line.inbox.read_text().splitlines() if line.inbox.exists() else []
         # Requests delivered to Claude stay shown until it rewrites the status after them.
@@ -3013,7 +3116,7 @@ def main(screen: curses.window) -> None:
         mentioned = mentioned_plan_lines(line.draft, len(numbered_items) - len(plan_items) + 1, len(plan_items)) if plan_text is not None else []
         selected = mentioned[0] if mentioned else selected
         selected_plan_line = plan_items[selected] if 0 <= selected < len(plan_items) else None
-        tab = "Changes" if changes_shown else "Plan" if plan_shown else "Status"
+        tab = "Changes" if changes_shown else "Plan" if plan_shown else "Later" if later_shown else "Status"
         list_focused = list_focused and changes_shown and shown_file is not None and not opened_change
         # The file list beside the diff on a wide pane; on a narrow one it takes the place of the diff while it has the focus.
         plan_list_available = plan_shown
@@ -3175,7 +3278,7 @@ def main(screen: curses.window) -> None:
             footer += f" · {agent.agent_name} is {AGENT_STATE_WORDS[agent.state]}"
         if queued:
             footer += f" · {len(queued)} not yet seen by {agent.agent_name}"
-        commands = [c for c in slash_commands(plan_under_review and shown_plan_file == plan_file, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued), plan_draft_shown, shown_plan_file in stashed_drafts, has_thoughts) if c[0].startswith(line.draft)] if COMMAND_PREFIX_PATTERN.match(line.draft) else []
+        commands = [c for c in slash_commands(plan_under_review and shown_plan_file == plan_file, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued), plan_draft_shown, has_thoughts, later_shown, selected_idea_index(plan_items, selected, later_headings) is not None) if c[0].startswith(line.draft)] if COMMAND_PREFIX_PATTERN.match(line.draft) else []
         command_choice = min(command_choice, max(len(commands) - 1, 0))
         if not answer_box_hidden:
             answer_box = answer_box_at_cursor(line, numbered_items, open_questions, answer_box)
@@ -3207,6 +3310,8 @@ def main(screen: curses.window) -> None:
                 keys = ["Enter edits", "Ctrl+A ready", "← plans"]
             elif showing_thoughts:
                 keys = ["↑↓ pick" if selecting else "Ctrl+R select", "Ctrl+G back to the plan", "← plans"]
+            elif later_shown:
+                keys = ["↑↓ pick", "type an idea, Enter adds it", "Ctrl+A to a plan draft", "/drop"]
             elif plan_text is not None and selecting:
                 keys = ["↑↓ pick", "Shift+↑↓ section", "Ctrl+A approve" if plan_under_review and shown_plan_file == plan_file else "Shift+←→ fold", "← plans" if plan_list_available else "type to comment"]
             elif plan_text is not None:
@@ -3233,7 +3338,7 @@ def main(screen: curses.window) -> None:
             def list_mark_and_name(file: Path) -> tuple[str, str]:
                 if file == NEW_PLAN_ENTRY:
                     return "+", NEW_PLAN_ENTRY.name
-                if file in draft_files or file in stashed_drafts:
+                if file in draft_files:
                     return "✎", draft_title(file)
                 if file in awaited_plan_entries:
                     return "◌", plan_title(thoughts_file(file)) if plan_title(thoughts_file(file)) != thoughts_file(file).name else "Plan being written"
@@ -3241,9 +3346,6 @@ def main(screen: curses.window) -> None:
 
             plan_list_rows: list[tuple[Path | None, str]] = []
             for file in plan_list_entries:
-                if stashed_drafts and file == stashed_drafts[0]:
-                    # Not a plan: None, so a click on it picks nothing.
-                    plan_list_rows.append((None, " Stashed"))
                 mark, name = list_mark_and_name(file)
                 plan_list_rows += [(file, f" {mark if not i else ' '} {part}") for i, part in enumerate(textwrap.wrap(name, max(list_width - 3, 8)) or [""])]
             shown_rows = [i for i, (file, _) in enumerate(plan_list_rows) if file == shown_plan_file]
@@ -3365,12 +3467,14 @@ def main(screen: curses.window) -> None:
                     changes_shown, selected, scroll, scroll_to_selection = False, 0, 0, True
                 elif report is None and plan_shown and not line.draft:
                     plan_shown, selected, scroll, scroll_to_selection = False, 0, 0, True
+                elif report is None and later_shown and not line.draft:
+                    later_shown, selected, scroll, scroll_to_selection = False, 0, 0, True
                 if report in REVIEW_ALL_KEY_REPORTS and changes_shown and files_in_scope:
                     mark_files_reviewed(files_in_scope)
                 rows, clicked_row, clicked_column = parse_mouse_report(report or "")
                 clicked_tab = next((tab for start, end, tab in tab_spans if start <= clicked_column < end), None) if clicked_row == 0 else None
                 if clicked_tab:
-                    plan_shown, changes_shown = clicked_tab == "Plan", clicked_tab == "Changes"
+                    plan_shown, changes_shown, later_shown = clicked_tab == "Plan", clicked_tab == "Changes", clicked_tab == "Later"
                     selected, scroll, scroll_to_selection, opened_change = 0, 0, True, None
                 clicked_row = None if clicked_row is None else clicked_row - len(header_rows)
                 if clicked_row is not None and list_arrow_shown and clicked_row == 0 and clicked_column == 0 and not changes_list_width(width, True):
@@ -3446,8 +3550,15 @@ def main(screen: curses.window) -> None:
                 line.draft = commands[command_choice][0] + " "
                 line.cursor = len(line.draft)
                 line.save_draft()
+            elif later_shown and key in ("\r", "\n", curses.KEY_ENTER) and line.draft.strip() and not line.draft.startswith("/"):
+                if ideas_dir is None:
+                    text_box = ("Can't add the idea yet", ["The session's repo isn't known yet."])
+                else:
+                    select_line, scroll_to_selection = f"## {idea_title(add_idea(ideas_dir, line.draft.strip()))}", True
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
             elif key in ("\r", "\n", curses.KEY_ENTER) and (
-                command := commands[command_choice][0] if commands else next((name for name, _ in slash_commands(plan_under_review and shown_plan_file == plan_file, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued), plan_draft_shown, shown_plan_file in stashed_drafts, has_thoughts) if line.draft.split(" ")[0] == name), None)
+                command := commands[command_choice][0] if commands else next((name for name, _ in slash_commands(plan_under_review and shown_plan_file == plan_file, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued), plan_draft_shown, has_thoughts, later_shown, selected_idea_index(plan_items, selected, later_headings) is not None) if line.draft.split(" ")[0] == name), None)
             ):
                 note = line.draft.partition(" ")[2].strip()
                 if command == "/edit":
@@ -3465,7 +3576,7 @@ def main(screen: curses.window) -> None:
                     else:
                         raise Reload(
                             {
-                                "plan_shown": plan_shown, "plan_was_under_review": plan_was_under_review, "selected": selected, "scroll": scroll,
+                                "plan_shown": plan_shown, "later_shown": later_shown, "plan_was_under_review": plan_was_under_review, "selected": selected, "scroll": scroll,
                                 "selecting_in": selecting_in, "selected_key": selected_key, "centred_scrolling": centred_scrolling, "notify_level": notify_level, "review_in_status": review_in_status,
                                 "folded_sections": sorted(folded_sections), "opened_folds": sorted(opened_folds),
                                 "changes_shown": changes_shown,
@@ -3540,6 +3651,7 @@ def main(screen: curses.window) -> None:
                         text_box = ("The draft is empty", ["Write a thought in it first."])
                     else:
                         # Kept as the thoughts of the plan Claude makes of it, unless another plan's thoughts are already there.
+                        idea_name_file(shown_plan_file).unlink(missing_ok=True)
                         draft_path = shown_plan_file
                         if not thoughts_path.exists():
                             draft_path = shown_plan_file.replace(thoughts_path)
@@ -3557,14 +3669,24 @@ def main(screen: curses.window) -> None:
                     line.draft, line.cursor = "", 0
                     line.save_draft()
                 elif command == "/new-plan":
-                    plan_shown, changes_shown, plan_list_focused = True, False, False
+                    plan_shown, changes_shown, later_shown, plan_list_focused = True, False, False, False
                     unsaved_new_draft = next_draft_file(path.with_suffix(".plan.draft.last"), lambda n: path.with_suffix(f".plan.draft.{n}"))
                     chosen_plan, selected, scroll, scroll_to_selection = unsaved_new_draft, 0, 0, True
                     selecting_in["Plan"] = False
                     line.draft, line.cursor = "", 0
                     line.save_draft()
                 elif command == "/discard":
-                    shown_plan_file.unlink(missing_ok=True)
+                    name_file = idea_name_file(shown_plan_file)
+                    if name_file.exists() and shown_plan_file.exists():
+                        # Made from an idea, which goes back to the list rather than away.
+                        if ideas_dir is None:
+                            text_box = ("Can't put the idea back yet", ["The session's repo isn't known yet; the draft is kept."])
+                        else:
+                            move_to_unused_name(shown_plan_file, ideas_dir, name_file.read_text().strip())
+                            name_file.unlink()
+                    else:
+                        shown_plan_file.unlink(missing_ok=True)
+                        name_file.unlink(missing_ok=True)
                     unsaved_new_draft = chosen_plan = None
                     selected, scroll, scroll_to_selection = 0, 0, True
                     line.draft, line.cursor = "", 0
@@ -3572,21 +3694,26 @@ def main(screen: curses.window) -> None:
                 elif command == "/stash":
                     # A draft, or the thoughts of the plan under review, which is withdrawn.
                     file_to_stash = shown_plan_file if plan_draft_shown else thoughts_file(plan_file)
-                    if project_dir is None:
-                        text_box = ("Can't stash the draft", ["The session's project directory in ~/.claude/projects isn't known yet."])
+                    name_file = idea_name_file(file_to_stash)
+                    if ideas_dir is None:
+                        text_box = ("Can't stash the draft", ["The session's repo isn't known yet."])
                     elif file_to_stash.exists():
-                        stash = project_dir / STASH_DIRECTORY
-                        stashed = next_draft_file(stash / ".last", lambda n: stash / f"{n}.md")
-                        stash.mkdir(parents=True, exist_ok=True)
-                        file_to_stash.replace(stashed)
-                        (stash / ".last").write_text(f"{draft_number(stashed)}\n")
-                        chosen_plan = stashed
+                        stashed = move_to_unused_name(file_to_stash, ideas_dir, name_file.read_text().strip() if name_file.exists() else None)
+                        name_file.unlink(missing_ok=True)
+                        # The Later tab, on the idea it has become.
+                        plan_shown, later_shown, chosen_plan, select_line = False, True, None, f"## {idea_title(stashed)}"
                         if not plan_draft_shown:
                             # Kept as rejected, as every decided plan is kept.
                             rejected_plan_file = next(file for n in itertools.count(1) if not (file := plan_file.with_suffix(f".plan.{n}.rejected")).exists())
                             plan_file.replace(rejected_plan_file)
                             rejected_plan_file.touch()
-                            line.send(f"The plan is withdrawn: don't implement it. It is now in {rejected_plan_file}, and the thoughts it was made from are stashed in {stashed} for a later session.", line.draft.strip())
+                            line.send(f"The plan is withdrawn: don't implement it. It is now in {rejected_plan_file}, and the thoughts it was made from are in the Later list, at {stashed}.", line.draft.strip())
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
+                elif command == "/drop":
+                    if (index := selected_idea_index(plan_items, selected, later_headings)) is not None:
+                        idea = later_ideas[index][1]
+                        move_to_unused_name(idea, idea.parent / "dropped", idea.name)
                     line.draft, line.cursor = "", 0
                     line.save_draft()
                 elif command == "/thoughts":
@@ -3595,10 +3722,20 @@ def main(screen: curses.window) -> None:
                     line.draft, line.cursor = "", 0
                     line.save_draft()
                 else:
-                    plan_shown, changes_shown = command == "/plan", command == "/changes"
+                    plan_shown, changes_shown, later_shown = command == "/plan", command == "/changes", command == "/later"
                     scroll_to_selection, selected, scroll = True, 0, 0
                     line.draft, line.cursor = "", 0
                     line.save_draft()
+            elif key == "\x01" and later_shown:
+                if (index := selected_idea_index(plan_items, selected, later_headings)) is not None:
+                    idea = later_ideas[index][1]
+                    draft = next_draft_file(path.with_suffix(".plan.draft.last"), lambda n: path.with_suffix(f".plan.draft.{n}"))
+                    if move_without_overwriting(idea, draft):
+                        last_draft_number_file(draft).write_text(f"{draft_number(draft)}\n")
+                        idea_name_file(draft).write_text(idea.name + "\n")
+                        plan_shown, later_shown, plan_list_focused, chosen_plan = True, False, False, draft
+                        selected, scroll, scroll_to_selection = 0, 0, True
+                        selecting_in["Plan"] = False
             elif key == "\x01" and plan_under_review and shown_plan_file == plan_file and not changes_shown:
                 line.draft, line.cursor = "/approve", len("/approve")
                 line.save_draft()
@@ -3614,7 +3751,7 @@ def main(screen: curses.window) -> None:
                 selected, scroll, scroll_to_selection = 0, 0, True
             elif tabs_focused and key in (curses.KEY_LEFT, curses.KEY_RIGHT):
                 shown_tab = TABS[min(max(TABS.index(tab) + (1 if key == curses.KEY_RIGHT else -1), 0), len(TABS) - 1)]
-                plan_shown, changes_shown = shown_tab == "Plan", shown_tab == "Changes"
+                plan_shown, changes_shown, later_shown = shown_tab == "Plan", shown_tab == "Changes", shown_tab == "Later"
                 selected, scroll, scroll_to_selection, opened_change = 0, 0, True, None
                 tab = shown_tab
             elif (
@@ -3777,9 +3914,9 @@ def main(screen: curses.window) -> None:
                 select_line, scroll_to_selection = f"## {change_line.path}" if change_line.path else None, True
             elif key == "\x14":
                 # The next tab, round from the last to the first.
-                current_tab = "Changes" if changes_shown else "Plan" if plan_shown else "Status"
+                current_tab = "Changes" if changes_shown else "Plan" if plan_shown else "Later" if later_shown else "Status"
                 following = TABS[(TABS.index(current_tab) + 1) % len(TABS)]
-                plan_shown, changes_shown = following == "Plan", following == "Changes"
+                plan_shown, changes_shown, later_shown = following == "Plan", following == "Changes", following == "Later"
                 selected, scroll, scroll_to_selection, opened_change = 0, 0, True, None
             elif selecting and plan_items and not line.draft and key in (curses.KEY_LEFT, curses.KEY_SLEFT) and plan_heading_of[selected] is not None:
                 selected = plan_heading_of[selected]

@@ -992,7 +992,7 @@ def test_each_view_shows_only_its_own_requests(home: Path) -> None:
     try:
         text = pane.wait_for(lambda text: "why apart?" in text)
         assert "unrelated request" not in text
-        pane.press("C-t", "C-t")
+        pane.press("C-t", "C-t", "C-t")
         text = pane.wait_for(lambda text: "unrelated request" in text)
         assert "why apart?" not in text
     finally:
@@ -1281,29 +1281,42 @@ def test_slash_new_plan_opens_a_new_draft_from_the_status(home: Path) -> None:
         pane.close()
 
 
-def test_stash_moves_a_draft_to_the_project_and_lists_it_under_stashed(home: Path) -> None:
+def ideas_dir_of_session_in(home: Path, directory: Path) -> Path:
+    """A Claude session whose working directory is ``directory``; the Later list it keeps ideas in."""
+    directory.mkdir(parents=True, exist_ok=True)
+    transcript = home / ".claude" / "projects" / "p" / f"{SESSION}.jsonl"
+    transcript.parent.mkdir(parents=True, exist_ok=True)
+    transcript.write_text(json.dumps({"cwd": str(directory), "timestamp": "2026-12-07T10:00:00Z"}) + "\n")
+    return home / ".local" / "state" / "pitwall" / "later" / str(directory).replace("/", "-")
+
+
+def open_command_line_in_draft(pane: Pane) -> None:
+    pane.wait_for(lambda text: "Draft · Ctrl+A or /ready" in text)
+    pane.press("Escape")
+    pane.wait_for(lambda text: any(row.startswith("❯") for row in pane.rows()))
+
+
+def test_stash_moves_a_draft_into_the_later_list_and_shows_it_there(home: Path) -> None:
     write_steps(home, 2)
     status = status_file(home)
     status.with_suffix(".plan.draft.1").write_text("An idea\n")
-    transcript = home / ".claude" / "projects" / "p" / f"{SESSION}.jsonl"
-    transcript.parent.mkdir(parents=True)
-    transcript.write_text("")
+    later = ideas_dir_of_session_in(home, home / "work")
     pane = Pane(home)
     try:
         pane.press("C-t")
         pane.press("Left", "Down", "Enter")
-        pane.wait_for(lambda text: "Draft · Ctrl+A or /ready" in text)
-        pane.press("Escape")
-        pane.wait_for(lambda text: any(row.startswith("❯") for row in pane.rows()))
+        open_command_line_in_draft(pane)
         pane.type("/stash")
         pane.press("Enter")
-        stashed = transcript.parent / "plan-drafts" / "1.md"
-        pane.wait_for(lambda text: stashed.exists())
-        assert stashed.read_text() == "An idea\n" and (stashed.parent / ".last").read_text() == "1\n"
+        pane.wait_for(lambda text: later.is_dir() and len(list(later.glob("*.md"))) == 1)
+        [stashed] = later.glob("*.md")
+        assert stashed.name.endswith("-an-idea.md") and stashed.read_text() == "An idea\n"
         assert not status.with_suffix(".plan.draft.1").exists()
-        pane.press("Escape")
+        pane.wait_for(lambda text: "Ideas put off for later" in text and "An idea" in text)
+        pane.press("C-t", "C-t")
         pane.press("Left")
-        pane.wait_for(lambda text: "Stashed" in text and "✎ Draft 1" in text)
+        text = pane.wait_for(lambda text: "New plan" in text)
+        assert "An idea" not in text and "Draft 1" not in text
     finally:
         pane.close()
 
@@ -1331,12 +1344,10 @@ def test_ready_with_a_plan_under_review_keeps_the_draft_shown_and_says_it_was_ha
         pane.close()
 
 
-def test_stash_on_a_plan_under_review_stashes_its_thoughts_and_withdraws_the_plan(home: Path) -> None:
+def test_stash_on_a_plan_under_review_moves_its_thoughts_into_the_later_list_and_withdraws_the_plan(home: Path) -> None:
     write_steps(home, 2)
     status = status_file(home)
-    transcript = home / ".claude" / "projects" / "p" / f"{SESSION}.jsonl"
-    transcript.parent.mkdir(parents=True)
-    transcript.write_text("")
+    later = ideas_dir_of_session_in(home, home / "work")
     status.with_suffix(".plan.thoughts").write_text("An idea\n")
     pane = Pane(home)
     try:
@@ -1344,11 +1355,11 @@ def test_stash_on_a_plan_under_review_stashes_its_thoughts_and_withdraws_the_pla
         pane.wait_for(lambda text: "Under review · Plan" in text)
         pane.type("/stash")
         pane.press("Enter")
-        stashed = transcript.parent / "plan-drafts" / "1.md"
         inbox = status.with_suffix(".inbox")
         pane.wait_for(lambda text: inbox.exists())
+        [stashed] = later.glob("*.md")
         withdrawn = status.with_suffix(".plan.1.rejected")
-        assert inbox.read_text() == f"The plan is withdrawn: don't implement it. It is now in {withdrawn}, and the thoughts it was made from are stashed in {stashed} for a later session.\n"
+        assert inbox.read_text() == f"The plan is withdrawn: don't implement it. It is now in {withdrawn}, and the thoughts it was made from are in the Later list, at {stashed}.\n"
         assert stashed.read_text() == "An idea\n" and withdrawn.read_text() == PLAN
         assert not status.with_suffix(".plan").exists() and not status.with_suffix(".plan.thoughts").exists()
     finally:
@@ -2128,11 +2139,13 @@ def test_each_decided_plan_is_kept_and_the_list_of_plans_opens_one(home: Path) -
 
 def test_ctrl_t_walks_the_tabs_round_and_a_click_on_a_tab_opens_it(pane: Pane) -> None:
     tabs = pane.rows()[0]
-    assert tabs.split() == ["Status", "Plan", "Changes", "│"]
+    assert tabs.split() == ["Status", "Plan", "Changes", "Later", "│"]
     pane.press("C-t")
     pane.wait_for(lambda text: "opens a new draft" in text)
     pane.press("C-t")
     pane.wait_for(lambda text: "Nothing changed since" in text)
+    pane.press("C-t")
+    pane.wait_for(lambda text: "working directory isn't known" in text)
     pane.press("C-t")
     pane.wait_for(lambda text: "Step 1" in text and "Nothing changed since" not in text)
     column = tabs.index("Changes") + 2
@@ -2318,3 +2331,98 @@ def test_update_pulls_the_clone_the_viewer_runs_from_and_installs_it(tmp_path: P
     assert updated.returncode == 0, updated.stderr
     assert (clone / "NEWS").exists()
     assert (tmp_path / ".claude" / "bin" / "pitwall").resolve() == (clone / "bin" / "pitwall").resolve()
+
+
+def open_later_tab(pane: Pane) -> None:
+    pane.press("C-t", "C-t", "C-t")
+    pane.wait_for(lambda text: "Ideas put off for later" in text)
+
+
+def test_the_later_tab_lists_a_repos_ideas_from_any_of_its_worktrees_and_a_line_typed_there_adds_one(home: Path) -> None:
+    write_steps(home, 2)
+    repo = home.resolve() / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "Start"], check=True)
+    subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", str(home.resolve() / "worktree")], check=True)
+    # Keyed by the main worktree, so a session in another worktree of the repo sees the same list.
+    ideas_dir_of_session_in(home, home.resolve() / "worktree")
+    later = home / ".local" / "state" / "pitwall" / "later" / str(repo).replace("/", "-")
+    later.mkdir(parents=True)
+    (later / "2026-12-01-1000-first.md").write_text("# First idea\n\nWith its details\n")
+    (later / "2026-12-02-1000-second.md").write_text("Second idea\n")
+    pane = Pane(home)
+    try:
+        open_later_tab(pane)
+        text = pane.wait_for(lambda text: "Second idea" in text)
+        assert text.index("First idea") < text.index("With its details") < text.index("Second idea")
+        pane.type("Third idea")
+        pane.press("Enter")
+        pane.wait_for(lambda text: len(list(later.glob("*.md"))) == 3)
+        [added] = set(later.glob("*.md")) - {later / "2026-12-01-1000-first.md", later / "2026-12-02-1000-second.md"}
+        assert added.name.endswith("-third-idea.md") and added.read_text() == "# Third idea\n"
+        assert (later / "2026-12-01-1000-first.md").read_text() == "# First idea\n\nWith its details\n"
+        assert not status_file(home).with_suffix(".inbox").exists()
+        pane.wait_for(lambda text: "Third idea" in text)
+    finally:
+        pane.close()
+
+
+def test_ctrl_a_moves_an_idea_into_a_new_draft_and_discard_puts_it_back(home: Path) -> None:
+    write_steps(home, 2)
+    later = ideas_dir_of_session_in(home, home / "work")
+    later.mkdir(parents=True)
+    idea = later / "2026-12-01-1000-first.md"
+    idea.write_text("# First idea\n\nWith its details\n")
+    draft = status_file(home).with_suffix(".plan.draft.1")
+    pane = Pane(home)
+    try:
+        open_later_tab(pane)
+        pane.press("Down")
+        pane.press("C-a")
+        open_command_line_in_draft(pane)
+        assert draft.read_text() == "# First idea\n\nWith its details\n" and not idea.exists()
+        pane.type("/discard")
+        pane.press("Enter")
+        pane.wait_for(lambda text: idea.exists())
+        assert idea.read_text() == "# First idea\n\nWith its details\n"
+        assert not draft.exists() and not draft.with_name(draft.name + ".idea").exists()
+    finally:
+        pane.close()
+
+
+def test_drop_moves_the_selected_idea_out_of_the_list(home: Path) -> None:
+    write_steps(home, 2)
+    later = ideas_dir_of_session_in(home, home / "work")
+    later.mkdir(parents=True)
+    (later / "2026-12-01-1000-first.md").write_text("# First idea\n")
+    (later / "2026-12-02-1000-second.md").write_text("# Second idea\n")
+    pane = Pane(home)
+    try:
+        open_later_tab(pane)
+        pane.press("Down", "Down")
+        pane.type("/drop")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "Second idea" not in text)
+        assert (later / "dropped" / "2026-12-02-1000-second.md").read_text() == "# Second idea\n"
+        assert (later / "2026-12-01-1000-first.md").exists()
+    finally:
+        pane.close()
+
+
+def test_drafts_in_the_old_plan_drafts_stash_move_into_the_later_list(home: Path) -> None:
+    write_steps(home, 2)
+    later = ideas_dir_of_session_in(home, home / "work")
+    stash = home / ".claude" / "projects" / "p" / "plan-drafts"
+    stash.mkdir()
+    (stash / "1.md").write_text("# Old idea\n")
+    (stash / ".last").write_text("1\n")
+    pane = Pane(home)
+    try:
+        pane.wait_for(lambda text: not (stash / "1.md").exists())
+        [moved] = later.glob("*.md")
+        assert moved.name.endswith("-old-idea.md") and moved.read_text() == "# Old idea\n"
+        open_later_tab(pane)
+        pane.wait_for(lambda text: "Old idea" in text)
+    finally:
+        pane.close()
