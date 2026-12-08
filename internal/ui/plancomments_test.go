@@ -57,3 +57,11 @@ func TestApprovingHandsOverTheCommentsStillWaitingAndTakesTheRoundsWithThePlan(t
 		t.Fatal("the rounds aren't moved to .plan.1.rounds.json with the plan")
 	}
 }
+
+func TestAPlansBlocksAreTheLinesThePlanViewSelects(t *testing.T) {
+	answered := strings.Replace(testPlan, "Keep the plan apart from the status.", "Keep the plan apart\nfrom the status file.", 1)
+	got := comparePlans(testPlan, answered)
+	if len(got.Changes) != 1 || got.Changes[0].Kind != rounds.Changed || got.Changes[0].New != "Keep the plan apart from the status file." {
+		t.Fatalf("a paragraph rewrapped and changed is one block changed: %+v", got.Changes)
+	}
+}

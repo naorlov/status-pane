@@ -81,3 +81,13 @@ func movePlan(planFile, decided string) {
 	os.Chtimes(decided, now, now)
 	os.Rename(plans.RoundsFile(planFile), plans.RoundsFile(decided))
 }
+
+// planBlocks are a plan's blocks: the lines the plan view selects, which a comment names.
+func planBlocks(text string) []string {
+	return RenderPlan(text, nil, PlanRenderOptions{}).SelectableLines
+}
+
+// comparePlans finds the blocks added, removed and changed from one version of a plan to another.
+func comparePlans(old, new string) rounds.Comparison {
+	return rounds.Compare(planBlocks(old), planBlocks(new))
+}
