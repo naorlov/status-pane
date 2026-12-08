@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -59,17 +60,19 @@ func TestClaudeProcessFollowsItsRecordThroughClearAndExit(t *testing.T) {
 
 func TestClaudeProcessFollowsItsSessionToItsBackgroundJob(t *testing.T) {
 	home := testHome(t)
-	sessions := filepath.Join(home, ".claude", "sessions")
-	writeFile(t, filepath.Join(sessions, "1.json"), `{"pid": 1, "sessionId": "test", "status": "busy"}`)
+	// Two processes that run: this one, and the one that started it.
+	parked := filepath.Join(home, ".claude", "sessions", fmt.Sprintf("%d.json", os.Getpid()))
+	job := filepath.Join(home, ".claude", "sessions", fmt.Sprintf("%d.json", os.Getppid()))
+	writeFile(t, parked, `{"sessionId": "test", "status": "busy"}`)
 	process := NewProcess("test")
 	process.Read()
-	writeFile(t, filepath.Join(sessions, "2.json"), `{"pid": 2, "sessionId": "job", "kind": "bg", "jobId": "j1", "status": "busy"}`)
-	writeFile(t, filepath.Join(sessions, "1.json"), `{"pid": 1, "sessionId": "test", "status": "idle", "parkedJobId": "j1"}`)
+	writeFile(t, job, `{"sessionId": "job", "kind": "bg", "jobId": "j1", "status": "busy"}`)
+	writeFile(t, parked, `{"sessionId": "test", "status": "idle", "parkedJobId": "j1"}`)
 	process.Read()
 	if process.SessionID() != "job" || process.State() != StateBusy {
 		t.Fatalf("after parking: %q, %q", process.SessionID(), process.State())
 	}
-	writeFile(t, filepath.Join(sessions, "2.json"), `{"pid": 2, "sessionId": "job", "kind": "bg", "jobId": "j1", "status": "idle"}`)
+	writeFile(t, job, `{"sessionId": "job", "kind": "bg", "jobId": "j1", "status": "idle"}`)
 	process.Read()
 	if process.SessionID() != "job" || process.State() != StateIdle {
 		t.Fatalf("the job's state: %q, %q", process.SessionID(), process.State())
@@ -173,5 +176,34 @@ func TestStateWordsSayEachState(t *testing.T) {
 		if StateWords[state] != words {
 			t.Errorf("StateWords[%q] = %q, want %q", state, StateWords[state], words)
 		}
+	}
+}
+
+func TestAClaudeProcessThatCrashedHasNoState(t *testing.T) {
+	home := testHome(t)
+	claude := exec.Command("sleep", "60")
+	if err := claude.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := claude.Process.Pid
+	writeFile(t, filepath.Join(home, ".claude", "sessions", fmt.Sprintf("%d.json", pid)), fmt.Sprintf(`{"pid": %d, "sessionId": "test", "status": "busy"}`, pid))
+	process := NewProcess("test")
+	process.Read()
+	process.Read()
+	if process.State() != StateBusy {
+		t.Fatalf("state while it runs = %q", process.State())
+	}
+	// A crash leaves the record behind.
+	claude.Process.Kill()
+	claude.Wait()
+	process.Read()
+	if process.State() != "" {
+		t.Fatalf("state after the crash = %q", process.State())
+	}
+	process = NewProcess("test")
+	process.Read()
+	process.Read()
+	if process.State() != "" {
+		t.Fatalf("state found after the crash = %q", process.State())
 	}
 }

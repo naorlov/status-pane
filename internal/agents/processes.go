@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
+	"syscall"
 
 	"pitwall/internal/state"
 )
@@ -58,18 +61,25 @@ func findClaudeProcessRecordPath(matches func(claudeProcessRecord) bool) string 
 	for _, path := range globIn(ClaudeSessionsDir(), "*.json") {
 		var record claudeProcessRecord
 		readJSON(path, &record)
-		if matches(record) {
+		if matches(record) && claudeProcessRuns(path) {
 			return path
 		}
 	}
 	return ""
 }
 
+// claudeProcessRuns is whether the process a record is named after, <pid>.json, still runs: one
+// that crashed leaves its record behind.
+func claudeProcessRuns(recordPath string) bool {
+	pid, err := strconv.Atoi(strings.TrimSuffix(filepath.Base(recordPath), ".json"))
+	return err == nil && pid > 0 && syscall.Kill(pid, 0) == nil
+}
+
 func (p *ClaudeProcess) Read() {
 	switch {
 	case p.recordPath == "":
 		p.recordPath = findClaudeProcessRecordPath(func(record claudeProcessRecord) bool { return record.SessionID == p.sessionID })
-	case !state.Exists(p.recordPath):
+	case !state.Exists(p.recordPath) || !claudeProcessRuns(p.recordPath):
 		p.recordPath, p.state = "", ""
 	default:
 		// A file caught mid-write reads as empty.

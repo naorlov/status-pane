@@ -351,10 +351,10 @@ func TestThePaneFollowsTheTranscriptWhenItMovesToAnotherProject(t *testing.T) {
 func TestThePaneAndItsInboxSwitchToTheNewSessionAfterClear(t *testing.T) {
 	p := newTestPaneInItsOwnHome(t)
 	p.WriteSteps(3, "")
-	record := filepath.Join(p.home, ".claude", "sessions", "123.json")
-	p.Write(record, `{"pid":123,"sessionId":"test"}`)
+	record := filepath.Join(p.home, ".claude", "sessions", fmt.Sprintf("%d.json", os.Getpid()))
+	p.Write(record, `{"sessionId":"test"}`)
 	p.Open()
-	p.Write(record, `{"pid":123,"sessionId":"cleared"}`)
+	p.Write(record, `{"sessionId":"cleared"}`)
 	p.WaitFor(contains("waiting for"))
 	cleared := filepath.Join(filepath.Dir(p.StatusFile()), "cleared.md")
 	p.Write(cleared, "# Goal\nAfter clear\n\n# Steps\n- [>] Only step\n")
@@ -680,10 +680,10 @@ func TestTheFooterSaysWhetherClaudeIsWorkingOrIdle(t *testing.T) {
 	p := newTestPaneInItsOwnHome(t)
 	p.WriteSteps(30, "")
 	p.Open()
-	record := filepath.Join(p.home, ".claude", "sessions", "123.json")
-	p.Write(record, `{"pid":123,"sessionId":"test","status":"busy"}`)
+	record := filepath.Join(p.home, ".claude", "sessions", fmt.Sprintf("%d.json", os.Getpid()))
+	p.Write(record, `{"sessionId":"test","status":"busy"}`)
 	p.WaitFor(contains("Claude is working"))
-	p.Write(record, `{"pid":123,"sessionId":"test","status":"idle"}`)
+	p.Write(record, `{"sessionId":"test","status":"idle"}`)
 	p.WaitFor(contains("Claude is idle"))
 }
 
