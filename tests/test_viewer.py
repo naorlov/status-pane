@@ -39,13 +39,20 @@ CLICK_ON_DIVIDER = "\x1b[<0;10;2M\x1b[<0;10;2m"
 DRAG = "\x1b[<32;11;5M\x1b[<32;12;6M"
 
 
+def viewer_argv() -> list[str]:
+    """The viewer's command: the Go binary with PITWALL_TEST_VIEWER=go, else the Python script."""
+    if os.environ.get("PITWALL_TEST_VIEWER") == "go":
+        return [str(pitwall_binary())]
+    return [sys.executable, str(VIEWER)]
+
+
 class Pane:
     def __init__(self, home: Path, session: str = SESSION, extra_env: str = "REX_BLOCK=", viewer: Path = VIEWER) -> None:
         self.socket = f"pitwall-test-{uuid.uuid4().hex[:8]}"
         # Commands in the test's $HOME/bin, such as a fake osascript, come before the real ones.
         # PITWALL_NOTIFY=off keeps the tests' questions and plans from reaching the real notification centre.
         # PITWALL_TEST_VIEWER=go runs the Go viewer, as the port proceeds tab by tab.
-        program = shlex.quote(str(pitwall_binary())) if viewer == VIEWER and os.environ.get("PITWALL_TEST_VIEWER") == "go" else f"{shlex.quote(sys.executable)} {shlex.quote(str(viewer))}"
+        program = shlex.join(viewer_argv() if viewer == VIEWER else [sys.executable, str(viewer)])
         command = f"env -u XDG_STATE_HOME HOME={shlex.quote(str(home))} PATH={shlex.quote(str(home / 'bin'))}:\"$PATH\" TERM=xterm-256color PITWALL_NOTIFY=off {extra_env} {program} {session}"
         self.tmux("new-session", "-d", "-x", str(WIDTH), "-y", str(HEIGHT), command)
         self.wait_for(lambda text: "updated" in text)
@@ -1556,7 +1563,7 @@ def test_the_viewer_exits_when_its_terminal_closes_even_with_hangups_ignored(hom
         if pid == 0:
             os.environ.update(HOME=str(home), TERM="xterm-256color", REX_BLOCK="", PITWALL_NOTIFY="off")
             os.environ.pop("XDG_STATE_HOME", None)
-            os.execvp(sys.executable, [sys.executable, str(VIEWER), status_file(home).stem])
+            os.execvp(viewer_argv()[0], [*viewer_argv(), status_file(home).stem])
     finally:
         signal.signal(signal.SIGHUP, previous)
     time.sleep(1.5)
@@ -2613,9 +2620,9 @@ def test_a_nothing_waits_item_is_hidden_and_not_counted_but_an_option_saying_non
 
 
 def test_help_prints_how_to_run_it_and_an_unknown_option_is_refused_rather_than_taken_for_a_session_id() -> None:
-    shown = subprocess.run([sys.executable, str(VIEWER), "--help"], capture_output=True, text=True)
+    shown = subprocess.run([*viewer_argv(), "--help"], capture_output=True, text=True)
     assert shown.returncode == 0 and shown.stdout.startswith("usage: pitwall [<session id>]")
-    refused = subprocess.run([sys.executable, str(VIEWER), "--kimi"], capture_output=True, text=True)
+    refused = subprocess.run([*viewer_argv(), "--kimi"], capture_output=True, text=True)
     assert refused.returncode == 2 and refused.stderr.startswith("pitwall: unknown option --kimi")
 
 
@@ -2696,7 +2703,7 @@ def test_each_row_of_a_wrapped_url_is_written_as_a_hyperlink_to_the_whole_url(ho
         fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 17, 60, 0, 0))
         os.environ.update(HOME=str(home), TERM="xterm-256color", REX_BLOCK="", PITWALL_NOTIFY="off")
         os.environ.pop("XDG_STATE_HOME", None)
-        os.execvp(sys.executable, [sys.executable, str(VIEWER), status_file(home).stem])
+        os.execvp(viewer_argv()[0], [*viewer_argv(), status_file(home).stem])
     output = b""
     deadline = time.time() + 3
     try:
@@ -2707,7 +2714,8 @@ def test_each_row_of_a_wrapped_url_is_written_as_a_hyperlink_to_the_whole_url(ho
         os.kill(pid, signal.SIGKILL)
         os.close(terminal)
         os.waitpid(pid, 0)
-    pieces = re.findall(r"\x1b\]8;id=pitwall-\d+;([^\x1b]+)\x1b\\(.*?)\x1b\]8;;\x1b\\", output.decode("utf-8", "replace"))
+    # An OSC ends with ST or BEL; terminals take either.
+    pieces = re.findall(r"\x1b\]8;id=pitwall-\d+;([^\x1b\x07]+)(?:\x1b\\|\x07)(.*?)\x1b\]8;;(?:\x1b\\|\x07)", output.decode("utf-8", "replace"))
     texts = {re.sub(r"\x1b\[[0-9;]*m", "", text) for url, text in pieces if url == LONG_URL}
     assert len(texts) >= 2 and all(text in LONG_URL for text in texts)
     assert {re.sub(r"\x1b\[[0-9;]*m", "", text) for url, text in pieces if url == SHORT_URL} == {SHORT_URL}

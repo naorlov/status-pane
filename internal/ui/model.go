@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"golang.org/x/sys/unix"
 
 	"pitwall/internal/agents"
 	"pitwall/internal/changes"
@@ -210,6 +211,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 	case tickMsg:
+		// A closed terminal sends no hangup the pane can count on, so it would run on unseen.
+		if TerminalHungUp() {
+			return m, tea.Quit
+		}
 		m.render()
 		return m, tea.Batch(tick(), m.bell())
 	case tea.KeyPressMsg:
@@ -235,6 +240,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	m.render()
 	return m, m.bell()
+}
+
+// TerminalHungUp is whether the terminal on stdin has hung up, its other end closed; a read would
+// then end at once, though the terminal still answers tcgetattr.
+func TerminalHungUp() bool {
+	fds := []unix.PollFd{{Fd: int32(os.Stdin.Fd()), Events: unix.POLLIN}}
+	n, err := unix.Poll(fds, 0)
+	return err == nil && n > 0 && fds[0].Revents&unix.POLLHUP != 0
 }
 
 func (m *Model) bell() tea.Cmd {

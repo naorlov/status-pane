@@ -66,7 +66,11 @@ func run(args []string) int {
 			return 0
 		}
 	default:
-		if len(args) == 1 && !strings.HasPrefix(args[0], "-") {
+		if strings.HasPrefix(args[0], "-") {
+			fmt.Fprintf(os.Stderr, "pitwall: unknown option %s\n\n%s\n", args[0], usage)
+			return 2
+		}
+		if len(args) == 1 {
 			return view(args[0])
 		}
 	}
@@ -81,7 +85,8 @@ func view(sessionID string) int {
 		return 1
 	}
 	model := ui.New(path)
-	if _, err := tea.NewProgram(model).Run(); err != nil {
+	// A terminal that hung up fails the last write, and has nobody left to tell.
+	if _, err := tea.NewProgram(model).Run(); err != nil && !ui.TerminalHungUp() {
 		fmt.Fprintln(os.Stderr, "pitwall:", err)
 		return 1
 	}
