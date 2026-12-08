@@ -382,7 +382,7 @@ go test ./...
 real terminal shows: the wheel and drags as it reports them, the cursor, the window title,
 hyperlinks, an exit when the terminal closes, rebuilds on `/dev-update` and SIGUSR1, and the commands
 the viewer runs, such as `osascript` and the clipboard tools. `tests/test_gate.py` tests the hooks.
-They build the binary with Go and need tmux, and spread over a worker a core they take about ten
+They build the binary with Go and need tmux, and spread over one worker per core they take about ten
 seconds. Run them once a feature is done, before its last commit:
 
 ```sh

@@ -28,7 +28,7 @@ func git(t *testing.T, repo string, args ...string) string {
 func (p *testPane) sessionWithTwoHunks() string {
 	t := p.t
 	t.Helper()
-	repo := filepath.Join(p.dir, "repo")
+	repo := filepath.Join(p.scratchDir, "repo")
 	var lines []string
 	for n := 1; n <= 30; n++ {
 		lines = append(lines, "line "+strconv.Itoa(n)+"\n")
@@ -58,7 +58,7 @@ func (p *testPane) writeTranscript(repo string, files ...string) {
 }
 
 func TestShiftArrowsGoFromHunkToHunkAndOnToTheNextFile(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	p.sessionWithTwoHunks()
 	p.Open()
@@ -79,7 +79,7 @@ func TestShiftArrowsGoFromHunkToHunkAndOnToTheNextFile(t *testing.T) {
 }
 
 func TestCtrlYInTheDiffReviewsTheHunkAndTheLastOneTheFile(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	p.sessionWithTwoHunks()
 	p.Open()
@@ -103,7 +103,7 @@ func TestCtrlYInTheDiffReviewsTheHunkAndTheLastOneTheFile(t *testing.T) {
 func (p *testPane) sessionWithChanges(subject string) (string, string) {
 	t := p.t
 	t.Helper()
-	repo := filepath.Join(p.dir, "repo")
+	repo := filepath.Join(p.scratchDir, "repo")
 	p.Write(filepath.Join(repo, "parser.py"), "one\n")
 	git(t, repo, "init", "-q")
 	git(t, repo, "add", ".")
@@ -127,7 +127,7 @@ func (p *testPane) sessionWithChanges(subject string) (string, string) {
 
 // paneWithChanges is a pane on a session with changes, its Changes tab open on them.
 func paneWithChanges(t *testing.T) *testPane {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	p.sessionWithChanges("Add the parser")
 	p.Open()
@@ -181,7 +181,7 @@ func TestTheChangesTabShowsTheWorkingDirectorysRepoAndNotTheStatusFilesRepo(t *t
 }
 
 func TestTheChangesTabOpensOnTheDiffSinceTheSessionStartedAndMovesBetweenFiles(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	p.sessionWithChanges("Add the parser")
 	p.Open()
@@ -200,9 +200,9 @@ func TestTheChangesTabOpensOnTheDiffSinceTheSessionStartedAndMovesBetweenFiles(t
 	p.WaitFor(contains("▶ why three?"))
 	p.inboxIs(`@file parser.py:3 ("three") why three?` + "\n")
 	p.Press("C-n")
-	p.WaitFor(shows([]string{"+notes"}, "+three"))
+	p.WaitFor(showsButNot([]string{"+notes"}, "+three"))
 	p.Press("C-f")
-	text = p.WaitFor(shows([]string{"parser.py · +2 −0", "notes.md · new"}, "+notes"))
+	text = p.WaitFor(showsButNot([]string{"parser.py · +2 −0", "notes.md · new"}, "+notes"))
 	if !matching(`^ +tests/\n +notes\.md · new`)(text) {
 		t.Fatalf("notes.md isn't under tests/:\n%s", text)
 	}
@@ -216,11 +216,11 @@ func TestTheChangesTabOpensOnTheDiffSinceTheSessionStartedAndMovesBetweenFiles(t
 	p.Press("Enter")
 	p.WaitFor(contains("+three"))
 	p.Press("Escape")
-	p.WaitFor(shows([]string{"Step 1"}, "Since review"))
+	p.WaitFor(showsButNot([]string{"Step 1"}, "Since review"))
 }
 
 func TestCtrlYMarksAFileReviewedAndALaterEditShowsOnlyWhatChangedSince(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	repo, _ := p.sessionWithChanges("Add the parser")
 	p.Open()
@@ -234,7 +234,7 @@ func TestCtrlYMarksAFileReviewedAndALaterEditShowsOnlyWhatChangedSince(t *testin
 	p.Advance(time.Second)
 	p.WaitFor(contains("● parser.py · +1 −0"))
 	p.Press("Up", "Up", "Enter")
-	p.WaitFor(shows([]string{"+four"}, "+three"))
+	p.WaitFor(showsButNot([]string{"+four"}, "+three"))
 }
 
 func TestARequestTypedInTheChangesNamesTheFileShown(t *testing.T) {
@@ -253,7 +253,9 @@ func TestADirectoryPickedInTheFileListTakesACommentAndCtrlYReviewsItsFiles(t *te
 	p.Press("Enter")
 	p.inboxIs("@file tests/ why here?\n")
 	p.Press("C-y")
-	text := p.WaitFor(func(text string) bool { return matching(`✓ +notes\.md · reviewed`)(text) && strings.Contains(text, "✓ tests/") })
+	text := p.WaitFor(func(text string) bool {
+		return matching(`✓ +notes\.md · reviewed`)(text) && strings.Contains(text, "✓ tests/")
+	})
 	if strings.Contains(text, "✓ parser.py") {
 		t.Fatalf("a file outside the directory was reviewed:\n%s", text)
 	}
@@ -262,7 +264,7 @@ func TestADirectoryPickedInTheFileListTakesACommentAndCtrlYReviewsItsFiles(t *te
 }
 
 func TestALongChangedLineIsColouredAndDimmedOnEveryRowAndReversesEachWordThatChanged(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	repo := p.sessionWithTwoHunks()
 	longLine := "the quick %s fox jumps over the lazy dog and keeps on running far beyond the %s hills\n"
@@ -281,14 +283,14 @@ func TestALongChangedLineIsColouredAndDimmedOnEveryRowAndReversesEachWordThatCha
 		t.Fatalf("the added line isn't green and dimmed on both its rows:\n%s", p.Text())
 	}
 	for _, word := range []string{"red", "purple", "green"} {
-		if y := rowWith(t, rows, word); p.AttrOf(y, word)&Reverse == 0 {
+		if y := yOfRowWith(t, rows, word); p.AttrOf(y, word)&Reverse == 0 {
 			t.Fatalf("%q isn't reversed on %q", word, rows[y])
 		}
 	}
 }
 
 func TestAltYReviewsEveryFile(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	p.sessionWithTwoHunks()
 	p.Open()
@@ -299,14 +301,14 @@ func TestAltYReviewsEveryFile(t *testing.T) {
 }
 
 func TestCtrlSShowsTheUncommittedChangesTheCommitsThenTheBranch(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	_, sessionCommit := p.sessionWithChanges("Add the parser")
 	p.Open()
 	p.Press("C-t", "C-t")
 	p.WaitFor(contains("Since review"))
 	p.Press("C-s")
-	p.WaitFor(shows([]string{"Uncommitted · 2 files · +1 −0", "+three"}, "+two"))
+	p.WaitFor(showsButNot([]string{"Uncommitted · 2 files · +1 −0", "+three"}, "+two"))
 	p.Press("C-s")
 	// The commit the session started from shows too, as context.
 	p.WaitFor(contains("Commits in 1 repo", sessionCommit, "Add the parser", "Before the session"))
@@ -314,11 +316,11 @@ func TestCtrlSShowsTheUncommittedChangesTheCommitsThenTheBranch(t *testing.T) {
 	p.Press("Down", "C-y", "C-s")
 	p.WaitFor(matching(`Since ma(in|ster) · 2 files · \+1 −0`))
 	p.Press("C-s")
-	p.WaitFor(shows([]string{"Since review", "+three"}, "+two"))
+	p.WaitFor(showsButNot([]string{"Since review", "+three"}, "+two"))
 }
 
 func TestACommitMessageTooLongForThePaneWrapsWithTheGraphLineCarriedOn(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	p.sessionWithChanges("Add the parser, which reads every line of the input and keeps the ones the next step needs, then ends with zebra")
 	p.Open()
@@ -326,13 +328,13 @@ func TestACommitMessageTooLongForThePaneWrapsWithTheGraphLineCarriedOn(t *testin
 	p.WaitFor(contains("Since review"))
 	p.Press("C-s", "C-s")
 	rows := strings.Split(p.WaitFor(contains("zebra")), "\n")
-	if wrapped := rows[rowWith(t, rows, "zebra")]; strings.Contains(wrapped, "Add the parser") || !strings.HasPrefix(strings.TrimSpace(wrapped), "│") {
+	if wrapped := rows[yOfRowWith(t, rows, "zebra")]; strings.Contains(wrapped, "Add the parser") || !strings.HasPrefix(strings.TrimSpace(wrapped), "│") {
 		t.Fatalf("the message's last row is %q", wrapped)
 	}
 }
 
 func TestTheBranchScopeFallsBackToMasterAndSlashBasePicksAnotherRef(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	repo, _ := p.sessionWithChanges("Add the parser")
 	git(t, repo, "checkout", "-q", "-b", "feature")
@@ -351,7 +353,7 @@ func TestTheBranchScopeFallsBackToMasterAndSlashBasePicksAnotherRef(t *testing.T
 	p.WaitFor(contains("No main in repo"))
 	p.Type("/base HEAD")
 	p.Press("Enter")
-	p.WaitFor(shows([]string{"Since HEAD · 2 files · +1 −0", "+three"}, "+two"))
+	p.WaitFor(showsButNot([]string{"Since HEAD · 2 files · +1 −0", "+three"}, "+two"))
 	if base := p.Read(p.SessionFile(".base")); base != "HEAD\n" {
 		t.Fatalf("the base file holds %q", base)
 	}
@@ -377,26 +379,28 @@ func TestTheFileListShowsBesideTheDiffOnAWidePaneAndAClickOnTheArrowShowsItInPla
 	p.Open()
 	p.Press("C-t", "C-t")
 	rows := strings.Split(p.WaitFor(contains("notes.md · new", "+three")), "\n")
-	if !slices.ContainsFunc(rows, func(row string) bool { return strings.Contains(row, "parser.py · +2 −0") && strings.Contains(row, "│") }) {
+	if !slices.ContainsFunc(rows, func(row string) bool {
+		return strings.Contains(row, "parser.py · +2 −0") && strings.Contains(row, "│")
+	}) {
 		t.Fatalf("the file list isn't beside the diff:\n%s", strings.Join(rows, "\n"))
 	}
 	p.Press("C-f", "Down")
-	p.WaitFor(shows([]string{"+notes"}, "+three"))
+	p.WaitFor(showsButNot([]string{"+notes"}, "+three"))
 	p.Press("Right", "Down")
 	if !strings.Contains(p.Text(), "+notes") {
 		t.Fatalf("Down in the diff left the file:\n%s", p.Text())
 	}
 	p.Press("Left", "Up", "Up", "Up")
-	p.WaitFor(shows([]string{"+three"}, "+notes"))
-	p.clickRow(rowWith(t, p.Rows(), "notes.md · new"))
-	p.WaitFor(shows([]string{"+notes"}, "+three"))
+	p.WaitFor(showsButNot([]string{"+three"}, "+notes"))
+	p.clickRow(yOfRowWith(t, p.Rows(), "notes.md · new"))
+	p.WaitFor(showsButNot([]string{"+notes"}, "+three"))
 	p.Press("C-b")
-	p.clickTheArrow(p.WaitFor(shows(nil, "notes.md · new")))
+	p.clickTheArrow(p.WaitFor(showsButNot(nil, "notes.md · new")))
 	p.WaitFor(contains("notes.md · new"))
 	// A pane as narrow as a phone's has no room for the list beside the diff, so the ◀ shows it in place.
 	p.Resize(45, testHeight)
-	p.clickTheArrow(p.WaitFor(shows([]string{"+notes"}, "notes.md · new")))
-	p.WaitFor(shows([]string{"notes.md · new"}, "+notes"))
+	p.clickTheArrow(p.WaitFor(showsButNot([]string{"+notes"}, "notes.md · new")))
+	p.WaitFor(showsButNot([]string{"notes.md · new"}, "+notes"))
 }
 
 func TestACommentOnTheChangesShowsOnlyInTheChangesTab(t *testing.T) {
@@ -405,7 +409,7 @@ func TestACommentOnTheChangesShowsOnlyInTheChangesTab(t *testing.T) {
 	p.Press("Enter")
 	p.WaitFor(contains("▶ why three?"))
 	p.Press("C-t")
-	if text := p.WaitFor(shows(nil, "Since review")); strings.Contains(text, "why three?") {
+	if text := p.WaitFor(showsButNot(nil, "Since review")); strings.Contains(text, "why three?") {
 		t.Fatalf("the comment shows in the Later tab:\n%s", text)
 	}
 }
@@ -413,7 +417,7 @@ func TestACommentOnTheChangesShowsOnlyInTheChangesTab(t *testing.T) {
 // paneOnTheCommits is a pane on a session with changes, its Changes tab open on the session's commits;
 // it returns the session's commit too.
 func paneOnTheCommits(t *testing.T) (*testPane, string) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	_, sessionCommit := p.sessionWithChanges("Add the parser")
 	p.Open()
@@ -430,7 +434,7 @@ func TestEnterOpensACommitWhoseLinesTakeCommentsAndEscGoesBack(t *testing.T) {
 	p.Press("Down", "Down", "Down", "Down", "Down")
 	p.Type("why two?")
 	p.Press("Enter")
-	commentUnder(t, strings.Split(p.WaitFor(contains("▶ why two?")), "\n"), "▶ why two?", "+two")
+	checkCommentUnder(t, strings.Split(p.WaitFor(contains("▶ why two?")), "\n"), "▶ why two?", "+two")
 	if inbox := p.Read(p.SessionFile(".inbox")); !regexp.MustCompile(`^@commit ` + sessionCommit + `\w* parser.py:2 \("two"\) why two\?\n$`).MatchString(inbox) {
 		t.Fatalf("the inbox holds %q", inbox)
 	}
@@ -442,7 +446,7 @@ func TestAnOpenedCommitListsItsFilesUnderItsMessageAndACommentOnOneNamesTheFile(
 	p, sessionCommit := paneOnTheCommits(t)
 	p.Press("Down", "Enter")
 	rows := strings.Split(p.WaitFor(contains("• parser.py · +1 −0")), "\n")
-	if rowWith(t, rows, "• parser.py") > rowWith(t, rows, "+two") {
+	if yOfRowWith(t, rows, "• parser.py") > yOfRowWith(t, rows, "+two") {
 		t.Fatalf("the files are under the diff:\n%s", strings.Join(rows, "\n"))
 	}
 	p.Press("Down")
@@ -468,22 +472,22 @@ func TestACommitOpenedStaysOpenWhenACommandLeavesTheTabAndComesBack(t *testing.T
 func TestTheCommitGraphBoldsEachIdsPrefixAndRightShowsItsFilesWithColouredCounts(t *testing.T) {
 	p, sessionCommit := paneOnTheCommits(t)
 	p.WaitFor(contains("Commits in 1 repo"))
-	if prefix := sessionCommit[:4]; p.AttrOf(rowWith(t, p.Rows(), prefix), prefix)&Bold == 0 {
+	if prefix := sessionCommit[:4]; p.AttrOf(yOfRowWith(t, p.Rows(), prefix), prefix)&Bold == 0 {
 		t.Fatalf("the id's prefix %s isn't bold", prefix)
 	}
 	p.Press("Down", "Right")
 	p.WaitFor(contains("parser.py · +1 −0"))
-	row := rowWith(t, p.Rows(), "parser.py")
+	row := yOfRowWith(t, p.Rows(), "parser.py")
 	if foreground(p.AttrOf(row, "+1")) != 2 || foreground(p.AttrOf(row, "−0")) != 1 {
 		t.Fatalf("the counts aren't green and red on %q", p.Rows()[row])
 	}
 	p.Press("Left")
-	p.WaitFor(shows(nil, "parser.py · +1 −0"))
+	p.WaitFor(showsButNot(nil, "parser.py · +1 −0"))
 }
 
 func TestAClickSelectsALineOfTheChangesAndASecondClickOpensItsCommit(t *testing.T) {
 	p, sessionCommit := paneOnTheCommits(t)
-	row := rowWith(t, p.Rows(), "Add the parser")
+	row := yOfRowWith(t, p.Rows(), "Add the parser")
 	p.clickRow(row)
 	p.WaitFor(func(string) bool { return p.highlights("Add the parser") })
 	p.clickRow(row)
@@ -511,7 +515,7 @@ func TestSlashReviewAllMarksEveryFileReviewed(t *testing.T) {
 }
 
 func TestWithReviewInStatusOnCommentsOnTheChangesShowUnderReviewInTheStatus(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	p.sessionWithChanges("Add the parser")
 	p.Write(p.SessionFile(".inbox"), `@file parser.py:3 ("three") why three?`+"\n")
@@ -530,13 +534,13 @@ func TestWithReviewInStatusOnCommentsOnTheChangesShowUnderReviewInTheStatus(t *t
 
 func TestSlashSplitPutsTheFileListBesideTheDiffAndTakesItAway(t *testing.T) {
 	p := paneWithChanges(t)
-	p.WaitFor(shows([]string{"+three"}, "notes.md · new"))
+	p.WaitFor(showsButNot([]string{"+three"}, "notes.md · new"))
 	p.Type("/split")
 	p.Press("Enter")
 	p.WaitFor(contains("+three", "notes.md · new"))
 	p.Type("/split")
 	p.Press("Enter")
-	p.WaitFor(shows([]string{"+three"}, "notes.md · new"))
+	p.WaitFor(showsButNot([]string{"+three"}, "notes.md · new"))
 }
 
 func TestSideBySidePutsRemovedLinesBesideTheOnesThatReplacedThem(t *testing.T) {
@@ -554,7 +558,7 @@ func TestSideBySidePutsRemovedLinesBesideTheOnesThatReplacedThem(t *testing.T) {
 	if !slices.ContainsFunc(rows, func(row string) bool { return strings.Count(row, "one") == 2 }) {
 		t.Fatalf("no row has the line on both sides:\n%s", strings.Join(rows, "\n"))
 	}
-	if y := rowWith(t, rows, "+TWO"); foreground(p.AttrOf(y, "+TWO")) != 2 {
+	if y := yOfRowWith(t, rows, "+TWO"); foreground(p.AttrOf(y, "+TWO")) != 2 {
 		t.Fatalf("+TWO isn't green on %q", rows[y])
 	}
 	p.Press("Down", "Down", "Down")
@@ -567,14 +571,14 @@ func TestSideBySidePutsRemovedLinesBesideTheOnesThatReplacedThem(t *testing.T) {
 func TestUpFromTheFirstLineSelectsTheTabsAndLeftAndRightPickOne(t *testing.T) {
 	p := paneWithChanges(t)
 	p.Press("Up")
-	p.WaitFor(func(string) bool { return p.tabsFocused("Changes") })
+	p.WaitFor(func(string) bool { return p.tabDrawnSelected("Changes") })
 	if ys := p.highlightedYs(); slices.ContainsFunc(ys, func(y int) bool { return y > 0 }) {
 		t.Fatalf("a line below the tabs is still selected:\n%s", p.Text())
 	}
 	p.Press("Left")
 	p.WaitFor(contains("opens a new draft"))
 	p.Press("Right", "Down")
-	p.WaitFor(func(text string) bool { return strings.Contains(text, "+three") && !p.tabsFocused("Changes") })
+	p.WaitFor(func(text string) bool { return strings.Contains(text, "+three") && !p.tabDrawnSelected("Changes") })
 	p.Press("Down")
 	if !strings.Contains(p.Text(), "+three") {
 		t.Fatalf("Down left the diff:\n%s", p.Text())

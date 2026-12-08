@@ -25,11 +25,11 @@ const testWidth, testHeight = 60, 17
 type testPane struct {
 	t *testing.T
 	// The pane's $HOME, and a directory of the test's own for what it works on, such as a repo.
-	home, dir string
-	session   string
-	model     *Model
+	home, scratchDir string
+	session          string
+	model            *Model
 	// How far the pane's clock runs ahead of the real one; the changes are read in the background on it.
-	ahead atomic.Int64
+	clockOffset atomic.Int64
 }
 
 // sharedHome is the $HOME of the panes that run in parallel, each on a session of its own.
@@ -79,12 +79,12 @@ func makeHome(home string) error {
 	return nil
 }
 
-// newTestPane makes a pane on a session of its own, with its files still to write, in parallel with
+// newParallelTestPane makes a pane on a session of its own, with its files still to write, in parallel with
 // the other tests; Open starts it on them.
-func newTestPane(t *testing.T) *testPane {
+func newParallelTestPane(t *testing.T) *testPane {
 	t.Helper()
 	t.Parallel()
-	return &testPane{t: t, home: sharedHome, dir: resolvedTempDir(t), session: fmt.Sprintf("test-%d", sessionCount.Add(1))}
+	return &testPane{t: t, home: sharedHome, scratchDir: resolvedTempDir(t), session: fmt.Sprintf("test-%d", sessionCount.Add(1))}
 }
 
 // newTestPaneInItsOwnHome makes a pane in a $HOME of its own, for a test that sets the environment,
@@ -99,7 +99,7 @@ func newTestPaneInItsOwnHome(t *testing.T) *testPane {
 	t.Setenv("HOME", home)
 	// Commands in the home's bin, such as a fake osascript, come before the real ones.
 	t.Setenv("PATH", filepath.Join(home, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return &testPane{t: t, home: home, dir: home, session: "test"}
+	return &testPane{t: t, home: home, scratchDir: home, session: "test"}
 }
 
 func resolvedTempDir(t *testing.T) string {
@@ -172,7 +172,7 @@ func (p *testPane) Open() *testPane { return p.OpenSession(p.session) }
 
 func (p *testPane) OpenSession(id string) *testPane {
 	p.model = New(state.StatusFile(id))
-	p.model.now = func() time.Time { return time.Now().Add(time.Duration(p.ahead.Load())) }
+	p.model.now = func() time.Time { return time.Now().Add(time.Duration(p.clockOffset.Load())) }
 	p.send(tea.WindowSizeMsg{Width: testWidth, Height: testHeight})
 	return p
 }
@@ -181,7 +181,7 @@ func (p *testPane) OpenSession(id string) *testPane {
 func (p *testPane) Resize(width, height int) { p.send(tea.WindowSizeMsg{Width: width, Height: height}) }
 
 // Advance moves the pane's clock on by d.
-func (p *testPane) Advance(d time.Duration) { p.ahead.Add(int64(d)) }
+func (p *testPane) Advance(d time.Duration) { p.clockOffset.Add(int64(d)) }
 
 func (p *testPane) send(msg tea.Msg) { p.model.Update(msg) }
 
@@ -366,8 +366,8 @@ func (p *testPane) Title() string {
 	return p.model.title
 }
 
-// rowWith is the first of rows that holds part.
-func rowWith(t *testing.T, rows []string, part string) int {
+// yOfRowWith is the index of the first of rows that holds part.
+func yOfRowWith(t *testing.T, rows []string, part string) int {
 	t.Helper()
 	for y, row := range rows {
 		if strings.Contains(row, part) {

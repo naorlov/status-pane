@@ -19,7 +19,7 @@ func TestNewPlanOpensADraftInTheEditorAndAnEmptyDraftIsDroppedWhenLeft(t *testin
 		t.Fatalf("the input line shows beside the draft:\n%s", p.Text())
 	}
 	p.Press("Left")
-	p.WaitFor(shows([]string{"+ New plan"}, "✎"))
+	p.WaitFor(showsButNot([]string{"+ New plan"}, "✎"))
 	if drafts, _ := filepath.Glob(p.SessionFile(".plan.draft.*")); len(drafts) > 0 {
 		t.Fatalf("the empty draft was kept: %q", drafts)
 	}
@@ -45,7 +45,7 @@ func (p *testPane) newDraft() {
 }
 
 func TestEnterContinuesAListAndOnAnEmptyItemEndsItAndTabIndentsAnItem(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	p.Open()
 	draft := p.SessionFile(".plan.draft.1")
@@ -71,7 +71,7 @@ func (p *testPane) openDraft() {
 }
 
 func TestUpAndDownMoveTheCaretThroughAWrappedParagraphRowByRow(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	draft := p.SessionFile(".plan.draft.1")
 	p.Write(draft, strings.Repeat("word ", 30)+"end\n")
@@ -104,7 +104,7 @@ func (p *testPane) handToClaude() {
 }
 
 func TestReadyMovesTheDraftToPlanThoughtsAndApprovingMovesThemWithThePlan(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	p.Write(p.SessionFile(".plan.draft.2"), "# Cache\n\nAn idea\n")
 	p.Open()
@@ -131,7 +131,7 @@ func TestReadyMovesTheDraftToPlanThoughtsAndApprovingMovesThemWithThePlan(t *tes
 }
 
 func TestReadyWhileAnotherPlanIsBeingWrittenKeepsTheDraftInPlaceAndSaysItWasHandedToClaude(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	queuedDraft, thoughts := p.SessionFile(".plan.draft.1"), p.SessionFile(".plan.thoughts")
 	p.Write(queuedDraft, "# First\n\nFirst idea\n")
@@ -155,7 +155,7 @@ func TestReadyWhileAnotherPlanIsBeingWrittenKeepsTheDraftInPlaceAndSaysItWasHand
 }
 
 func TestBackspaceJoinsLinesAndDiscardAfterEscDeletesTheDraft(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	draft := p.SessionFile(".plan.draft.1")
 	p.Write(draft, "One\n\nTwo\n")
@@ -174,17 +174,17 @@ func TestBackspaceJoinsLinesAndDiscardAfterEscDeletesTheDraft(t *testing.T) {
 }
 
 func TestSlashNewPlanOpensANewDraftFromTheStatus(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	p.Open()
 	p.newDraft()
 }
 
 func TestStashMovesADraftIntoTheLaterListAndShowsItThere(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	p.Write(p.SessionFile(".plan.draft.1"), "An idea\n")
-	later := p.sessionWorkingIn(filepath.Join(p.dir, "work"))
+	later := p.laterDirOfSessionIn(filepath.Join(p.scratchDir, "work"))
 	p.Open()
 	p.openDraft()
 	p.openCommandLineInDraft()
@@ -203,7 +203,7 @@ func TestStashMovesADraftIntoTheLaterListAndShowsItThere(t *testing.T) {
 }
 
 func TestReadyWithAPlanUnderReviewKeepsTheDraftShownAndSaysItWasHandedToClaude(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	p.Write(p.SessionFile(".plan.thoughts"), "Earlier\n")
 	draft := p.SessionFile(".plan.draft.2")
@@ -219,9 +219,9 @@ func TestReadyWithAPlanUnderReviewKeepsTheDraftShownAndSaysItWasHandedToClaude(t
 }
 
 func TestStashOnAPlanUnderReviewMovesItsThoughtsIntoTheLaterListAndWithdrawsThePlan(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
-	later := p.sessionWorkingIn(filepath.Join(p.dir, "work"))
+	later := p.laterDirOfSessionIn(filepath.Join(p.scratchDir, "work"))
 	p.Write(p.SessionFile(".plan.thoughts"), "An idea\n")
 	p.Open()
 	p.Write(p.SessionFile(".plan"), testPlan)

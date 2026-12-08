@@ -13,7 +13,7 @@ import (
 )
 
 func paneWithThirtySteps(t *testing.T) *testPane {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(30, "")
 	return p.Open()
 }
@@ -33,14 +33,14 @@ func lastStep(p *testPane) int {
 var footerAge = regexp.MustCompile(`updated \d+s ago`)
 var stepTime = regexp.MustCompile(`(?m) \d+s$`)
 
-// withoutAges is the screen less the footer's age and the current step's time in the margin, which
+// withoutTickingTimes is the screen less the footer's age and the current step's time in the margin, which
 // tick on while a test acts.
-func withoutAges(text string) string {
+func withoutTickingTimes(text string) string {
 	return stepTime.ReplaceAllString(footerAge.ReplaceAllString(text, "updated"), "")
 }
 
 func TestScrollingShowsEveryRowOfALongWaitingOnYouOption(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	var words []string
 	for n := range 80 {
 		words = append(words, fmt.Sprintf("word%d", n))
@@ -98,13 +98,13 @@ func TestScrollingAboveTheTopStaysAtTheTop(t *testing.T) {
 	before := p.Text()
 	p.Type(strings.Repeat(wheelUp, 3))
 	p.Press("PageUp")
-	if withoutAges(p.Text()) != withoutAges(before) {
+	if withoutTickingTimes(p.Text()) != withoutTickingTimes(before) {
 		t.Fatalf("the screen moved from\n%s\nto\n%s", before, p.Text())
 	}
 }
 
 func TestWheelDoesNotRecallInputHistory(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(30, "")
 	p.Write(p.SessionFile(".history"), "an earlier request\n")
 	p.Open()
@@ -122,7 +122,7 @@ const finishedSubstepsStatus = "# Goal\nG\n\n# Steps\n- [x] A\n- [x] B\n- [>] C\
 	"  - [x] sub 1\n  - [x] sub 2\n  - [x] sub 3\n  - [x] sub 4\n  - [x] sub 5\n  - [ ] next\n"
 
 func paneWithFinishedSubsteps(t *testing.T) *testPane {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.Write(p.StatusFile(), finishedSubstepsStatus)
 	return p.Open()
 }
@@ -140,23 +140,25 @@ func TestARunOfFinishedSubstepsFoldsAllButItsLast(t *testing.T) {
 
 func TestAClickOnAFoldLineOpensItAndAClickOnItsStepFoldsIt(t *testing.T) {
 	p := paneWithFinishedSubsteps(t)
-	row := rowWith(t, p.Rows(), "4 done")
+	row := yOfRowWith(t, p.Rows(), "4 done")
 	p.clickRow(row)
 	text := p.WaitFor(contains("✓ sub 1", "✓ sub 2", "✓ sub 3", "✓ sub 4", "✓ sub 5"))
 	if strings.Contains(text, "4 done") || !strings.Contains(text, "1 done: A") {
 		t.Fatalf("the click opened the wrong fold:\n%s", text)
 	}
 	p.clickRow(row + 2)
-	p.WaitFor(func(text string) bool { return strings.Contains(text, "✓ 4 done: sub 1") && !strings.Contains(text, "✓ sub 1") })
+	p.WaitFor(func(text string) bool {
+		return strings.Contains(text, "✓ 4 done: sub 1") && !strings.Contains(text, "✓ sub 1")
+	})
 }
 
 func TestAClickOnAStatusLineSelectsItAndAClickOnAFoldSelectsItsFirstStep(t *testing.T) {
 	p := paneWithFinishedSubsteps(t)
-	p.clickRow(rowWith(t, p.Rows(), "▶ C"))
+	p.clickRow(yOfRowWith(t, p.Rows(), "▶ C"))
 	p.WaitFor(func(string) bool {
 		return slices.ContainsFunc(p.HighlightedRows(), func(row string) bool { return strings.Contains(row, "C") })
 	})
-	p.clickRow(rowWith(t, p.Rows(), "4 done"))
+	p.clickRow(yOfRowWith(t, p.Rows(), "4 done"))
 	p.WaitFor(contains("✓ sub 1"))
 	highlighted := p.HighlightedRows()
 	if !slices.ContainsFunc(highlighted, func(row string) bool { return strings.Contains(row, "sub") }) ||
@@ -177,7 +179,7 @@ func TestCtrlOOpensEveryFoldAndThenClosesThem(t *testing.T) {
 
 func TestFoldLineShowsRightArrowAndOpenedFoldShowsDownArrow(t *testing.T) {
 	p := paneWithFinishedSubsteps(t)
-	row := rowWith(t, p.Rows(), "4 done")
+	row := yOfRowWith(t, p.Rows(), "4 done")
 	if !strings.HasSuffix(p.Rows()[row], "▶") {
 		t.Fatalf("no ▶ on %q", p.Rows()[row])
 	}
@@ -194,7 +196,7 @@ func matching(pattern string) func(string) bool {
 }
 
 func TestAStepShowsHowLongItRanOnceItWasSeenCurrent(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.Write(p.StatusFile(), "# Goal\nG\n\n# Steps\n- [x] Before\n- [>] Work\n- [ ] Next\n")
 	p.Open()
 	p.WaitFor(matching(`▶ Work +\d+s$`))
@@ -209,7 +211,7 @@ func TestAStepShowsHowLongItRanOnceItWasSeenCurrent(t *testing.T) {
 }
 
 func TestWaitingOnYouSectionStaysPinnedWhileScrolled(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(30, "Pick a colour")
 	p.Open()
 	p.Type(strings.Repeat(wheelDown, 4))
@@ -236,7 +238,7 @@ func TestClickAndWheelKeepTypedTextAndEnterQueuesIt(t *testing.T) {
 }
 
 func TestAHalfTypedRequestComesBackAfterARestart(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(3, "")
 	p.Open()
 	p.Type("half typed")
@@ -393,14 +395,14 @@ func TestLeftAndRightMoveTheCursorAndEditsHappenAtIt(t *testing.T) {
 }
 
 func TestTypingAnAtSignNumbersTheQuestionsAndStepsUntilItIsDeleted(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "Pick a colour")
 	p.Open()
 	p.Type("@")
 	p.WaitFor(func(text string) bool {
 		return matching(`@1 +• Pick a colour`)(text) && matching(`@2 +▶ Step 0`)(text) && matching(`@4 +○ Step 2`)(text)
 	})
-	if pair := p.AttrOf(rowWith(t, p.Rows(), "@1"), "@1").Pair(); pair != ItemNumberColor {
+	if pair := p.AttrOf(yOfRowWith(t, p.Rows(), "@1"), "@1").Pair(); pair != ItemNumberColor {
 		t.Fatalf("@1 is drawn in colour pair %d", pair)
 	}
 	p.Press("BSpace")
@@ -410,7 +412,7 @@ func TestTypingAnAtSignNumbersTheQuestionsAndStepsUntilItIsDeleted(t *testing.T)
 }
 
 func TestTypingAnAtSignDoesNotMoveTheItemsText(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "Pick a colour")
 	p.Open()
 	columns := func() []int {
@@ -433,7 +435,7 @@ func TestTypingAnAtSignDoesNotMoveTheItemsText(t *testing.T) {
 }
 
 func TestASentAtNumberIsFollowedByItsItemsText(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "Pick a colour")
 	p.Open()
 	p.Type("@1 red, then @3, not @9")
@@ -447,7 +449,7 @@ func TestASentAtNumberIsFollowedByItsItemsText(t *testing.T) {
 }
 
 func TestAWaitingOnYouItemKeepsItsContinuationLines(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.Write(p.StatusFile(), "# Goal\nG\n\n# Waiting on you\n- Pick one:\n  (a) red\n  (b) blue\n\n# Steps\n- [>] S\n")
 	p.Open()
 	p.WaitFor(contains("• Pick one: (a) red (b) blue"))
@@ -456,7 +458,7 @@ func TestAWaitingOnYouItemKeepsItsContinuationLines(t *testing.T) {
 const optionsStatus = "# Goal\nG\n\n# Waiting on you\n- Pick one:\n  - red\n  - blue\n- Push?\n\n# Steps\n- [>] S\n"
 
 func paneWithOptions(t *testing.T) *testPane {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.Write(p.StatusFile(), optionsStatus)
 	return p
 }
@@ -480,7 +482,7 @@ func TestARequestNamingItemsShowsItsWordsUnderEachOfThem(t *testing.T) {
 	p.Type("@2 too dark, @4 yes")
 	p.Press("Enter")
 	rows := strings.Split(p.WaitFor(contains("▶ too dark")), "\n")
-	red, push := rowWith(t, rows, "◦ red"), rowWith(t, rows, "• Push?")
+	red, push := yOfRowWith(t, rows, "◦ red"), yOfRowWith(t, rows, "• Push?")
 	if !strings.Contains(rows[red+1], "▶ too dark") || !strings.Contains(rows[push+1], "▶ yes") {
 		t.Fatalf("the words aren't under their items:\n%s", strings.Join(rows, "\n"))
 	}
@@ -495,7 +497,7 @@ func TestADeliveredRequestShowsACheckAndTheFooterCountsQueuedOnes(t *testing.T) 
 	p.Write(p.SessionFile(".inbox"), "and the colours\n")
 	p.Open()
 	rows := strings.Split(p.WaitFor(contains("▷ yes", "▶ and the colours")), "\n")
-	if !strings.HasSuffix(rows[rowWith(t, rows, "▷ yes")], "✓") || strings.HasSuffix(rows[rowWith(t, rows, "▶ and the colours")], "✓") {
+	if !strings.HasSuffix(rows[yOfRowWith(t, rows, "▷ yes")], "✓") || strings.HasSuffix(rows[yOfRowWith(t, rows, "▶ and the colours")], "✓") {
 		t.Fatalf("the checks are wrong:\n%s", strings.Join(rows, "\n"))
 	}
 	if !strings.Contains(p.Text(), "1 not yet seen by Claude") {
@@ -507,8 +509,10 @@ func TestARequestThatOnlyPicksAnOptionShowsThatOptionAloneUnderlined(t *testing.
 	p := paneWithOptions(t)
 	p.Write(p.SessionFile(".delivered"), `@3 ("Pick one: › blue")`+"\n")
 	p.Open()
-	p.WaitFor(func(text string) bool { return strings.Contains(text, "▷ blue") && !strings.Contains(text, "◦ red") })
-	row := rowWith(t, p.Rows(), "▷ blue")
+	p.WaitFor(func(text string) bool {
+		return strings.Contains(text, "▷ blue") && !strings.Contains(text, "◦ red")
+	})
+	row := yOfRowWith(t, p.Rows(), "▷ blue")
 	if !strings.HasSuffix(p.Rows()[row], "✓") || p.AttrOf(row, "blue")&Underline == 0 {
 		t.Fatalf("blue isn't shown picked: %q", p.Rows()[row])
 	}
@@ -516,14 +520,14 @@ func TestARequestThatOnlyPicksAnOptionShowsThatOptionAloneUnderlined(t *testing.
 
 func TestAWrappedPickedOptionIsUnderlinedFromTheFirstColumnOfItsNextRow(t *testing.T) {
 	longOption := strings.TrimSpace("blue " + strings.Repeat("and a long tail ", 6))
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.Write(p.StatusFile(), strings.Replace(optionsStatus, "  - blue", "  - "+longOption, 1))
 	p.Write(p.SessionFile(".delivered"), `@3 ("Pick one: › `+longOption+`")`+"\n")
 	p.Open()
 	p.WaitFor(contains("▷ blue"))
 	rows := p.Rows()
-	next := rows[rowWith(t, rows, "blue")+1]
-	if word := strings.TrimSpace(next); word == "" || p.AttrOf(rowWith(t, rows, "blue")+1, word)&Underline == 0 {
+	next := rows[yOfRowWith(t, rows, "blue")+1]
+	if word := strings.TrimSpace(next); word == "" || p.AttrOf(yOfRowWith(t, rows, "blue")+1, word)&Underline == 0 {
 		t.Fatalf("the option's second row %q isn't underlined from its first column", next)
 	}
 }
@@ -533,7 +537,9 @@ func TestAnOptionPickedInTheAnswerBoxHidesTheOtherOptions(t *testing.T) {
 	p.Type("@1")
 	p.Press("Down")
 	p.Press("Enter")
-	p.WaitFor(func(text string) bool { return strings.Contains(text, "▶ blue") && !strings.Contains(text, "◦ red") })
+	p.WaitFor(func(text string) bool {
+		return strings.Contains(text, "▶ blue") && !strings.Contains(text, "◦ red")
+	})
 }
 
 func TestARequestNamingAnItemNoLongerShownKeepsTheQuotedItemText(t *testing.T) {
@@ -544,7 +550,7 @@ func TestARequestNamingAnItemNoLongerShownKeepsTheQuotedItemText(t *testing.T) {
 }
 
 func TestAnItemThatMentionsAnImageIsQuotedAsWritten(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.Write(p.StatusFile(), "# Goal\nG\n\n# Waiting on you\n- Paste: you should see [Image #1]\n\n# Steps\n- [>] S\n")
 	p.Write(filepath.Join(p.SessionFile(".images"), "1.png"), "png")
 	p.Open()
@@ -552,15 +558,15 @@ func TestAnItemThatMentionsAnImageIsQuotedAsWritten(t *testing.T) {
 	p.Press("Enter")
 	p.inboxIs(`@1 ("Paste: you should see [Image #1]") done` + "\n")
 	rows := strings.Split(p.WaitFor(contains("▶ done")), "\n")
-	if !strings.Contains(rows[rowWith(t, rows, "• Paste")+1], "▶ done") {
+	if !strings.Contains(rows[yOfRowWith(t, rows, "• Paste")+1], "▶ done") {
 		t.Fatalf("the answer isn't under its item:\n%s", strings.Join(rows, "\n"))
 	}
 }
 
 func TestAPastedImageFilePathBecomesAnImagePlaceholder(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
-	image := filepath.Join(p.dir, "rex-clipboard-1.png")
+	image := filepath.Join(p.scratchDir, "rex-clipboard-1.png")
 	p.Write(image, "\x89PNG from rex")
 	p.Open()
 	p.Type("see " + image + " here")
@@ -573,7 +579,7 @@ func TestAPastedImageFilePathBecomesAnImagePlaceholder(t *testing.T) {
 func TestAQuestionWithOptionsIsSetApartFromTheNext(t *testing.T) {
 	p := paneWithOptions(t).Open()
 	rows := strings.Split(p.WaitFor(contains("◦ blue", "• Push?")), "\n")
-	blue := rowWith(t, rows, "◦ blue")
+	blue := yOfRowWith(t, rows, "◦ blue")
 	if strings.TrimSpace(rows[blue+1]) != "" || !strings.Contains(rows[blue+2], "• Push?") {
 		t.Fatalf("no blank row between the questions:\n%s", strings.Join(rows, "\n"))
 	}
@@ -662,7 +668,9 @@ func TestTheStatusStopsUpdatingWhileTheLineHasAnAtSign(t *testing.T) {
 		t.Fatalf("the status updated:\n%s", text)
 	}
 	p.Press("BSpace")
-	p.WaitFor(func(text string) bool { return strings.Contains(text, "Changed goal") && !strings.Contains(text, "not updating") })
+	p.WaitFor(func(text string) bool {
+		return strings.Contains(text, "Changed goal") && !strings.Contains(text, "not updating")
+	})
 }
 
 func TestTheFooterSaysWhetherClaudeIsWorkingOrIdle(t *testing.T) {
@@ -749,7 +757,7 @@ func TestRightOpensASelectedFoldAndLeftFoldsItAgain(t *testing.T) {
 }
 
 func TestCtrlRTurnsSelectionOnAndOff(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.Write(p.StatusFile(), selectionStatus)
 	p.Write(p.SessionFile(".history"), "an earlier request\n")
 	p.Open()
@@ -792,7 +800,7 @@ func TestWithSelectionOnATypedReferenceMovesTheSelectionAndLeavesTheLineEmpty(t 
 }
 
 func TestANothingWaitsItemIsHiddenAndNotCountedButAnOptionSayingNoneIsKept(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.Write(p.StatusFile(), "# Goal\nG\n\n# Waiting on you\n- Nothing at the moment\n\n# Steps\n- [>] S\n")
 	p.Open()
 	text := p.WaitFor(contains("S", "Status"))

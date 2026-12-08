@@ -21,7 +21,7 @@ Keep the plan apart from the status.
 
 // paneWithPlan is a pane that showed the status and then the plan put up for review.
 func paneWithPlan(t *testing.T) *testPane {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	p.Open()
 	p.Write(p.SessionFile(".plan"), testPlan)
@@ -35,8 +35,8 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// tabsFocused is whether the tab named is drawn selected, the focus on the tabs.
-func (p *testPane) tabsFocused(tab string) bool {
+// tabDrawnSelected is whether the tab named is drawn selected, the focus on the tabs.
+func (p *testPane) tabDrawnSelected(tab string) bool {
 	row := p.Rows()[0]
 	return strings.Contains(row, tab) && p.AttrOf(0, tab)&Reverse != 0
 }
@@ -53,10 +53,10 @@ func TestAPlanForReviewReplacesTheStatusAndCountsItsOpenQuestions(t *testing.T) 
 	}
 }
 
-// commentUnder checks that the row above the one holding comment holds line.
-func commentUnder(t *testing.T, rows []string, comment, line string) {
+// checkCommentUnder checks that the row above the one holding comment holds line.
+func checkCommentUnder(t *testing.T, rows []string, comment, line string) {
 	t.Helper()
-	if above := rows[rowWith(t, rows, comment)-1]; !strings.Contains(above, line) {
+	if above := rows[yOfRowWith(t, rows, comment)-1]; !strings.Contains(above, line) {
 		t.Fatalf("%q is under %q, not %q", comment, above, line)
 	}
 }
@@ -65,9 +65,9 @@ func TestACommentIsTypedUnderTheSelectedLineAndQueuedWithItsText(t *testing.T) {
 	p := paneWithPlan(t)
 	p.Press("Down", "Down")
 	p.Type("why apart?")
-	commentUnder(t, p.Rows(), "❯ why apart?", "Keep the plan apart from the status.")
+	checkCommentUnder(t, p.Rows(), "❯ why apart?", "Keep the plan apart from the status.")
 	p.Press("Enter")
-	commentUnder(t, strings.Split(p.WaitFor(contains("▶ why apart?")), "\n"), "▶ why apart?", "Keep the plan apart from the status.")
+	checkCommentUnder(t, strings.Split(p.WaitFor(contains("▶ why apart?")), "\n"), "▶ why apart?", "Keep the plan apart from the status.")
 	p.inboxIs(`@3 ("Keep the plan apart from the status.") why apart?` + "\n")
 }
 
@@ -104,7 +104,9 @@ func TestCtrlAAndEnterApproveThePlanAndCtrlTReopensIt(t *testing.T) {
 func TestSlashHelpAndSlashShortcutsOpenABoxThatAnyKeyCloses(t *testing.T) {
 	p := paneWithThirtySteps(t)
 	p.Type("/sh")
-	p.WaitFor(func(text string) bool { return strings.Contains(text, "❯ /shortcuts") && !strings.Contains(text, "/help") })
+	p.WaitFor(func(text string) bool {
+		return strings.Contains(text, "❯ /shortcuts") && !strings.Contains(text, "/help")
+	})
 	p.Press("Enter")
 	p.WaitFor(contains("Shortcuts", "Ctrl+V"))
 	p.Type("x")
@@ -123,7 +125,7 @@ func TestSlashHelpAndSlashShortcutsOpenABoxThatAnyKeyCloses(t *testing.T) {
 func TestAtNumbersOfPlanLinesSelectThemAndTheCommentGoesUnderTheFirst(t *testing.T) {
 	p := paneWithPlan(t)
 	p.Type("@5 and @3 both")
-	commentUnder(t, p.Rows(), "❯ @5 and @3 both", "Keep the plan apart from the status.")
+	checkCommentUnder(t, p.Rows(), "❯ @5 and @3 both", "Keep the plan apart from the status.")
 	if highlighted := p.HighlightedRows(); len(highlighted) != 2 || !strings.Contains(highlighted[1], "Keep every approved plan?") {
 		t.Fatalf("selected %q", highlighted)
 	}
@@ -135,7 +137,9 @@ func TestAtNumbersOfPlanLinesSelectThemAndTheCommentGoesUnderTheFirst(t *testing
 func TestCtrlTWithoutAPlanOffersANewPlan(t *testing.T) {
 	p := paneWithThirtySteps(t)
 	p.Press("C-t")
-	p.WaitFor(func(text string) bool { return strings.Contains(text, "opens a new draft") && !strings.Contains(text, "No plan ·") })
+	p.WaitFor(func(text string) bool {
+		return strings.Contains(text, "opens a new draft") && !strings.Contains(text, "No plan ·")
+	})
 	p.Type("/")
 	p.WaitFor(contains("/status"))
 }
@@ -143,17 +147,17 @@ func TestCtrlTWithoutAPlanOffersANewPlan(t *testing.T) {
 func TestAClickTakesTheFocusOffTheTabsAndSelectsTheLineClicked(t *testing.T) {
 	p := paneWithPlan(t)
 	p.Press("Up")
-	p.WaitFor(func(string) bool { return p.tabsFocused("Plan") })
-	row := rowWith(t, p.Rows(), "Keep the plan apart from the status.")
+	p.WaitFor(func(string) bool { return p.tabDrawnSelected("Plan") })
+	row := yOfRowWith(t, p.Rows(), "Keep the plan apart from the status.")
 	p.clickRow(row)
-	p.WaitFor(func(string) bool { return !p.tabsFocused("Plan") })
+	p.WaitFor(func(string) bool { return !p.tabDrawnSelected("Plan") })
 	if !slices.Contains(p.highlightedYs(), row) {
 		t.Fatalf("row %d isn't selected:\n%s", row, p.Text())
 	}
 }
 
 func TestTheQuestionsShowOnlyInTheStatusTab(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "Which colour?")
 	p.Open()
 	p.Write(p.SessionFile(".plan"), strings.Replace(testPlan, "- [ ] Keep every approved plan?", "- [x] Keep every approved plan?", 1))
@@ -218,7 +222,7 @@ func TestShiftLeftFoldsTheSelectedLinesSectionAndRightUnfoldsIt(t *testing.T) {
 	p.Press("Down", "Down")
 	p.Press("S-Left")
 	rows := strings.Split(p.WaitFor(func(text string) bool { return !strings.Contains(text, "Keep the plan apart") }), "\n")
-	if decision := rows[rowWith(t, rows, "Decision")]; !strings.HasSuffix(decision, "▶") {
+	if decision := rows[yOfRowWith(t, rows, "Decision")]; !strings.HasSuffix(decision, "▶") {
 		t.Fatalf("the folded section reads %q", decision)
 	}
 	p.Press("Right")
@@ -226,7 +230,7 @@ func TestShiftLeftFoldsTheSelectedLinesSectionAndRightUnfoldsIt(t *testing.T) {
 }
 
 func TestAPlanDrawsBoldAndCodeWithoutTheirMarks(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	p.Open()
 	p.Write(p.SessionFile(".plan"), "# Plan\n\n1. **Keep it** in `<id>.plan`, as `**` reads.\n")
@@ -262,7 +266,7 @@ func TestLeftFocusesTheListOfPlansBesideAPlan(t *testing.T) {
 	p.Press("Enter", "S-Up")
 	p.WaitFor(func(string) bool { return strings.HasSuffix(p.SelectedRow(), "Earlier plan") })
 	p.Press("Left", "Up", "Up", "Up")
-	p.WaitFor(func(string) bool { return p.tabsFocused("Plan") })
+	p.WaitFor(func(string) bool { return p.tabDrawnSelected("Plan") })
 }
 
 func TestLeftOrAClickOnTheArrowOnANarrowPaneShowsTheListOfPlansInPlaceOfThePlan(t *testing.T) {
@@ -283,7 +287,9 @@ func TestLeftOrAClickOnTheArrowOnANarrowPaneShowsTheListOfPlansInPlaceOfThePlan(
 func TestCtrlFMovesToTheListOfPlansAndBack(t *testing.T) {
 	p := paneWithPlan(t)
 	p.Press("C-f")
-	p.WaitFor(func(text string) bool { return strings.Contains(text, "● Plan") && !strings.Contains(text, "Keep the plan apart") })
+	p.WaitFor(func(text string) bool {
+		return strings.Contains(text, "● Plan") && !strings.Contains(text, "Keep the plan apart")
+	})
 	p.Press("C-f")
 	p.WaitFor(contains("Keep the plan apart"))
 }
@@ -291,12 +297,14 @@ func TestCtrlFMovesToTheListOfPlansAndBack(t *testing.T) {
 func TestRightOrAClickOnAPlanInTheListOfPlansOpensIt(t *testing.T) {
 	p := paneWithPlan(t)
 	p.Press("Left")
-	p.WaitFor(func(text string) bool { return strings.Contains(text, "● Plan") && !strings.Contains(text, "Keep the plan apart") })
+	p.WaitFor(func(text string) bool {
+		return strings.Contains(text, "● Plan") && !strings.Contains(text, "Keep the plan apart")
+	})
 	p.Press("Right")
 	p.WaitFor(contains("Keep the plan apart"))
 	p.Press("Left")
 	rows := strings.Split(p.WaitFor(func(text string) bool { return !strings.Contains(text, "Keep the plan apart") }), "\n")
-	p.clickRow(rowWith(t, rows, "● Plan"))
+	p.clickRow(yOfRowWith(t, rows, "● Plan"))
 	p.WaitFor(contains("Keep the plan apart"))
 }
 
@@ -315,13 +323,13 @@ func TestThePlanLineBeingCommentedOnStaysSelectedWhenClaudeRewritesThePlan(t *te
 	p.Press("Down", "Down")
 	p.Type("why apart?")
 	p.Write(p.SessionFile(".plan"), strings.Replace(testPlan, "## Decision\n", "## Context\nA new paragraph above.\n\n## Decision\n", 1))
-	commentUnder(t, strings.Split(p.WaitFor(contains("A new paragraph above.")), "\n"), "❯ why apart?", "Keep the plan apart from the status.")
+	checkCommentUnder(t, strings.Split(p.WaitFor(contains("A new paragraph above.")), "\n"), "❯ why apart?", "Keep the plan apart from the status.")
 	p.Write(p.SessionFile(".plan"), strings.Replace(testPlan, "Keep the plan apart from the status.", "Keep the plan apart from the status file.", 1))
-	commentUnder(t, strings.Split(p.WaitFor(contains("status file.")), "\n"), "❯ why apart?", "Keep the plan apart from the status file.")
+	checkCommentUnder(t, strings.Split(p.WaitFor(contains("status file.")), "\n"), "❯ why apart?", "Keep the plan apart from the status file.")
 }
 
 func TestAPlanParagraphWrappedOverLinesShowsAsOneLine(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	p.Open()
 	p.Write(p.SessionFile(".plan"), "# Plan\n\nalpha\nbeta\n\n- one\n  two\n- three\n")
@@ -331,7 +339,7 @@ func TestAPlanParagraphWrappedOverLinesShowsAsOneLine(t *testing.T) {
 }
 
 func TestANumberedPlanListShowsOneItemPerLine(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	p.Open()
 	p.Write(p.SessionFile(".plan"), "# Plan\n\n1. one\n2. two\n   more\n3. three\n")
@@ -387,7 +395,7 @@ func TestWithCentredScrollingTheSelectedPlanLineStaysInTheMiddleUntilTheEnd(t *t
 }
 
 func TestPageDownMovesTheSelectionAPageAndTheArrowsGoOnFromThere(t *testing.T) {
-	p := showLongPlan(newTestPane(t), 60)
+	p := showLongPlan(newParallelTestPane(t), 60)
 	selectedLine := func() int {
 		fields := strings.Fields(p.HighlightedRows()[0])
 		n, _ := strconv.Atoi(fields[len(fields)-1])
@@ -428,7 +436,9 @@ func TestEachDecidedPlanIsKeptAndTheListOfPlansOpensOne(t *testing.T) {
 	p.WaitFor(contains("✗ Second plan", "✓ Plan"))
 	p.Press("Down")
 	p.Press("Enter")
-	p.WaitFor(func(text string) bool { return strings.Contains(text, "✓ Approved ·") && !strings.Contains(text, "Second plan") })
+	p.WaitFor(func(text string) bool {
+		return strings.Contains(text, "✓ Approved ·") && !strings.Contains(text, "Second plan")
+	})
 }
 
 func TestCtrlTWalksTheTabsRoundAndAClickOnATabOpensIt(t *testing.T) {
@@ -444,7 +454,9 @@ func TestCtrlTWalksTheTabsRoundAndAClickOnATabOpensIt(t *testing.T) {
 	p.Press("C-t")
 	p.WaitFor(contains("working directory isn't known"))
 	p.Press("C-t")
-	p.WaitFor(func(text string) bool { return strings.Contains(text, "Step 1") && !strings.Contains(text, "Nothing changed since") })
+	p.WaitFor(func(text string) bool {
+		return strings.Contains(text, "Step 1") && !strings.Contains(text, "Nothing changed since")
+	})
 	p.Click(DisplayWidth(tabs[:strings.Index(tabs, "Changes")])+1, 0)
 	p.WaitFor(contains("Nothing changed since"))
 	p.Click(DisplayWidth(tabs[:strings.Index(tabs, "Plan")])+1, 0)
@@ -473,7 +485,9 @@ func TestCtrlRSwitchesAPlanToInputModeWhereTypingSendsAPlainRequest(t *testing.T
 func TestCtrlOFoldsEverySectionOfAPlanAndAgainOpensThem(t *testing.T) {
 	p := paneWithPlan(t)
 	p.Press("C-o")
-	text := p.WaitFor(func(text string) bool { return !strings.Contains(text, "Keep the plan apart") && strings.Contains(text, "Decision") })
+	text := p.WaitFor(func(text string) bool {
+		return !strings.Contains(text, "Keep the plan apart") && strings.Contains(text, "Decision")
+	})
 	if strings.Contains(text, "Keep every approved plan?") {
 		t.Fatalf("a section is still open:\n%s", text)
 	}
@@ -491,7 +505,7 @@ func TestEscClearsTheLineBeforeItLeavesTheTab(t *testing.T) {
 }
 
 func TestUpTakesBackTheLastRequestClaudeHasNotReadToEditIt(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	p.Open()
 	lineIs := func(want string) func(string) bool {
@@ -530,16 +544,20 @@ func TestCtrlUpRecallsARequestWhileSelectingAndSlashHistoryPicksOne(t *testing.T
 	p.Press("Enter")
 	p.WaitFor(contains("Last requests", "2  first request"))
 	p.Type("2")
-	p.WaitFor(func(text string) bool { return strings.Contains(text, "❯ first request") && !strings.Contains(text, "Last requests") })
+	p.WaitFor(func(text string) bool {
+		return strings.Contains(text, "❯ first request") && !strings.Contains(text, "Last requests")
+	})
 }
 
 func TestTheCommandMenuFitsAPaneTooShortForAllItsCommands(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	p.Open()
 	p.Resize(testWidth, 10)
 	p.Type("/")
-	p.WaitFor(func(text string) bool { return strings.Contains(text, "/new-plan") && !strings.Contains(text, "/shortcuts") })
+	p.WaitFor(func(text string) bool {
+		return strings.Contains(text, "/new-plan") && !strings.Contains(text, "/shortcuts")
+	})
 	p.Press(slices.Repeat([]string{"Down"}, 12)...)
 	p.WaitFor(contains("❯ /dev-update        Restart the pane"))
 }

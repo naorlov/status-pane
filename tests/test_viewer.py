@@ -159,7 +159,7 @@ def test_wheel_down_and_up_scroll_three_rows(pane: Pane) -> None:
     assert not pane.rows()[0].startswith("↑")
 
 
-def without_ages(text: str) -> str:
+def without_ticking_times(text: str) -> str:
     """The screen less the footer's age and the current step's time in the margin, which tick on while a test acts."""
     return re.sub(r" \d+s$", "", re.sub(r"updated \d+s ago", "updated", text), flags=re.MULTILINE)
 
@@ -167,7 +167,7 @@ def without_ages(text: str) -> str:
 def test_clicks_and_drags_neither_scroll_nor_type(pane: Pane) -> None:
     before = pane.text()
     pane.type(CLICK_ON_DIVIDER + DRAG)
-    assert without_ages(pane.text()) == without_ages(before)
+    assert without_ticking_times(pane.text()) == without_ticking_times(before)
     assert pane.input_line() == "❯"
 
 

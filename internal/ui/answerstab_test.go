@@ -8,14 +8,14 @@ import (
 const twoAnswers = "## Why are the tests slow?\n\nThe disk.\n\n## Which tab draws it?\n\nThe plan's.\n"
 
 func paneWithAnswers(t *testing.T, answers string) *testPane {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	p.Write(p.SessionFile(".answers.md"), answers)
 	return p.Open()
 }
 
-// shows is a match for a screen holding each of shown and none of hidden.
-func shows(shown []string, hidden ...string) func(string) bool {
+// showsButNot is a match for a screen holding each of shown and none of hidden.
+func showsButNot(shown []string, hidden ...string) func(string) bool {
 	return func(text string) bool {
 		for _, part := range hidden {
 			if strings.Contains(text, part) {
@@ -40,7 +40,7 @@ func TestTheAnswersTabShowsTheNewestAnswerFirstAndCtrlYFoldsADismissedOne(t *tes
 		t.Fatalf("the older answer is first:\n%s", text)
 	}
 	p.Press("C-y")
-	p.WaitFor(shows([]string{"Answers ·1", "Which tab draws it?", "The disk."}, "The plan's."))
+	p.WaitFor(showsButNot([]string{"Answers ·1", "Which tab draws it?", "The disk."}, "The plan's."))
 	if dismissed := p.Read(p.SessionFile(".answers.dismissed")); dismissed != "Which tab draws it?\n" {
 		t.Fatalf("the dismissed file holds %q", dismissed)
 	}
@@ -56,11 +56,11 @@ func TestAnAnswerCardLetsTypingThroughCtrlYDismissesItAndEnterOpensTheAnswersTab
 	p.WaitFor(contains("Why are the tests slow?"))
 	p.inboxIs("hello there\n")
 	p.Press("C-y")
-	p.WaitFor(shows(nil, "The disk.", "Why are the tests slow?"))
+	p.WaitFor(showsButNot(nil, "The disk.", "Why are the tests slow?"))
 	p.Append(p.SessionFile(".answers.md"), "\n## Which tab draws it?\n\nThe plan's.\n")
 	p.WaitFor(contains("╭─ Which tab draws it? "))
 	p.Press("Enter")
-	p.WaitFor(shows([]string{"The plan's.", "Why are the tests slow?"}, "╭─"))
+	p.WaitFor(showsButNot([]string{"The plan's.", "Why are the tests slow?"}, "╭─"))
 }
 
 func TestInTheAnswersTabShiftArrowsFoldAndOpenADismissedAnswerAndCtrlYResetsItsFold(t *testing.T) {
@@ -68,13 +68,13 @@ func TestInTheAnswersTabShiftArrowsFoldAndOpenADismissedAnswerAndCtrlYResetsItsF
 	p.openAnswersTab()
 	p.WaitFor(contains("The plan's."))
 	p.Press("C-y")
-	p.WaitFor(shows([]string{"Answers ·1"}, "The plan's."))
+	p.WaitFor(showsButNot([]string{"Answers ·1"}, "The plan's."))
 	p.Press("S-Right")
 	p.WaitFor(contains("Answers ·1", "The plan's."))
 	p.Press("S-Left")
-	p.WaitFor(shows(nil, "The plan's."))
+	p.WaitFor(showsButNot(nil, "The plan's."))
 	p.Press("C-y")
 	p.WaitFor(contains("Answers ·2", "The plan's."))
 	p.Press("S-Left")
-	p.WaitFor(shows([]string{"Answers ·2"}, "The plan's."))
+	p.WaitFor(showsButNot([]string{"Answers ·2"}, "The plan's."))
 }

@@ -15,9 +15,9 @@ func (p *testPane) laterDirOf(dir string) string {
 	return filepath.Join(p.home, ".local", "state", "pitwall", "later", strings.ReplaceAll(dir, "/", "-"))
 }
 
-// sessionWorkingIn writes a transcript that has the session work in directory, and returns the Later
+// laterDirOfSessionIn writes a transcript that has the session work in directory, and returns the Later
 // list it keeps ideas in.
-func (p *testPane) sessionWorkingIn(directory string) string {
+func (p *testPane) laterDirOfSessionIn(directory string) string {
 	p.t.Helper()
 	record, _ := json.Marshal(map[string]any{"cwd": directory, "timestamp": "2026-12-07T10:00:00Z"})
 	if err := os.MkdirAll(directory, 0o755); err != nil {
@@ -53,9 +53,9 @@ func (p *testPane) openLaterTab() {
 // paneWithIdeas is a pane on a session working in a directory whose Later list holds ideas, and
 // that list and the ideas' files.
 func paneWithIdeas(t *testing.T, ideas ...string) (*testPane, string, []string) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
-	later := p.sessionWorkingIn(filepath.Join(p.dir, "work"))
+	later := p.laterDirOfSessionIn(filepath.Join(p.scratchDir, "work"))
 	files := p.writeIdeas(later, ideas...)
 	p.Open()
 	p.openLaterTab()
@@ -63,15 +63,15 @@ func paneWithIdeas(t *testing.T, ideas ...string) (*testPane, string, []string) 
 }
 
 func TestTheLaterTabShowsAReposIdeasFromAnyOfItsWorktreesAsBulletsWithTheirDetailsUnderThem(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
-	repo := filepath.Join(p.dir, "repo")
+	repo := filepath.Join(p.scratchDir, "repo")
 	p.Write(filepath.Join(repo, ".keep"), "")
 	git(t, repo, "init", "-q")
 	git(t, repo, "commit", "-q", "--allow-empty", "-m", "Start")
-	git(t, repo, "worktree", "add", "-q", filepath.Join(p.dir, "worktree"))
+	git(t, repo, "worktree", "add", "-q", filepath.Join(p.scratchDir, "worktree"))
 	// Keyed by the main worktree, so a session in another worktree of the repo sees the same list.
-	p.sessionWorkingIn(filepath.Join(p.dir, "worktree"))
+	p.laterDirOfSessionIn(filepath.Join(p.scratchDir, "worktree"))
 	p.writeIdeas(p.laterDirOf(repo), "# First idea\n\nWith its details\n", "Second idea\n")
 	p.Open()
 	p.openLaterTab()
@@ -117,21 +117,21 @@ func TestEmptyingAnIdeasLineMovesItToDroppedAndOneAnAgentAddsShowsInTheOpenTab(t
 }
 
 func TestTheWheelScrollsTheLaterTabUntilTheCaretMoves(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
-	later := p.sessionWorkingIn(filepath.Join(p.dir, "work"))
+	later := p.laterDirOfSessionIn(filepath.Join(p.scratchDir, "work"))
 	for n := 1; n <= 20; n++ {
 		p.Write(filepath.Join(later, fmt.Sprintf("2026-12-01-1000%02d.md", n)), fmt.Sprintf("Idea %02d\n", n))
 	}
 	p.Open()
 	p.openLaterTab()
-	p.WaitFor(shows([]string{"• Idea 20"}, "Idea 01"))
+	p.WaitFor(showsButNot([]string{"• Idea 20"}, "Idea 01"))
 	for range 8 {
 		p.Type(wheelUp)
 	}
 	p.WaitFor(contains("• Idea 01"))
 	p.Type("x")
-	p.WaitFor(shows([]string{"• x"}, "Idea 01"))
+	p.WaitFor(showsButNot([]string{"• x"}, "Idea 01"))
 }
 
 func TestAnIdeaTypedAndErasedLeavesNoFile(t *testing.T) {
@@ -176,7 +176,7 @@ func TestDropMovesTheIdeaAtTheCaretOutOfTheList(t *testing.T) {
 	p.Press("Up", "Escape")
 	p.Type("/drop")
 	p.Press("Enter")
-	p.WaitFor(shows(nil, "Second idea"))
+	p.WaitFor(showsButNot(nil, "Second idea"))
 	if p.Read(filepath.Join(later, "dropped", filepath.Base(files[1]))) != "Second idea\n" || !exists(files[0]) {
 		t.Fatal("/drop didn't move the idea at the caret, and only it, to dropped")
 	}
@@ -186,7 +186,7 @@ func TestDraftsInTheOldPlanDraftsStashMoveIntoTheLaterList(t *testing.T) {
 	// The stash is the project's, which every session in it would take from.
 	p := newTestPaneInItsOwnHome(t)
 	p.WriteSteps(2, "")
-	later := p.sessionWorkingIn(filepath.Join(p.dir, "work"))
+	later := p.laterDirOfSessionIn(filepath.Join(p.scratchDir, "work"))
 	stash := filepath.Join(filepath.Dir(p.Transcript("p")), "plan-drafts")
 	p.Write(filepath.Join(stash, "1.md"), "# Old idea\n")
 	p.Write(filepath.Join(stash, ".last"), "1\n")
@@ -219,10 +219,10 @@ func TestCtrlRInTheLaterTabMovesToTheInputLineWhereALineIsARequestAndBack(t *tes
 }
 
 func TestTheLaterTabFollowsTheDirectoryTheSessionWorksInNow(t *testing.T) {
-	p := newTestPane(t)
+	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
-	p.writeIdeas(p.sessionWorkingIn(filepath.Join(p.dir, "first")), "From the first directory\n")
-	movedTo := filepath.Join(p.dir, "moved")
+	p.writeIdeas(p.laterDirOfSessionIn(filepath.Join(p.scratchDir, "first")), "From the first directory\n")
+	movedTo := filepath.Join(p.scratchDir, "moved")
 	os.MkdirAll(movedTo, 0o755)
 	record, _ := json.Marshal(map[string]any{"cwd": movedTo, "timestamp": "2026-12-07T10:05:00Z"})
 	p.Append(p.Transcript("p"), string(record)+"\n")
