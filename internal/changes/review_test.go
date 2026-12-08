@@ -134,7 +134,7 @@ func TestCommitBlobsAreTheFilesACommitTouchedAsItLeftThem(t *testing.T) {
 	repo := newRepo(t, filepath.Join(f.home, "repo"), "main")
 	repo.write("kept.txt", "one\n")
 	repo.write("deleted.txt", "gone soon\n")
-	repo.commit("First")
+	first := repo.commit("First")
 	repo.write("kept.txt", "two\n")
 	os.Remove(repo.path("deleted.txt"))
 	commit := repo.commit("Second")
@@ -142,6 +142,10 @@ func TestCommitBlobsAreTheFilesACommitTouchedAsItLeftThem(t *testing.T) {
 	blobs := CommitBlobs(repo.root, commit)
 	if len(blobs) != 1 || blobs[FileKey{repo.root, "kept.txt"}] != strings.TrimSpace(repo.git("rev-parse", commit+":kept.txt")) {
 		t.Errorf("blobs = %v", blobs)
+	}
+	blobs = CommitBlobs(repo.root, first)
+	if len(blobs) != 2 || blobs[FileKey{repo.root, "deleted.txt"}] != strings.TrimSpace(repo.git("rev-parse", first+":deleted.txt")) {
+		t.Errorf("the root commit's blobs = %v", blobs)
 	}
 }
 

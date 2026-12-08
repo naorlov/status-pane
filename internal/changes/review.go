@@ -200,7 +200,7 @@ func clampIndex(i, n int) int {
 // a commit to mark them reviewed; a file the commit deleted is left out.
 func CommitBlobs(root, commit string) map[FileKey]string {
 	blobs := map[FileKey]string{}
-	for _, path := range strings.Fields(Git(root, "diff-tree", "--no-commit-id", "--name-only", "-r", commit)) {
+	for _, path := range strings.Fields(Git(root, "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", commit)) {
 		if blob := strings.TrimSpace(Git(root, "rev-parse", "-q", "--verify", commit+":"+path)); blob != "" {
 			blobs[FileKey{root, path}] = blob
 		}
