@@ -139,6 +139,10 @@ func DiffDocument(root, commit string, shownPath func(string) string) Document {
 		rows := splitLines(fileDiffText, false)
 		var paths []string
 		for _, row := range rows {
+			// A file's headers all come before its first hunk; a --- or +++ line after it is a line of a hunk.
+			if hunkPattern.MatchString(row) {
+				break
+			}
 			if strings.HasPrefix(row, "--- ") && row[4:] != "/dev/null" {
 				paths = append(paths, strings.TrimPrefix(row[4:], "a/"))
 			} else if strings.HasPrefix(row, "+++ ") && row[4:] != "/dev/null" {

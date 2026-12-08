@@ -221,3 +221,15 @@ func TestADiffKeepsATopLevelDirectoryNamedAOrB(t *testing.T) {
 		}
 	}
 }
+
+func TestALineStartingLikeADiffHeaderIsPartOfItsHunk(t *testing.T) {
+	repo := newRepo(t, tempDir(t), "main")
+	repo.write("query.sql", "-- old comment\nselect 1;\n")
+	repo.commit("Start")
+	repo.write("query.sql", "++ new line\nselect 1;\n")
+	document := DiffDocument(repo.root, "", func(path string) string { return path })
+	want := "\n## query.sql\n\n### query.sql:1\n```\n--- old comment\n+++ new line\n select 1;\n```\n"
+	if !strings.Contains(document.Text, want) {
+		t.Errorf("document lacks %q:\n%s", want, document.Text)
+	}
+}
