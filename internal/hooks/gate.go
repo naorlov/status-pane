@@ -20,7 +20,8 @@ import (
 const (
 	InboxHeader         = "The user queued these requests in the pitwall pane:"
 	RequestInstructions = "Turn each into plan changes in the status file: steps added, changed or ticked, or a " +
-		"question under Waiting on you. Never quote the user or say who asked for a step."
+		"question under Waiting on you; or, for a question that only asks for information, an answer in the " +
+		"answers file. Never quote the user or say who asked for a step."
 )
 
 // Gate is the Stop hook: in a session with a live status file, a turn that did work beyond reading
