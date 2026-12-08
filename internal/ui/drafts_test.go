@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNewPlanOpensADraftInTheEditorAndAnEmptyDraftIsDroppedWhenLeft(t *testing.T) {
@@ -135,6 +137,10 @@ func TestReadyWhileAnotherPlanIsBeingWrittenKeepsTheDraftInPlaceAndSaysItWasHand
 	p.WriteSteps(2, "")
 	queuedDraft, thoughts := p.SessionFile(".plan.draft.1"), p.SessionFile(".plan.thoughts")
 	p.Write(queuedDraft, "# First\n\nFirst idea\n")
+	// Drafts are listed by when they were written, and two writes in a row can share an mtime.
+	if err := os.Chtimes(queuedDraft, time.Time{}, time.Now().Add(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	p.Write(p.SessionFile(".plan.draft.2"), "# Second\n\nSecond idea\n")
 	p.Open()
 	p.openDraft()
