@@ -75,13 +75,14 @@ import textwrap
 import threading
 import time
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Collection, NamedTuple
 
 PITWALL_STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "pitwall"
 PROJECTS_DIR = Path.home() / ".claude" / "projects"
 SESSIONS_DIR = Path.home() / ".claude" / "sessions"
+KIMI_DIR = Path(os.environ.get("KIMI_CODE_HOME") or Path.home() / ".kimi-code")
 CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
 STEP_PATTERN = re.compile(r"^(\s*)- \[([x>~ ])\] (.*)$")
 REFERENCE_PATTERN = re.compile(r"@(\d+)")
@@ -94,7 +95,7 @@ APPLESCRIPT_PNG_PATTERN = re.compile(r"«data PNGf([0-9A-Fa-f]+)»")
 CLIPBOARD_IMAGE_TYPES = ("png", "jpeg", "jpg", "webp", "gif", "bmp")
 # Terminals such as Rex paste an image as the path of a file they saved it to.
 IMAGE_FILE_PATH_PATTERN = re.compile(r"(?:file://)?(/\S+\.(?:png|jpe?g|webp|gif|bmp))(?=\s|$)", re.IGNORECASE)
-CLAUDE_STATE_WORDS = {"busy": "working", "waiting": "waiting for your answer", "idle": "idle"}
+AGENT_STATE_WORDS = {"busy": "working", "waiting": "waiting for your answer", "idle": "idle"}
 # Columns at the pane's left edge for an item's @N label, kept blank while items are unlabelled.
 LABEL_GUTTER_WIDTH = 4
 # Columns at the pane's right edge for a margin note, kept blank when there is none.
@@ -157,15 +158,21 @@ class Status:
 
 @dataclass
 class SessionTitle:
-    """Follows the session title from its transcript: a /rename overrides the one Claude Code generates."""
+    """
+    Follows the session title: Claude Code's from its transcript, where a /rename overrides the one it
+    generates; Kimi Code's from the session's state.json.
+    """
 
     session_id: str
+    is_kimi: bool = False
     transcript: Path | None = None
     transcript_offset: int = 0
     generated_title: str = ""
     custom_title: str = ""
 
     def read(self) -> str:
+        if self.is_kimi:
+            return CONTROL_CHARACTERS.sub("", kimi_session_state(self.session_id).get("title") or "")
         if self.transcript is None:
             self.transcript = next(PROJECTS_DIR.glob(f"*/{self.session_id}.jsonl"), None)
             if self.transcript is None:
@@ -194,6 +201,7 @@ class SessionTitle:
 
 
 EDITING_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
+KIMI_EDITING_TOOLS = ("Write", "Edit")
 # A request about the session's changes begins with one of these, then what it names.
 CHANGE_REFERENCE_PATTERN = re.compile(r"@(file|commit|uncommitted|repo) ")
 
@@ -358,6 +366,7 @@ class SessionChanges:
     """
 
     session_id: str
+    is_kimi: bool = False
     transcript: Path | None = None
     transcript_offset: int = 0
     cwd: Path | None = None
@@ -398,7 +407,27 @@ class SessionChanges:
             self.reader = threading.Thread(target=self.read, args=(status_file, time.time()), daemon=True)
             self.reader.start()
 
+    def read_kimi_transcript(self) -> None:
+        if self.transcript is None:
+            session_dir = kimi_session_dir(self.session_id)
+            if session_dir is None:
+                return
+            state = read_json(session_dir / "state.json")
+            if state.get("cwd"):
+                self.cwd, self.started_at = Path(state["cwd"]), kimi_time_to_iso(state.get("createdAt"))
+            self.transcript = session_dir / "agents" / "main" / "wire.jsonl"
+        records, self.transcript_offset = read_new_records(self.transcript, self.transcript_offset)
+        for record in records:
+            call = kimi_tool_call(record)
+            # display.path is the path resolved, where args.path is as the model passed it.
+            if call and call.get("name") in KIMI_EDITING_TOOLS and (file_path := (call.get("display") or {}).get("path")):
+                if not Path(file_path).is_relative_to(PITWALL_STATE_DIR):
+                    self.first_touched.setdefault(Path(file_path), kimi_time_to_iso(record.get("time")))
+
     def read_transcript(self) -> None:
+        if self.is_kimi:
+            self.read_kimi_transcript()
+            return
         if self.transcript is None:
             self.transcript = next(PROJECTS_DIR.glob(f"*/{self.session_id}.jsonl"), None)
             if self.transcript is None:
@@ -489,11 +518,82 @@ class SessionChanges:
         return str(path).replace(str(Path.home()), "~", 1)
 
 
-def read_process_record(process_record: Path) -> dict:
+def read_json(path: Path) -> dict:
     try:
-        return json.loads(process_record.read_text())
+        return json.loads(path.read_text())
     except (OSError, ValueError):
         return {}
+
+
+def read_new_records(transcript: Path, offset: int) -> tuple[list[dict], int]:
+    """The JSON lines written to ``transcript`` after ``offset``, and where they end; a line still being written waits."""
+    try:
+        with transcript.open("rb") as file:
+            file.seek(offset)
+            chunk = file.read()
+    except OSError:
+        return [], offset
+    complete = chunk[: chunk.rfind(b"\n") + 1]
+    records = []
+    for line in complete.splitlines():
+        try:
+            records.append(json.loads(line))
+        except ValueError:
+            continue
+    return records, offset + len(complete)
+
+
+def kimi_session_dir(session_id: str) -> Path | None:
+    """Where Kimi Code keeps a session, as its session_index.jsonl lists it; None for a session not Kimi's."""
+    try:
+        index = (KIMI_DIR / "session_index.jsonl").read_text()
+    except OSError:
+        return None
+    for line in index.splitlines():
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if record.get("sessionId") == session_id and record.get("sessionDir"):
+            return Path(record["sessionDir"])
+    return None
+
+
+def kimi_session_state(session_id: str) -> dict:
+    """The session's state.json, which holds its title and working directory among others."""
+    session_dir = kimi_session_dir(session_id)
+    return read_json(session_dir / "state.json") if session_dir else {}
+
+
+def kimi_pids_with_session_open(session_dir: Path) -> set[int]:
+    """
+    The Kimi Code processes that have the session open: each keeps presence/<pid>-<uuid>.json in
+    its directory until it exits. (Its lock file is there only while a turn runs.)
+    """
+    return {int(presence.name.split("-")[0]) for presence in (session_dir / "presence").glob("*-*.json") if presence.name.split("-")[0].isdigit()}
+
+
+def kimi_session_of_pid(pid: int | None) -> str | None:
+    """The session a Kimi Code process has open, by its presence file."""
+    presence = next(KIMI_DIR.glob(f"sessions/*/*/presence/{pid}-*.json"), None) if pid else None
+    return presence.parent.parent.name if presence else None
+
+
+def is_kimi_session(session_id: str) -> bool:
+    return session_id.startswith("session_") or kimi_session_dir(session_id) is not None
+
+
+def kimi_tool_call(record: dict) -> dict | None:
+    """The tool call a wire.jsonl record holds, with its name and args; None for any other record."""
+    event = record.get("event")
+    if record.get("type") == "context.append_loop_event" and isinstance(event, dict) and event.get("type") == "tool.call":
+        return event
+    return None
+
+
+def kimi_time_to_iso(milliseconds) -> str:
+    """A Kimi Code time, milliseconds since the epoch, as the ISO time Claude Code's transcripts use."""
+    return datetime.fromtimestamp(milliseconds / 1000, timezone.utc).isoformat() if isinstance(milliseconds, (int, float)) else ""
 
 
 @dataclass
@@ -507,19 +607,69 @@ class ClaudeProcess:
     session_id: str
     process_record: Path | None = None
     state: str = ""
+    agent_name = "Claude"
 
     def read(self) -> None:
         if self.process_record is None:
             self.process_record = next(
-                (f for f in SESSIONS_DIR.glob("*.json") if read_process_record(f).get("sessionId") == self.session_id), None
+                (f for f in SESSIONS_DIR.glob("*.json") if read_json(f).get("sessionId") == self.session_id), None
             )
         elif not self.process_record.exists():
             self.process_record, self.state = None, ""
         else:
             # A file caught mid-write reads as empty.
-            record = read_process_record(self.process_record)
+            record = read_json(self.process_record)
             self.session_id = record.get("sessionId") or self.session_id
             self.state = record.get("status") or self.state
+
+
+@dataclass
+class KimiProcess:
+    """
+    Tracks which session a Kimi Code process is on, which /new and resuming switch, and whether it
+    is busy, waiting on a dialog, or idle: the process by its presence file, the rest from the
+    session's transcript, wire.jsonl.
+    """
+
+    session_id: str
+    pid: int | None = None
+    session_dir: Path | None = None
+    transcript_offset: int = 0
+    turn_open: bool = False
+    open_dialogs: set = field(default_factory=set)
+    state: str = ""
+    agent_name = "Kimi"
+
+    def read(self) -> None:
+        if self.session_dir is None:
+            self.session_dir = kimi_session_dir(self.session_id)
+            if self.session_dir is None:
+                return
+        pids = kimi_pids_with_session_open(self.session_dir)
+        if self.pid not in pids:
+            if moved_to := kimi_session_of_pid(self.pid):
+                self.session_id, self.session_dir, self.transcript_offset, self.turn_open, self.open_dialogs = moved_to, None, 0, False, set()
+                return
+            self.pid = min(pids, default=None)
+        if self.pid is None:
+            self.state = ""
+            return
+        records, self.transcript_offset = read_new_records(self.session_dir / "agents" / "main" / "wire.jsonl", self.transcript_offset)
+        for record in records:
+            kind = record.get("type")
+            if kind == "turn.prompt":
+                self.turn_open = True
+            elif kind == "turn.ended":
+                self.turn_open = False
+            elif kind == "interaction.request":
+                self.open_dialogs.add(record.get("id"))
+            elif kind == "interaction.resolved":
+                self.open_dialogs.discard(record.get("id"))
+        self.state = "waiting" if self.open_dialogs else "busy" if self.turn_open else "idle"
+
+
+def agent_process(session_id: str) -> ClaudeProcess | KimiProcess:
+    return KimiProcess(session_id) if is_kimi_session(session_id) else ClaudeProcess(session_id)
 
 
 def run_rex_json(*args: str) -> dict:
@@ -529,10 +679,11 @@ def run_rex_json(*args: str) -> dict:
         return {}
 
 
-def rex_claude_session_id() -> str | None:
+def rex_agent_session_id() -> str | None:
     """
-    The session of the Claude running in another pane of this pane's Rex tab, or else of its Rex
-    session. Of several, the one whose status was written last.
+    The session of the Claude Code or Kimi Code running in another pane of this pane's Rex tab, or
+    else of its Rex session. Of several, the one whose status was written last. Kimi Code is found
+    by its pid alone, since an npm install runs as node.
     """
     if not os.environ.get("REX_BLOCK") or not shutil.which("rex"):
         return None
@@ -543,7 +694,9 @@ def rex_claude_session_id() -> str | None:
             if block["block_id"] == this_pane.get("block_id"):
                 continue
             foreground = run_rex_json("block", "call", "--block", block["block_id"], "process").get("foreground") or {}
-            if foreground.get("argv0") == "claude" and (session_id := read_process_record(SESSIONS_DIR / f"{foreground['pid']}.json").get("sessionId")):
+            pid = foreground.get("pid")
+            claude_session_id = read_json(SESSIONS_DIR / f"{pid}.json").get("sessionId") if foreground.get("argv0") == "claude" else None
+            if session_id := claude_session_id or kimi_session_of_pid(pid):
                 session_ids.append(session_id)
         if session_ids:
             return max(session_ids, key=lambda session_id: (PITWALL_STATE_DIR / f"{session_id}.md").stat().st_mtime if (PITWALL_STATE_DIR / f"{session_id}.md").exists() else 0)
@@ -553,7 +706,7 @@ def rex_claude_session_id() -> str | None:
 def status_path() -> Path:
     if len(sys.argv) > 1:
         return PITWALL_STATE_DIR / f"{sys.argv[1]}.md"
-    if session_id := rex_claude_session_id():
+    if session_id := rex_agent_session_id():
         return PITWALL_STATE_DIR / f"{session_id}.md"
     return max(PITWALL_STATE_DIR.glob("*.md"), key=lambda p: p.stat().st_mtime)
 
@@ -2599,8 +2752,9 @@ def main(screen: curses.window) -> None:
     sys.stdout.write(MOUSE_REPORTS_ON)
     sys.stdout.flush()
     path = status_path()
-    claude = ClaudeProcess(path.stem)
-    line, session_title, step_times = InputLine.for_status_file(path), SessionTitle(path.stem), StepTimes.for_status_file(path)
+    agent = agent_process(path.stem)
+    is_kimi = isinstance(agent, KimiProcess)
+    line, session_title, step_times = InputLine.for_status_file(path), SessionTitle(path.stem, is_kimi), StepTimes.for_status_file(path)
     shown_title = ""
     scroll = 0
     status: Status | None = None
@@ -2641,7 +2795,7 @@ def main(screen: curses.window) -> None:
     draft_editor: DraftEditor | None = None
     # Drafts handed to Claude while another plan's thoughts were in the thoughts file, which Claude asks about first.
     queued_drafts: set[Path] = set()
-    session_changes = SessionChanges(path.stem)
+    session_changes = SessionChanges(path.stem, is_kimi)
     # The reference a comment on each line of the changes is sent with, by its heading's text and its own.
     change_lines: ChangeLines = {}
     # The commit opened from the changes, "" for the uncommitted changes, with its repo; and the line of the list to go back to.
@@ -2702,13 +2856,13 @@ def main(screen: curses.window) -> None:
             termios.tcgetattr(sys.stdin)
         except termios.error:
             return
-        claude.read()
-        if claude.session_id != path.stem:
-            path = PITWALL_STATE_DIR / f"{claude.session_id}.md"
-            line, session_title, step_times = InputLine.for_status_file(path), SessionTitle(path.stem), StepTimes.for_status_file(path)
+        agent.read()
+        if agent.session_id != path.stem:
+            path = PITWALL_STATE_DIR / f"{agent.session_id}.md"
+            line, session_title, step_times = InputLine.for_status_file(path), SessionTitle(path.stem, is_kimi), StepTimes.for_status_file(path)
             scroll, status, answer_box = 0, None, None
             plan_text, plan_shown, plan_was_under_review, selected = None, False, False, 0
-            changes_shown, session_changes = False, SessionChanges(path.stem)
+            changes_shown, session_changes = False, SessionChanges(path.stem, is_kimi)
         title = session_title.read()
         if title != shown_title:
             sys.stdout.write(f"\x1b]0;{title}\x07")
@@ -2730,10 +2884,10 @@ def main(screen: curses.window) -> None:
             plan_shown, changes_shown, selected, scroll_to_selection = True, False, 0, True
             chosen_plan = None
         if not numbered:
-            turn_ended = notified_state == "busy" and claude.state == "idle"
+            turn_ended = notified_state == "busy" and agent.state == "idle"
             for message in notifications_to_send(notified_status, status, plan_under_review and not plan_was_under_review and notified_status is not None, turn_ended, notify_level):
                 notify(message)
-            notified_status, notified_state = status or notified_status, claude.state or notified_state
+            notified_status, notified_state = status or notified_status, agent.state or notified_state
         plan_was_under_review = plan_under_review
         # The plan picked from the list, else the one under review, else the last one decided.
         project_dir = session_title.transcript.parent if session_title.transcript else None
@@ -2961,7 +3115,7 @@ def main(screen: curses.window) -> None:
         bottom += [rule] if typing_inline or typing_in_draft else [rule, (f"❯ {draft_rows[0]}", 0), *((f"  {row}", 0) for row in draft_rows[1:]), rule]
         pause_file = path.with_suffix(".pause")
         # A turn that ended with no tool call to stop after is paused all the same.
-        if claude.state == "idle" and pause_file.exists():
+        if agent.state == "idle" and pause_file.exists():
             pause_file.replace(path.with_suffix(".paused"))
         pause_state = "pausing" if pause_file.exists() else "paused" if path.with_suffix(".paused").exists() else ""
         waiting_in = {
@@ -3011,10 +3165,10 @@ def main(screen: curses.window) -> None:
             footer = ""
         else:
             footer = f"updated {format_age(time.time() - mtime)} ago" if mtime else f"waiting for {path}"
-        if claude.state in CLAUDE_STATE_WORDS:
-            footer += f" · Claude is {CLAUDE_STATE_WORDS[claude.state]}"
+        if agent.state in AGENT_STATE_WORDS:
+            footer += f" · {agent.agent_name} is {AGENT_STATE_WORDS[agent.state]}"
         if queued:
-            footer += f" · {len(queued)} not yet seen by Claude"
+            footer += f" · {len(queued)} not yet seen by {agent.agent_name}"
         commands = [c for c in slash_commands(plan_under_review and shown_plan_file == plan_file, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued), plan_draft_shown, shown_plan_file in stashed_drafts, has_thoughts) if c[0].startswith(line.draft)] if COMMAND_PREFIX_PATTERN.match(line.draft) else []
         command_choice = min(command_choice, max(len(commands) - 1, 0))
         if not answer_box_hidden:

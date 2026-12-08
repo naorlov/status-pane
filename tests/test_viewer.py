@@ -322,6 +322,40 @@ def test_an_in_progress_step_beside_a_paused_one_is_a_contradiction(pane: Pane, 
     pane.wait_for(lambda text: "! In-progress step" in text and "! Paused step" in text)
 
 
+def kimi_session(home: Path, session_id: str, title: str) -> Path:
+    """A Kimi Code session as ~/.kimi-code keeps it, open in this process: its index line, state.json and presence file; its transcript's path."""
+    kimi = home / ".kimi-code"
+    session_dir = kimi / "sessions" / "wd_repo_0" / session_id
+    (session_dir / "agents" / "main").mkdir(parents=True)
+    with (kimi / "session_index.jsonl").open("a") as index:
+        index.write(json.dumps({"sessionId": session_id, "sessionDir": str(session_dir), "workDir": str(home)}) + "\n")
+    (session_dir / "state.json").write_text(json.dumps({"id": session_id, "title": title, "cwd": str(home), "createdAt": 1796700000000}))
+    (session_dir / "presence").mkdir()
+    (session_dir / "presence" / f"{os.getpid()}-{session_id[8:]}.json").write_text(json.dumps({"version": 1, "pid": os.getpid(), "hostname": "test", "startedAt": 1796700000000}))
+    return session_dir / "agents" / "main" / "wire.jsonl"
+
+
+def test_a_kimi_session_is_followed_through_its_presence_file_and_transcript_and_on_to_a_new_session(home: Path) -> None:
+    first, second = "session_11111111-1111-1111-1111-111111111111", "session_22222222-2222-2222-2222-222222222222"
+    (home / ".local" / "state" / "pitwall" / f"{first}.md").write_text("# Goal\nParse the logs\n\n# Steps\n- [>] Read them\n")
+    transcript = kimi_session(home, first, "Log parser")
+    transcript.write_text(json.dumps({"type": "turn.prompt", "turnId": 1, "origin": {"kind": "user"}}) + "\n")
+    pane = Pane(home, session=first)
+    try:
+        pane.wait_for(lambda text: "Parse the logs" in text and "Kimi is working" in text)
+        assert pane.title() == "Log parser"
+        with transcript.open("a") as file:
+            file.write(json.dumps({"type": "turn.ended", "turnId": 1}) + "\n")
+        pane.wait_for(lambda text: "Kimi is idle" in text)
+        # /new moves the process's presence file to the new session.
+        (home / ".local" / "state" / "pitwall" / f"{second}.md").write_text("# Goal\nWrite the report\n\n# Steps\n- [>] Outline it\n")
+        kimi_session(home, second, "Report")
+        next((home / ".kimi-code").glob(f"sessions/*/{first}/presence/*.json")).unlink()
+        pane.wait_for(lambda text: "Write the report" in text and "Parse the logs" not in text)
+    finally:
+        pane.close()
+
+
 def test_the_pane_takes_the_sessions_title_and_a_rename_overrides_it(pane: Pane, home: Path) -> None:
     transcript = home / ".claude" / "projects" / "-some-project" / f"{SESSION}.jsonl"
     transcript.parent.mkdir(parents=True)
