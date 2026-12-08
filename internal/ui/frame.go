@@ -23,7 +23,8 @@ import (
 var (
 	changeReferencePattern = regexp.MustCompile(`^@(file|commit|uncommitted|repo) `)
 	commandPrefixPattern   = regexp.MustCompile(`^/\S*$`)
-	reviewPlacePattern     = regexp.MustCompile(`^(@(?:file|uncommitted|repo) [^\s:]+|@commit \S+(?: [^\s:]+:)?)(\S*) ?(.*)`)
+	// A commit's file is part of the place only when a :line follows it.
+	reviewPlacePattern = regexp.MustCompile(`^(@(?:file|uncommitted|repo) [^\s:]+|@commit \S+ [^\s:]+:|@commit \S+)(\S*) ?(.*)`)
 )
 
 // request is a request on its way to the agent, with how it is drawn: queued, or delivered and not yet acted on.
@@ -152,6 +153,9 @@ func reviewRows(requests []request, width int) []Row {
 		found := reviewPlacePattern.FindStringSubmatch(r.text)
 		if found == nil {
 			continue
+		}
+		if strings.HasSuffix(found[1], ":") {
+			found[1], found[2] = strings.TrimSuffix(found[1], ":"), ":"+found[2]
 		}
 		place := strings.Replace(strings.TrimPrefix(found[1], "@"), "file ", "", 1)
 		if _, seen := byPlace[place]; !seen {

@@ -932,6 +932,22 @@ def test_up_from_the_first_line_selects_the_tabs_and_left_and_right_pick_one(hom
         pane.close()
 
 
+def test_a_click_takes_the_focus_off_the_tabs_and_selects_the_line_clicked(home: Path) -> None:
+    write_steps(home, 2)
+    pane = Pane(home)
+    status_file(home).with_suffix(".plan").write_text(PLAN)
+    try:
+        pane.wait_for(lambda text: "Under review · Plan" in text)
+        pane.press("Up")
+        pane.wait_for(lambda text: re.search(r"\x1b\[(\d+;)*7m\s*Plan", pane.text_with_styles().split("\n")[0]))
+        row = next(i for i, row in enumerate(pane.rows()) if "Keep the plan apart from the status." in row)
+        pane.type(click_row(row))
+        pane.wait_for(lambda text: not re.search(r"\x1b\[(\d+;)*7m\s*Plan", pane.text_with_styles().split("\n")[0]))
+        assert re.search(r"\x1b\[(\d+;)*7m", pane.text_with_styles().split("\n")[row])
+    finally:
+        pane.close()
+
+
 def test_the_questions_show_only_in_the_status_tab(home: Path) -> None:
     write_steps(home, 2, waiting="Which colour?")
     pane = Pane(home)
@@ -2074,6 +2090,23 @@ def test_an_opened_commit_lists_its_files_under_its_message_and_a_comment_on_one
         pane.press("Enter")
         pane.wait_for(lambda text: "▶ why this file?" in text)
         assert re.fullmatch(rf"@commit {session_commit}\w* parser.py why this file\?\n", status_file(home).with_suffix(".inbox").read_text())
+    finally:
+        pane.close()
+
+
+def test_a_commit_opened_stays_open_when_a_command_leaves_the_tab_and_comes_back(home: Path) -> None:
+    write_steps(home, 2)
+    _, session_commit = session_with_changes(home)
+    pane = Pane(home)
+    try:
+        pane.press("C-t", "C-t", "C-s", "C-s")
+        pane.wait_for(lambda text: session_commit in text and "Add the parser" in text)
+        pane.press("Down", "Enter")
+        pane.wait_for(lambda text: "• parser.py · +1 −0" in text)
+        for command in ("/plan", "/changes"):
+            pane.type(command)
+            pane.press("Enter")
+        pane.wait_for(lambda text: "• parser.py · +1 −0" in text and "Esc back to the list" in text)
     finally:
         pane.close()
 

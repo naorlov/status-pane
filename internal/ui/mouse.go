@@ -29,7 +29,15 @@ func (m *Model) mouse(msg tea.MouseMsg) {
 		}
 		return ""
 	}
+	// Any mouse report takes the focus off the tabs, as any key but ←→ does. One with a modifier
+	// held, and a drag, do nothing else.
+	m.tabsFocused = false
+	if mouse.Mod != 0 {
+		return
+	}
 	switch msg.(type) {
+	case tea.MouseMotionMsg:
+		return
 	case tea.MouseWheelMsg:
 		switch mouse.Button {
 		case tea.MouseWheelUp:
@@ -76,20 +84,20 @@ func (m *Model) mouse(msg tea.MouseMsg) {
 		beside := f.left == 0
 		m.splitView, m.listFocused, m.planListFocused = &beside, false, false
 		return
-	case len(f.shownPlanListFiles) > 0 && row >= 0 && (f.planListCoversBody || column < f.left):
+	case len(f.shownPlanListFiles) > 0 && (f.planListCoversBody || column < f.left):
 		// Beside the plan the list keeps the focus; in its place, the plan clicked takes it back.
-		if row < len(f.shownPlanListFiles) {
+		if 0 <= row && row < len(f.shownPlanListFiles) {
 			m.chosenPlan, m.planListFocused = f.shownPlanListFiles[row], f.left > 0
 			m.selected, m.scroll, m.scrollToSelection = 0, 0, true
 		}
 		return
-	case len(f.shownPlanListFiles) > 0 && row >= 0:
+	case len(f.shownPlanListFiles) > 0:
 		m.planListFocused = false
 	}
 	switch {
-	case len(f.shownRowKeys) > 0 && row >= 0 && (f.listCoversBody || column < f.left):
+	case len(f.shownRowKeys) > 0 && (f.listCoversBody || column < f.left):
 		// A click on a file shows its diff; beside the diff the list keeps the focus, else the diff takes its place.
-		if row < len(f.shownRowKeys) && f.shownRowKeys[row] != nil {
+		if 0 <= row && row < len(f.shownRowKeys) && f.shownRowKeys[row] != nil {
 			clicked := *f.shownRowKeys[row]
 			m.currentDirectory, m.listFocused = nil, f.left > 0
 			if strings.HasSuffix(clicked.Path, "/") {

@@ -39,7 +39,7 @@ func (m *Model) press(key Key) {
 		picked := recent[key.Text[0]-'1']
 		m.line.Set(picked, utf8.RuneCountInString(picked))
 		m.textBox = nil
-	case m.textBox != nil && !key.Is("esc"):
+	case m.textBox != nil && !key.Is("esc") && !strings.HasPrefix(key.Name, "alt+"):
 		m.textBox = nil
 	case f.editorShown && m.editor.HasFocus && !m.planListFocused && !m.tabsFocused &&
 		!(key.Is("left") && f.planDraftShown && m.editor.CaretLine == 0 && m.editor.CaretColumn == 0) &&
@@ -422,23 +422,24 @@ func (m *Model) typeKey(key Key) {
 	}
 	// In the status's select mode an @N alone selects its item once it can name no other: a key that
 	// can't continue it, or a digit after which no item has that many.
+	// -1 for no @N.
 	jump := func() int {
 		if found := jumpPattern.FindStringSubmatch(m.line.Draft); f.selecting && f.document == nil && found != nil {
 			n, _ := strconv.Atoi(found[1])
 			return n
 		}
-		return 0
+		return -1
 	}
 	n := jump()
 	if n > 0 && key.Printable() && !(len(key.Text) == 1 && key.Text >= "0" && key.Text <= "9") && key.Text != " " && n <= len(f.numberedItems) {
 		m.selectedKey = f.numberedItems[n-1]
 		m.line.Draft, m.line.Cursor = "", 0
-		n = 0
+		n = -1
 	}
-	if !(n > 0 && (key.IsEnter() || key.Text == " ")) {
+	if !(n >= 0 && (key.IsEnter() || key.Text == " ")) {
 		m.line.Press(key, f.numberedItems)
 		if n = jump(); n*10 <= len(f.numberedItems) {
-			n = 0
+			n = -1
 		}
 	}
 	if n > 0 && n <= len(f.numberedItems) {
@@ -474,7 +475,8 @@ func (m *Model) escape() {
 	case m.tab == "Changes" && m.openedChange != nil:
 		m.openedChange, m.selected, m.scrollToSelection = nil, m.listSelected, true
 	case m.tab != "Status":
-		m.setTab("Status")
+		// An opened commit stays, for the Changes tab to show again.
+		m.tab, m.selected, m.scroll, m.scrollToSelection = "Status", 0, 0, true
 	}
 }
 
@@ -576,7 +578,9 @@ func (m *Model) run(command string) {
 			sent += " " + ExpandReferences(ExpandImages(note, m.line.ImagesDir()), f.numberedItems, m.line.ShortQuotes)
 		}
 		m.line.Send(sent, typed)
-		m.tab = "Status"
+		if m.tab == "Plan" {
+			m.tab = "Status"
+		}
 	case "/ready":
 		m.handOverDraft(note, typed)
 	case "/new-plan":
@@ -607,10 +611,11 @@ func (m *Model) run(command string) {
 	case "/thoughts":
 		m.toggleThoughts()
 	default:
-		m.setTab(map[string]string{"/plan": "Plan", "/changes": "Changes", "/later": "Later"}[command])
+		m.tab = map[string]string{"/plan": "Plan", "/changes": "Changes", "/later": "Later"}[command]
 		if m.tab == "" {
-			m.setTab("Status")
+			m.tab = "Status"
 		}
+		m.selected, m.scroll, m.scrollToSelection = 0, 0, true
 	}
 	m.line.Clear()
 }

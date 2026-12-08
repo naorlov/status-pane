@@ -199,7 +199,10 @@ func (m *Model) openSession(path string) {
 	_, isKimi := m.agent.(*agents.KimiProcess)
 	m.line, m.sessionTitle, m.stepTimes = InputLineFor(path), &agents.SessionTitleReader{SessionID: m.sessionID(), IsKimi: isKimi}, StepTimesFor(path)
 	m.scroll, m.status, m.answerBox = 0, nil, nil
-	m.tab, m.planText, m.planWasUnderReview, m.selected = "Status", nil, false, 0
+	m.planText, m.planWasUnderReview, m.selected = nil, false, 0
+	if m.tab != "Later" {
+		m.tab = "Status"
+	}
 	m.changes = changes.NewSession(m.sessionID(), isKimi, changes.DefaultDirs())
 }
 
