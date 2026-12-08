@@ -8,6 +8,9 @@ import pytest
 
 GATE = Path(__file__).resolve().parent.parent / "hooks" / "pitwall-gate.py"
 SESSION = "11111111-2222-3333-4444-555555555555"
+# Recorded from a real Kimi Code session, with its directories as {state}, {work} and {home}.
+KIMI_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "kimi-code-2.9.1"
+KIMI_SESSION = "session_c092e50a-bff7-4cda-a354-68b0439cf84d"
 FINISHED_STATUS = "# Goal\nShip it\n\n# Waiting on you\n\n# Steps\n- [x] Write the parser\n"
 
 
@@ -98,3 +101,104 @@ def test_without_a_waiter_or_the_plugin_the_turn_is_asked_to_start_the_waiter(ho
     status_file(home).write_text(FINISHED_STATUS)
     transcript = claude_transcript(home, ("Write", {"file_path": str(status_file(home))}))
     assert f"pitwall-inbox-wait {SESSION}" in claude_block_reason(run_gate(home, {"transcript_path": str(transcript)}))
+
+
+def test_a_turn_the_user_paused_from_the_pane_is_not_gated(home: Path) -> None:
+    status_file(home).write_text(FINISHED_STATUS)
+    status_file(home).with_suffix(".pause").touch()
+    transcript = claude_transcript(home, ("Edit", {"file_path": str(home / "parser.py")}))
+    assert claude_block_reason(run_gate(home, {"transcript_path": str(transcript)})) == ""
+
+
+def kimi_fixture(home: Path, name: str) -> str:
+    state = home / ".local" / "state" / "pitwall"
+    return (KIMI_FIXTURES / name).read_text().replace("{state}", str(state)).replace("{work}", str(home / "work")).replace("{home}", str(home))
+
+
+def kimi_status_file(home: Path) -> Path:
+    return home / ".local" / "state" / "pitwall" / f"{KIMI_SESSION}.md"
+
+
+def is_tool_call_at(turn: str, step: int):
+    return lambda record: record.get("type") == "context.append_loop_event" and record["event"].get("type") == "tool.call" and (record["event"]["turnId"], record["event"]["step"]) == (turn, step)
+
+
+def run_kimi_stop_hook(home: Path, ends_at, payload: str = "Stop.json") -> subprocess.CompletedProcess:
+    """The gate run as Kimi Code's Stop hook, on the fixture session's wire.jsonl as it stood at the record ``ends_at`` accepts."""
+    lines = kimi_fixture(home, "wire.jsonl").splitlines(keepends=True)
+    end = next(i for i, line in enumerate(lines) if ends_at(json.loads(line))) + 1
+    hook_input = json.loads(kimi_fixture(home, f"hooks/{payload}"))
+    # Where the payload names it, as main's or a subagent's, so the records are read if the gate reads them.
+    transcript = home / "sessions" / "wd" / KIMI_SESSION / Path(hook_input["transcript_path"]).relative_to(Path(hook_input["transcript_path"]).parents[2])
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text("".join(lines[:end]))
+    return run_kimi_hook(home, hook_input | {"transcript_path": str(transcript)})
+
+
+def run_kimi_hook(home: Path, hook_input: dict) -> subprocess.CompletedProcess:
+    env = {key: value for key, value in os.environ.items() if key != "XDG_STATE_HOME"} | {"HOME": str(home)}
+    return subprocess.run([sys.executable, str(GATE), "--agent", "kimi"], input=json.dumps(hook_input), capture_output=True, text=True, env=env)
+
+
+def test_kimi_work_after_the_last_status_write_blocks_with_the_reasons_on_stderr(home: Path) -> None:
+    kimi_status_file(home).write_text(FINISHED_STATUS)
+    # Turn 0 writes the status file at step 3, then marked.txt and a Bash call.
+    result = run_kimi_stop_hook(home, is_tool_call_at("0", 5))
+    assert result.returncode == 2
+    assert "is behind this turn's work" in result.stderr
+    assert result.stdout == ""
+
+
+def test_kimi_a_status_write_after_the_work_lets_the_turn_end_and_no_waiter_is_asked_for(home: Path) -> None:
+    kimi_status_file(home).write_text(FINISHED_STATUS)
+    # Turn 4 reads the status file, then edits it.
+    result = run_kimi_stop_hook(home, is_tool_call_at("4", 2))
+    assert (result.returncode, result.stderr) == (0, "")
+
+
+def test_kimi_a_subagents_stop_is_not_gated_and_leaves_the_inbox(home: Path) -> None:
+    kimi_status_file(home).write_text(FINISHED_STATUS)
+    kimi_status_file(home).with_suffix(".inbox").write_text("also parse dates\n")
+    result = run_kimi_stop_hook(home, is_tool_call_at("0", 5), "Stop-subagent.json")
+    assert (result.returncode, result.stderr) == (0, "")
+    assert kimi_status_file(home).with_suffix(".inbox").exists()
+
+
+def test_kimi_a_status_write_hands_over_the_inbox_with_its_result(home: Path) -> None:
+    kimi_status_file(home).write_text(FINISHED_STATUS)
+    kimi_status_file(home).with_suffix(".inbox").write_text("also parse dates\n")
+    other_write = json.loads(kimi_fixture(home, "hooks/PostToolUse-other-file.json"))
+    assert run_kimi_hook(home, other_write).stdout == ""
+    status_write = other_write | {"tool_input": {"path": str(kimi_status_file(home)), "content": FINISHED_STATUS}, "tool_output": f"Wrote 60 bytes to {kimi_status_file(home)}"}
+    output = json.loads(run_kimi_hook(home, status_write).stdout)["hookSpecificOutput"]["updatedToolOutput"]
+    assert output.startswith(f"Wrote 60 bytes to {kimi_status_file(home)}\n\nThe user queued these requests in the pitwall pane:\nalso parse dates\n")
+    assert not kimi_status_file(home).with_suffix(".inbox").exists()
+
+
+def test_kimi_a_pause_from_the_pane_denies_every_tool_call(home: Path) -> None:
+    kimi_status_file(home).write_text(FINISHED_STATUS)
+    read = json.loads(kimi_fixture(home, "hooks/PreToolUse.json"))
+    assert run_kimi_hook(home, read).stdout == ""
+    kimi_status_file(home).with_suffix(".pause").touch()
+    assert json.loads(run_kimi_hook(home, read).stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+START_HOOK = GATE.parent / "pitwall-start.sh"
+
+
+def run_start_hook(home: Path, hook_input: str, *args: str, **env: str) -> subprocess.CompletedProcess:
+    env = {key: value for key, value in os.environ.items() if key not in ("XDG_STATE_HOME", "CLAUDE_CODE_ENTRYPOINT")} | {"HOME": str(home)} | env
+    return subprocess.run(["sh", str(START_HOOK), *args], input=hook_input, capture_output=True, text=True, env=env)
+
+
+def test_a_new_claude_session_gets_a_starter_status_file_and_is_told_of_it(home: Path) -> None:
+    result = run_start_hook(home, json.dumps({"session_id": SESSION, "source": "startup"}), CLAUDE_CODE_ENTRYPOINT="cli")
+    assert status_file(home).read_text().startswith("# Goal\n")
+    assert f"live status file, {status_file(home)}" in result.stdout
+
+
+def test_a_new_kimi_session_gets_a_starter_status_file_and_is_told_of_it_as_json(home: Path) -> None:
+    result = run_start_hook(home, kimi_fixture(home, "hooks/SessionStart.json"), "--agent", "kimi")
+    assert kimi_status_file(home).read_text().startswith("# Goal\n")
+    context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+    assert f"live status file, {kimi_status_file(home)}" in context and "~/.kimi-code/AGENTS.md" in context

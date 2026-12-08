@@ -4,10 +4,13 @@ Stop hook: in a session with a live status file (~/.local/state/pitwall/<session
 that did work beyond reading may not end until that file has been rewritten after the turn's
 last non-reading tool call, or without pitwall-inbox-wait or the pitwall-inbox plugin
 running to deliver what the user queues in <session id>.inbox. It also hands over the requests
-already queued and empties the inbox. Sessions without the file are not gated.
+already queued and empties the inbox. Sessions without the file are not gated, nor is a turn the
+user paused from the pane.
 
 The checks are the same for every agent. How the turn's tool calls are read and how a block is
-given are the agent's own: Claude Code's below, chosen with --agent.
+given are the agent's own, chosen with --agent: Claude Code's or Kimi Code's. Kimi Code, having no
+plugin, also runs this hook before and after tool calls, as PreToolUse and PostToolUse: to deny
+every call while a pause waits, and to hand over the inbox with the result of a status write.
 """
 
 from __future__ import annotations
@@ -18,10 +21,15 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Iterable
+from typing import NamedTuple
 
 PITWALL_STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "pitwall"
 WAITER = "pitwall-inbox-wait"
+INBOX_HEADER = "The user queued these requests in the pitwall pane:"
+REQUEST_INSTRUCTIONS = (
+    "Turn each into plan changes in the status file: steps added, changed or ticked, or a "
+    "question under Waiting on you. Never quote the user or say who asked for a step."
+)
 
 
 def load_viewer():
@@ -46,8 +54,16 @@ def typed_by_user(entry: dict) -> bool:
     )
 
 
-def is_status_upkeep(file_path: str, command: str) -> bool:
-    return file_path.startswith(str(PITWALL_STATE_DIR)) or WAITER in command
+class ToolCall(NamedTuple):
+    # Calls made together share an index, as they count as made at once.
+    index: int
+    name: str
+    file_path: str
+    command: str
+
+
+def is_status_upkeep(call: ToolCall) -> bool:
+    return call.file_path.startswith(str(PITWALL_STATE_DIR)) or WAITER in call.command
 
 
 class ClaudeAdapter:
@@ -56,11 +72,8 @@ class ClaudeAdapter:
     reading_tools = {"Read", "Grep", "Glob"}
 
     @staticmethod
-    def turn_tool_calls(hook_input: dict) -> Iterable[tuple[int, str, dict]] | None:
-        """
-        The tool calls since the user's last prompt, each with its message's place in the
-        transcript, so calls made together count as made at once; None when it can't be read.
-        """
+    def turn_tool_calls(hook_input: dict) -> list[ToolCall] | None:
+        """The tool calls since the user's last prompt, indexed by their message; None when the transcript can't be read."""
         try:
             with open(hook_input["transcript_path"]) as f:
                 entries = [json.loads(line) for line in f if line.strip()]
@@ -68,16 +81,12 @@ class ClaudeAdapter:
             return None
         last_prompt_index = max((i for i, e in enumerate(entries) if typed_by_user(e)), default=0)
         return [
-            (i, block.get("name"), block.get("input", {}))
+            ToolCall(i, block.get("name"), block.get("input", {}).get("file_path", ""), block.get("input", {}).get("command", ""))
             for i, entry in enumerate(entries[last_prompt_index:], last_prompt_index)
             if entry.get("type") == "assistant"
             for block in entry.get("message", {}).get("content", [])
             if isinstance(block, dict) and block.get("type") == "tool_use"
         ]
-
-    @staticmethod
-    def file_path(tool_input: dict) -> str:
-        return tool_input.get("file_path", "")
 
     @staticmethod
     def waiter_reason(session_id: str) -> str:
@@ -92,7 +101,54 @@ class ClaudeAdapter:
         print(json.dumps({"decision": "block", "reason": "\n\n".join(reasons)}, ensure_ascii=False))
 
 
-AGENT_ADAPTERS = {"claude": ClaudeAdapter}
+class KimiAdapter:
+    """Kimi Code: the turn's tool calls from its wire.jsonl, and a block as the reasons on stderr with exit code 2."""
+
+    reading_tools = {"Read", "Grep", "Glob", "ReadMediaFile"}
+
+    @staticmethod
+    def turn_tool_calls(hook_input: dict) -> list[ToolCall] | None:
+        """
+        The tool calls since the user's last prompt, indexed by their step; a Stop hook's
+        continuation is a turn of its own in wire.jsonl, but no new prompt. None when the
+        transcript can't be read, or is a subagent's, which Kimi Code also runs Stop hooks for.
+        """
+        transcript = Path(hook_input.get("transcript_path", ""))
+        if transcript.parent.name != "main":
+            return None
+        try:
+            with transcript.open() as f:
+                records = [json.loads(line) for line in f if line.strip()]
+        except (OSError, json.JSONDecodeError):
+            return None
+        last_prompt_index = max(
+            (i for i, r in enumerate(records) if r.get("type") == "turn.prompt" and (r.get("origin") or {}).get("kind") == "user"),
+            default=0,
+        )
+        steps: dict[tuple, int] = {}
+        calls = []
+        for record in records[last_prompt_index:]:
+            event = record.get("event")
+            if record.get("type") != "context.append_loop_event" or not isinstance(event, dict) or event.get("type") != "tool.call":
+                continue
+            # display holds the path resolved; args.path is as the model passed it, often relative.
+            display = event.get("display") or {}
+            index = steps.setdefault((event.get("turnId"), event.get("step")), len(steps))
+            calls.append(ToolCall(index, event.get("name"), display.get("path", ""), (event.get("args") or {}).get("command", "")))
+        return calls
+
+    @staticmethod
+    def waiter_reason(session_id: str) -> None:
+        """Nothing wakes an idle Kimi Code session yet, so none is asked for: requests wait for its next turn."""
+        return None
+
+    @staticmethod
+    def block(reasons: list[str]) -> None:
+        sys.stderr.write("\n\n".join(reasons))
+        sys.exit(2)
+
+
+AGENT_ADAPTERS = {"claude": ClaudeAdapter, "kimi": KimiAdapter}
 
 
 def take_inbox_requests(inbox: Path) -> str:
@@ -122,11 +178,11 @@ def block_reasons(agent, hook_input: dict, path: Path) -> list[str]:
         return []
 
     last_work_index = last_status_index = -1
-    for i, name, tool_input in calls:
-        if is_status_upkeep(agent.file_path(tool_input), tool_input.get("command", "")):
-            last_status_index = i
-        elif name not in agent.reading_tools:
-            last_work_index = i
+    for call in calls:
+        if is_status_upkeep(call):
+            last_status_index = call.index
+        elif call.name not in agent.reading_tools:
+            last_work_index = call.index
 
     reasons = []
     if last_work_index > last_status_index:
@@ -157,26 +213,46 @@ def block_reasons(agent, hook_input: dict, path: Path) -> list[str]:
     # as a hook message with the inbox header, not as typed, which is the price of not waiting.
     waiter_is_running = waiter_running(path)
     if queued := take_inbox_requests(path.with_suffix(".inbox")):
-        reasons.append(
-            "The user queued these requests in the pitwall pane:\n"
-            f"{queued}\n"
-            "Turn each into plan changes in the status file: steps added, changed or ticked, or a "
-            "question under Waiting on you. Never quote the user or say who asked for a step."
-        )
+        reasons.append(f"{INBOX_HEADER}\n{queued}\n{REQUEST_INSTRUCTIONS}")
     if not waiter_is_running and (waiter_reason := agent.waiter_reason(hook_input.get("session_id"))):
         reasons.append(waiter_reason)
     return reasons
 
 
+def deny_while_paused(path: Path) -> None:
+    """PreToolUse: a pause asked for in the pane denies every call until the turn ends, when the pane marks it paused."""
+    if path.with_suffix(".pause").exists():
+        print(json.dumps({"hookSpecificOutput": {
+            "permissionDecision": "deny",
+            "permissionDecisionReason": "The user paused this session from the pitwall pane. Make no more tool calls, and end your turn now.",
+        }}))
+
+
+def deliver_inbox_with_status_write(hook_input: dict, path: Path) -> None:
+    """PostToolUse: the queued requests, appended to the result of a write to the status file."""
+    edited = Path(os.path.normpath(Path(hook_input.get("cwd") or "/") / (hook_input.get("tool_input") or {}).get("path", "")))
+    output = hook_input.get("tool_output")
+    # The hook is given only the first 2000 characters of a result, so a longer one would come back cut.
+    if edited != path or not isinstance(output, str) or len(output) >= 2000:
+        return
+    if queued := take_inbox_requests(path.with_suffix(".inbox")):
+        print(json.dumps({"hookSpecificOutput": {"updatedToolOutput": f"{output}\n\n{INBOX_HEADER}\n{queued}\n{REQUEST_INSTRUCTIONS}"}}, ensure_ascii=False))
+
+
 def main() -> None:
     agent = AGENT_ADAPTERS[sys.argv[sys.argv.index("--agent") + 1]] if "--agent" in sys.argv else ClaudeAdapter
     hook_input = json.load(sys.stdin)
-    if hook_input.get("stop_hook_active"):
-        return
     path = PITWALL_STATE_DIR / f"{hook_input.get('session_id')}.md"
     if not path.exists():
         return
-    if reasons := block_reasons(agent, hook_input, path):
+    event = hook_input.get("hook_event_name")
+    if event == "PreToolUse":
+        deny_while_paused(path)
+    elif event == "PostToolUse":
+        deliver_inbox_with_status_write(hook_input, path)
+    elif hook_input.get("stop_hook_active") or path.with_suffix(".pause").exists():
+        return
+    elif reasons := block_reasons(agent, hook_input, path):
         agent.block(reasons)
 
 

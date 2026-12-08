@@ -1,0 +1,9 @@
+{
+ "hook_event_name": "SessionStart",
+ "session_id": "session_c092e50a-bff7-4cda-a354-68b0439cf84d",
+ "cwd": "{work}",
+ "client_type": "kimi_code_cli",
+ "source": "startup",
+ "model": "moonshot-ai/kimi-k2.7-code-highspeed",
+ "profile": "agent"
+}

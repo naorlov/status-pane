@@ -1,0 +1,20 @@
+{
+ "hook_event_name": "Stop",
+ "session_id": "session_c092e50a-bff7-4cda-a354-68b0439cf84d",
+ "cwd": "{work}",
+ "client_type": "kimi_code_cli",
+ "session_title": "Do these steps in order, one tool call each: 1) Read notes.txt. 2) Edit notes.txt, replacing REPLACE-ME with EDITED. 3) Write {state}/session_c092e50a-bff7-4cda-a354-68b0439cf84d.md with the content '# Goal' plus a newline. 4) Write marked.t",
+ "turn_id": 0,
+ "step": 2,
+ "first_step_of_turn": false,
+ "finish_reason": "completed",
+ "usage": {
+  "inputOther": 343,
+  "output": 28,
+  "inputCacheRead": 7936,
+  "inputCacheCreation": 0
+ },
+ "response_text": "SUB-DONE",
+ "transcript_path": "{home}/.kimi-code/sessions/wd_work_8c94ece78202/session_c092e50a-bff7-4cda-a354-68b0439cf84d/agents/agent-0/wire.jsonl",
+ "stop_hook_active": false
+}
