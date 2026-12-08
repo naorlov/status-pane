@@ -1887,6 +1887,21 @@ def test_ctrl_s_shows_the_uncommitted_changes_then_the_commits(home: Path) -> No
         pane.close()
 
 
+def test_a_commit_message_too_long_for_the_pane_wraps_with_the_graph_line_carried_on(home: Path) -> None:
+    write_steps(home, 2)
+    session_with_changes(home, "Add the parser, which reads every line of the input and keeps the ones the next step needs, then ends with zebra")
+    pane = Pane(home)
+    try:
+        pane.press("C-t", "C-t")
+        pane.wait_for(lambda text: "Since review" in text)
+        pane.press("C-s", "C-s")
+        rows = pane.wait_for(lambda text: "zebra" in text).split("\n")
+        wrapped_row = next(row for row in rows if "zebra" in row)
+        assert "Add the parser" not in wrapped_row and wrapped_row.strip().startswith("│")
+    finally:
+        pane.close()
+
+
 def test_the_file_list_shows_beside_the_diff_on_a_wide_pane_and_a_click_on_the_arrow_shows_it_in_place_on_a_narrow_one(home: Path) -> None:
     write_steps(home, 2)
     session_with_changes(home)

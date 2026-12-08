@@ -136,12 +136,16 @@ class Step:
 
 
 class Row(NamedTuple):
-    """A line of the status as drawn: its text, curses attributes, @N label in the left gutter and margin note in the right margin."""
+    """
+    A line of the status as drawn: its text, curses attributes, @N label in the left gutter and margin
+    note in the right margin; and what its wrapped rows start with, when not plain indent.
+    """
 
     text: str
     attr: int
     label: str = ""
     margin_note: str = ""
+    hanging_indent: str | None = None
 
 
 @dataclass
@@ -1263,7 +1267,8 @@ def render_plan(
         folded = is_plan_heading and item in folded_sections
         if item_rows is not None:
             item_rows.append(len(lines))
-        lines.append(Row(shown, attr, f"@{len(numbered_items)}" if numbered else "", "▶" if folded else ""))
+        hanging = "  " + graph_continuation(source) if not in_code and GRAPH_ROW_PATTERN.match(source) else None
+        lines.append(Row(shown, attr, f"@{len(numbered_items)}" if numbered else "", "▶" if folded else "", hanging))
         lines.extend(Row(f"{indent}{words}", request_attr, "", note) for words, request_attr, note in request_lines_by_item.get(item) or request_lines_by_item.get(short_plan_quote(item), []))
         if len(selectable) == selected:
             # Its margin note carries the indent the comment is typed at.
@@ -1355,6 +1360,12 @@ JJ_GRAPH_TEMPLATE = (
     ' commit_id.shortest(8).rest(), author.name(), committer.timestamp().format("%H:%M"), commit_id) ++ "\\n"'
     ' ++ if(description, description.first_line(), "(no description)") ++ "\\n"'
 )
+
+
+def graph_continuation(source: str) -> str:
+    """What a commit graph row's wrapped rows start with: its graph's lines carried down, without its nodes' marks and corners."""
+    graph = re.match(r"[│├┤╯╰╮╭─◉○◆@×~ ]*", source)[0]
+    return re.sub(r"[◉○◆@×├┤]", "│", re.sub(r"[╯╰╮╭─~]", " ", graph))
 
 
 @dataclass
@@ -2012,7 +2023,7 @@ def wrapped(lines: list[Row], width: int, sources: list[int] | None = None) -> l
     """
     rows = []
     for index, line in enumerate(lines):
-        indent = " " * (len(line.text) - len(line.text.lstrip()) + 2)
+        indent = line.hanging_indent if line.hanging_indent is not None else " " * (len(line.text) - len(line.text.lstrip()) + 2)
         parts = textwrap.wrap(line.text, width - 1, subsequent_indent=indent) or [""]
         for i in range(len(parts) - 1):
             # A changed span that goes on to the next row ends on this one and starts again there.
@@ -2453,7 +2464,7 @@ def draw(
             x += len(part)
     shown, next_hidden_row = visible_rows(body, scroll, height - len(bottom) - len(header_rows))
     gutter = left + LABEL_GUTTER_WIDTH
-    for y, (text, attr, label, margin_note) in enumerate(shown, len(header_rows)):
+    for y, (text, attr, label, margin_note, _) in enumerate(shown, len(header_rows)):
         # The indent, and the mark of an underlined line, are drawn without the underline: under a
         # mark from a fallback font it sits at another height than under the text.
         starts_with_request_mark = text.lstrip()[:1] in REQUEST_MARKS
