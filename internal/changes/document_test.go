@@ -206,3 +206,18 @@ func TestReviewCommentsAreGroupedByWhatTheyAreOn(t *testing.T) {
 		}
 	}
 }
+
+func TestADiffKeepsATopLevelDirectoryNamedAOrB(t *testing.T) {
+	repo := newRepo(t, tempDir(t), "main")
+	repo.write("a/x.py", "one\n")
+	repo.write("b/y.py", "one\n")
+	repo.commit("Start")
+	repo.write("a/x.py", "two\n")
+	repo.write("b/y.py", "two\n")
+	document := DiffDocument(repo.root, "", func(path string) string { return path })
+	for _, heading := range []string{"\n## a/x.py\n", "\n## b/y.py\n"} {
+		if !strings.Contains(document.Text, heading) {
+			t.Errorf("document lacks %q:\n%s", heading, document.Text)
+		}
+	}
+}

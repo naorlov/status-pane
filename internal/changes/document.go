@@ -139,8 +139,10 @@ func DiffDocument(root, commit string, shownPath func(string) string) Document {
 		rows := splitLines(fileDiffText, false)
 		var paths []string
 		for _, row := range rows {
-			if (strings.HasPrefix(row, "+++ ") || strings.HasPrefix(row, "--- ")) && row[4:] != "/dev/null" {
-				paths = append(paths, strings.TrimPrefix(strings.TrimPrefix(row[4:], "b/"), "a/"))
+			if strings.HasPrefix(row, "--- ") && row[4:] != "/dev/null" {
+				paths = append(paths, strings.TrimPrefix(row[4:], "a/"))
+			} else if strings.HasPrefix(row, "+++ ") && row[4:] != "/dev/null" {
+				paths = append(paths, strings.TrimPrefix(row[4:], "b/"))
 			}
 		}
 		if len(paths) == 0 {
