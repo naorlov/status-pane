@@ -71,7 +71,7 @@ class ClaudeAdapter:
     """Claude Code: the turn's tool calls from its transcript, and a block as JSON on stdout."""
 
     reading_tools = {"Read", "Grep", "Glob"}
-    own_todo_tools: set[str] = set()
+    builtin_tracking_tools: set[str] = set()
 
     @staticmethod
     def turn_tool_calls(hook_input: dict) -> list[ToolCall] | None:
@@ -108,7 +108,7 @@ class KimiAdapter:
 
     reading_tools = {"Read", "Grep", "Glob", "ReadMediaFile"}
     # CreateGoal switches Kimi to auto mode, where it keeps its own todo list, stops updating the status file and skips the plan for review.
-    own_todo_tools = {"CreateGoal", "TodoList"}
+    builtin_tracking_tools = {"CreateGoal", "TodoList"}
 
     @staticmethod
     def turn_tool_calls(hook_input: dict) -> list[ToolCall] | None:
@@ -247,8 +247,8 @@ def deny_while_paused(path: Path) -> bool:
     return True
 
 
-def deny_own_todo_tools(agent, hook_input: dict, path: Path) -> None:
-    if hook_input.get("tool_name") in agent.own_todo_tools:
+def deny_builtin_tracking_tools(agent, hook_input: dict, path: Path) -> None:
+    if hook_input.get("tool_name") in agent.builtin_tracking_tools:
         print(json.dumps({"hookSpecificOutput": {
             "permissionDecision": "deny",
             "permissionDecisionReason": (
@@ -278,7 +278,7 @@ def main() -> None:
     event = hook_input.get("hook_event_name")
     if event == "PreToolUse":
         if not deny_while_paused(path):
-            deny_own_todo_tools(agent, hook_input, path)
+            deny_builtin_tracking_tools(agent, hook_input, path)
     elif event == "PostToolUse":
         deliver_inbox_with_status_write(hook_input, path)
     elif hook_input.get("stop_hook_active") or path.with_suffix(".pause").exists():
