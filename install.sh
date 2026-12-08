@@ -56,4 +56,54 @@ else
     echo "Claude Code not found; install the plugins later with: claude plugin install pitwall-inbox@pitwall pitwall-request-view@pitwall"
 fi
 
+if command -v kimi >/dev/null; then
+    PITWALL_CLONE_DIR=$dir KIMI_VERSION=$(kimi --version 2>/dev/null) python3 - <<'EOF'
+import os
+import re
+from pathlib import Path
+
+clone = os.environ["PITWALL_CLONE_DIR"]
+state_dir = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "pitwall"
+kimi_dir = Path(os.environ.get("KIMI_CODE_HOME") or Path.home() / ".kimi-code")
+# The version the tests' fixtures were recorded from: Kimi Code's session files are undocumented.
+TESTED_VERSION = (2, 9, 1)
+
+found = re.search(r"(\d+)\.(\d+)\.(\d+)", os.environ.get("KIMI_VERSION", ""))
+version = tuple(int(part) for part in found.groups()) if found else None
+if version and version < (2, 9, 0):
+    print("pitwall needs Kimi Code 2.9.0 or newer; update it with: npm install -g @moonshot-ai/kimi-code")
+elif version and version > TESTED_VERSION:
+    print(f"pitwall was tested with Kimi Code {'.'.join(map(str, TESTED_VERSION))}; if the pane stops following Kimi sessions, a newer version changed the files it reads.")
+
+# config.toml holds the API key, so it is only ever appended to, which keeps its mode.
+config = kimi_dir / "config.toml"
+text = config.read_text() if config.exists() else ""
+if "pitwall-gate.py" not in text:
+    gate, start = f"'{clone}/hooks/pitwall-gate.py' --agent kimi", f"'{clone}/hooks/pitwall-start.sh' --agent kimi"
+    hooks = [("SessionStart", "startup", start), ("Stop", None, gate), ("PostToolUse", "^(Write|Edit)$", gate), ("PreToolUse", None, gate)]
+    block = "\n# pitwall's hooks, and the rules that let its status writes run without asking. Added by its install.sh.\n"
+    for event, matcher, command in hooks:
+        block += f'[[hooks]]\nevent = "{event}"\n' + (f'matcher = "{matcher}"\n' if matcher else "") + f'command = "{command}"\n\n'
+    for tool in ("Write", "Edit"):
+        block += f'[[permission.rules]]\ndecision = "allow"\npattern = "{tool}({state_dir}/**)"\n\n'
+    kimi_dir.mkdir(exist_ok=True)
+    with config.open("a") as file:
+        file.write(("" if text.endswith("\n") or not text else "\n") + block)
+    print("Kimi Code sessions started from now on run pitwall's hooks.")
+
+# AGENTS.md has no imports, so it is a link to the instructions when it can be, and otherwise
+# keeps a copy between markers that every install rewrites.
+agents = kimi_dir / "AGENTS.md"
+instructions = Path(clone) / "instructions.md"
+if not agents.exists() or (agents.is_symlink() and agents.resolve().name == "instructions.md"):
+    agents.unlink(missing_ok=True)
+    agents.symlink_to(instructions)
+else:
+    marked = f"<!-- pitwall -->\n{instructions.read_text().strip()}\n<!-- /pitwall -->"
+    current = agents.read_text()
+    updated, replaced = re.subn(r"<!-- pitwall -->.*?<!-- /pitwall -->", lambda _: marked, current, flags=re.S)
+    agents.write_text(updated if replaced else current.rstrip("\n") + "\n\n" + marked + "\n")
+EOF
+fi
+
 echo "pitwall installed. Ask the agent to watch the status, then run: pitwall"

@@ -683,7 +683,7 @@ def rex_agent_session_id() -> str | None:
     """
     The session of the Claude Code or Kimi Code running in another pane of this pane's Rex tab, or
     else of its Rex session. Of several, the one whose status was written last. Kimi Code is found
-    by its pid alone, since an npm install runs as node.
+    by its pid alone, not by name: the npm install's process names itself kimi-code.
     """
     if not os.environ.get("REX_BLOCK") or not shutil.which("rex"):
         return None

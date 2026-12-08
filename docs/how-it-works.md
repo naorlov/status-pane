@@ -3,8 +3,8 @@
 pitwall has four parts that share one set of files under `~/.local/state/pitwall/` (`$XDG_STATE_HOME/pitwall/` when that is set):
 
 - `bin/pitwall` is the viewer, a curses program that draws the status and takes what you type.
-- `hooks/pitwall-gate.py` is a Stop hook that keeps the status file current.
-- `plugin/` (`pitwall-inbox`) and `bin/pitwall-inbox-wait` hand what you type to Claude.
+- `hooks/pitwall-gate.py` is a Stop hook that keeps the status file current, for Claude Code and Kimi Code alike.
+- `plugin/` (`pitwall-inbox`) and `bin/pitwall-inbox-wait` hand what you type to Claude. Kimi Code has no plugin, and the Stop hook does what it can in their place.
 - `request-view-plugin/` (`pitwall-request-view`) draws a delivered request in the chat as you typed it.
 
 ## The files
@@ -46,6 +46,18 @@ Each way moves the requests to `<id>.delivered`, so the pane can tell what Claud
 - The steps contradict themselves.
 
 It loads the viewer script as a module, so it uses the viewer's `parse` and `contradictions` rather than copies of them.
+
+The checks are the same for every agent. `--agent` picks the adapter that reads the turn's tool calls and gives the block: `Claude` reads the transcript Claude Code names and prints `{"decision":"block"}`, and `Kimi` reads Kimi Code's `wire.jsonl` and exits with code 2 and the reasons on stderr. A turn the user paused from the pane is not gated.
+
+## Kimi Code
+
+Kimi Code runs the hooks `install.sh` appends to `~/.kimi-code/config.toml`, each with `--agent kimi`. With no plugin, the gate does three jobs, by the payload's `hook_event_name`:
+
+- `Stop`: the checks above, on the `tool.call` records of `wire.jsonl` since the last `turn.prompt` the user typed. A Stop hook's continuation is a turn of its own there, with `origin.kind` `system_trigger`, but no new prompt. The path of a Write or Edit is the call's `display.path`, which Kimi has resolved; `args.path` is as the model passed it, often relative. Kimi also fires Stop for a subagent, with the subagent's transcript, `agents/<name>/wire.jsonl`, which the gate ignores. It never asks for `pitwall-inbox-wait`: nothing wakes an idle Kimi session.
+- `PostToolUse`, for Write and Edit: when the call wrote this session's status file, it takes the inbox and appends its requests to the call's result as `updatedToolOutput`. The hook is given only a result's first 2000 characters, so a longer result is left alone. The payload doesn't say which agent made the call, which is why only status writes carry requests: only the main agent writes the status file.
+- `PreToolUse`: while `<id>.pause` exists, it denies every call, subagents' too, with a reason that tells Kimi to end its turn. The viewer renames the file to `<id>.paused` once the session is idle.
+
+`pitwall-start.sh --agent kimi` answers Kimi's `SessionStart` with JSON. Kimi fires it at a TUI session's first prompt, when the session is created, and in `kimi -p` too, so a print-mode run gets a status file as well. A Kimi session id starts with `session_`, and so do its files.
 
 ## The viewer, from file to screen
 
@@ -162,3 +174,5 @@ While `<id>.plan` exists, or on the Plan tab, the body is `render_plan()`'s line
 ### Following the session
 
 `ClaudeProcess` reads `~/.claude/sessions/<pid>.json`, which is undocumented, to learn the session's current id and whether Claude is busy, waiting or idle. After `/clear` or `/resume` the id changes, and the viewer switches to that session's files. `SessionTitle` reads the transcript for the session's title and puts it in the pane's title bar.
+
+For a Kimi Code session, `KimiProcess` does the same from Kimi's files, as undocumented. A process with a session open keeps `presence/<pid>-<uuid>.json` in the session's directory, listed in `~/.kimi-code/session_index.jsonl`; the session's lock file is no use, as it is there only while a turn runs. When the process's presence file turns up in another session's directory, after `/new` or resuming, the viewer follows it there. Busy, waiting or idle come from `wire.jsonl`: `turn.prompt` and `turn.ended`, `interaction.request` and `interaction.resolved`. The title is `title` in the session's `state.json`, and the Changes tab reads the files Kimi edited from `wire.jsonl`. In Rex, a pane's Kimi is found by its foreground pid's presence file, not by name: the npm install's process names itself `kimi-code`.

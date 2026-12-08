@@ -36,9 +36,17 @@ install copied into `~/.claude/CLAUDE.md` is left alone; delete it and rerun to 
 the new code with `/dev-update`. The pane and the agent keep each session's files in
 `~/.local/state/pitwall`, or in `$XDG_STATE_HOME/pitwall` when that is set.
 
+With [Kimi Code](https://github.com/MoonshotAI/kimi-code) 2.9.0 or newer on your PATH, the script
+also appends pitwall's hooks to `~/.kimi-code/config.toml`, with rules that let status writes run
+without asking. It only ever appends to that file, which holds your API key, and skips it once the
+hooks are there. It links `~/.kimi-code/AGENTS.md` to `instructions.md`, or, when you have an
+AGENTS.md of your own, keeps a copy of the instructions in it between `<!-- pitwall -->` markers,
+which every run rewrites. Kimi Code sessions started afterwards get a status file from their first
+prompt. See [Kimi Code](#kimi-code) for what differs from Claude Code.
+
 Then ask the agent to "watch the status" and open the pane beside it, for example
 `tmux split-window -h pitwall <session id>`. With no session ID, inside Rex the viewer follows
-the Claude running in another pane of its tab, or else of its Rex session (of several, the one whose
+the Claude Code or Kimi Code running in another pane of its tab, or else of its Rex session (of several, the one whose
 status was written last); otherwise it follows the most recently updated status file.
 
 ## Selecting items in the status
@@ -222,7 +230,20 @@ rex.bind("cmd+u", "claude_with_pitwall")
 
 <sub>A real Claude Code session in Rex, played at 3× speed.</sub>
 
-## Planned: other agents
+## Kimi Code
+
+Kimi Code has no plugin like `pitwall-inbox`, so its hooks do what they can in its place:
+
+- A request typed while Kimi works reaches it with the result of its next status write, not of
+  every tool call, or when the turn ends. Kimi's TUI doesn't show either: the request is in the
+  pane, and Kimi acts on it.
+- A request typed while Kimi is idle waits for its next turn: nothing can wake an idle Kimi session.
+- `/pause` denies every tool call Kimi makes until its turn ends, subagents' too.
+
+Kimi Code's session files are undocumented, so pitwall reads them as Kimi Code 2.9.1 writes them,
+and the tests run on a session recorded from that version.
+
+## Other agents
 
 The viewer and the file format don't depend on the agent. Each agent needs a small adapter
 for the end-of-turn check and for waking an idle session with a request.
@@ -230,6 +251,7 @@ for the end-of-turn check and for waking an idle session with a request.
 | Agent | Status | End-of-turn check | Wakes an idle session |
 | --- | --- | --- | --- |
 | Claude Code | works | Stop hook | `pitwall-inbox` plugin |
+| Kimi Code | works, 2.9.0 and newer | Stop hook | no way yet |
 | [pi](https://github.com/earendil-works/pi) | next | extension on `agent_before_settle` | the extension sends the request as a message |
 | [opencode](https://github.com/anomalyco/opencode) | after pi | no hook can stop a turn ending; the plugin re-prompts the agent on `session.idle` | plugin on `session.idle` |
 | Codex | after opencode | Stop hook | no way yet |
