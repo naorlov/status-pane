@@ -42,25 +42,25 @@ var (
 func IdeasDir(stateDir, cwd string) string {
 	root, ok := repoRootByCwd.Load(cwd)
 	if !ok {
-		found, answered := repoRoot(cwd)
-		if !answered {
+		foundRoot, ok := repoRoot(cwd)
+		if !ok {
 			return ""
 		}
-		root, _ = repoRootByCwd.LoadOrStore(cwd, found)
+		root, _ = repoRootByCwd.LoadOrStore(cwd, foundRoot)
 	}
 	return filepath.Join(stateDir, Directory, strings.ReplaceAll(root.(string), "/", "-"))
 }
 
-func repoRoot(cwd string) (root string, answered bool) {
-	common, answered := git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if !answered {
+func repoRoot(cwd string) (root string, ok bool) {
+	common, ok := git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if !ok {
 		return "", false
 	}
 	if common = strings.TrimSpace(common); strings.HasSuffix(common, "/.git") {
 		return filepath.Dir(common), true
 	}
-	top, answered := git(cwd, "rev-parse", "--show-toplevel")
-	if !answered {
+	top, ok := git(cwd, "rev-parse", "--show-toplevel")
+	if !ok {
 		return "", false
 	}
 	if top = strings.TrimSpace(top); top != "" {
@@ -69,9 +69,9 @@ func repoRoot(cwd string) (root string, answered bool) {
 	return filepath.Clean(cwd), true
 }
 
-// git is what git prints for args in root, empty when it fails; answered is false when it didn't
+// git is what git prints for args in root, empty when it fails; ok is false when it didn't
 // run to its end: it couldn't start, or was stopped, as after 5 seconds.
-func git(root string, args ...string) (output string, answered bool) {
+func git(root string, args ...string) (output string, ok bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...).Output()
