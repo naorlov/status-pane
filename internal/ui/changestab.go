@@ -21,7 +21,7 @@ func (m *Model) readChangesFiles(f *frame, snapshot changes.Snapshot) {
 			var listed []*changes.ScopedFile
 			for _, file := range f.filesInScope {
 				key := file.Key()
-				if !file.Reviewed || m.currentFile != nil && key == *m.currentFile || time.Since(m.reviewedAt[key]) < reviewedFileStaysListedFor {
+				if !file.Reviewed || m.currentFile != nil && key == *m.currentFile || m.now().Sub(m.reviewedAt[key]) < reviewedFileStaysListedFor {
 					listed = append(listed, file)
 				}
 			}
@@ -57,8 +57,8 @@ func (m *Model) changesDocument(f *frame, snapshot changes.Snapshot, width int) 
 	case m.openedChange != nil:
 		// A commit's diff never changes; the uncommitted one is read again at most once a second.
 		opened, ok := m.openedDiffs[*m.openedChange]
-		if !ok || m.openedChange.Commit == "" && time.Since(opened.readAt) > time.Second {
-			opened = openedDiff{time.Now(), changes.DiffDocument(m.openedChange.Root, m.openedChange.Commit, m.changes.ShownPath)}
+		if !ok || m.openedChange.Commit == "" && m.now().Sub(opened.readAt) > time.Second {
+			opened = openedDiff{m.now(), changes.DiffDocument(m.openedChange.Root, m.openedChange.Commit, m.changes.ShownPath)}
 			m.openedDiffs[*m.openedChange] = opened
 		}
 		return opened.document
@@ -166,7 +166,7 @@ func fileListRowKeys(files []*changes.ScopedFile) []changes.FileKey {
 func (m *Model) markReviewedNow(versions map[changes.FileKey]string) {
 	changes.MarkReviewed(m.path, versions)
 	for key := range versions {
-		m.reviewedAt[key] = time.Now()
+		m.reviewedAt[key] = m.now()
 	}
 }
 

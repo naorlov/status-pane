@@ -76,7 +76,9 @@ type Model struct {
 	opener        string
 	pressedLink   *pressedLink
 	pendingBell   bool
-	quitting      bool
+	// The clock the pane goes by, time.Now but in tests, which move it on.
+	now      func() time.Time
+	quitting bool
 	// /dev-update asked for the binary to be built again, which runs once the frame is drawn.
 	pendingBuild bool
 	// What the pane shows, for the binary started again in its place by /dev-update.
@@ -199,6 +201,7 @@ func New(path string) *Model {
 		notifyLevel:              notifyLevel,
 		tab:                      "Status",
 		opener:                   linkOpener(),
+		now:                      time.Now,
 	}
 	m.openSession(path)
 	m.restore()
@@ -218,6 +221,7 @@ func (m *Model) openSession(path string) {
 		m.tab = "Status"
 	}
 	m.changes = changes.NewSession(m.sessionID(), isKimi, changes.DefaultDirs())
+	m.changes.Now = func() time.Time { return m.now() }
 }
 
 func (m *Model) Init() tea.Cmd {
@@ -324,7 +328,7 @@ func (m *Model) readStatus(numbered bool) {
 	}
 	parsed := status.Parse(string(text))
 	m.status, m.statusMtime = &parsed, info.ModTime()
-	m.stepTimes.Record(parsed, time.Now())
+	m.stepTimes.Record(parsed, m.now())
 }
 
 func (m *Model) pauseFile() string { return state.WithSuffix(m.path, ".pause") }

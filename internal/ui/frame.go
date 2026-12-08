@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"pitwall/internal/agents"
 	"pitwall/internal/answers"
@@ -448,7 +447,7 @@ func (m *Model) render() {
 	} else if m.status != nil {
 		options := StatusRenderOptions{
 			Width: width - LabelGutterWidth, Numbered: f.numbered, RequestLinesByItem: requestLinesByItem, OpenedFolds: m.openedFolds,
-			Durations: m.stepTimes.Durations(*m.status, time.Now()), PickedOptions: pickedOptions,
+			Durations: m.stepTimes.Durations(*m.status, m.now()), PickedOptions: pickedOptions,
 		}
 		if f.selecting && !m.tabsFocused {
 			options.Selected = m.selectedKey
@@ -675,7 +674,7 @@ func (m *Model) render() {
 	if f.document == nil {
 		footer = "waiting for " + m.path
 		if !m.statusMtime.IsZero() {
-			footer = "updated " + FormatAge(time.Since(m.statusMtime).Seconds()) + " ago"
+			footer = "updated " + FormatAge(m.now().Sub(m.statusMtime).Seconds()) + " ago"
 		}
 	}
 	if words, ok := agents.StateWords[m.agent.State()]; ok {

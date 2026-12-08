@@ -53,6 +53,8 @@ type Session struct {
 	ID     string
 	IsKimi bool
 	Dirs   Dirs
+	// The clock a refresh goes by, time.Now but in tests.
+	Now func() time.Time
 
 	// Held through a read; what only a read touches needs no other lock.
 	readMu           sync.Mutex
@@ -74,7 +76,7 @@ type Session struct {
 }
 
 func NewSession(id string, isKimi bool, dirs Dirs) *Session {
-	return &Session{ID: id, IsKimi: isKimi, Dirs: dirs, firstTouched: map[string]string{}, rootOfDirectory: map[string]string{}}
+	return &Session{ID: id, IsKimi: isKimi, Dirs: dirs, Now: time.Now, firstTouched: map[string]string{}, rootOfDirectory: map[string]string{}}
 }
 
 func (s *Session) Snapshot() Snapshot {
@@ -94,12 +96,12 @@ func (s *Session) update(change func(*Snapshot)) {
 func (s *Session) Refresh(statusFile string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.readerRunning || time.Since(s.readAt) < time.Second {
+	if s.readerRunning || s.Now().Sub(s.readAt) < time.Second {
 		return
 	}
 	s.readerRunning = true
 	go func() {
-		s.Read(statusFile, time.Now())
+		s.Read(statusFile, s.Now())
 		s.mu.Lock()
 		s.readerRunning = false
 		s.mu.Unlock()

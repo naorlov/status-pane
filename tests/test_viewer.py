@@ -1990,43 +1990,6 @@ def selected_row(pane: Pane) -> str:
     return re.sub(r"^[◀↑↓]", "", re.sub(r"\x1b\[[0-9;]*m", "", row)).strip()
 
 
-def test_shift_arrows_go_from_hunk_to_hunk_and_on_to_the_next_file(home: Path) -> None:
-    write_steps(home, 2)
-    session_with_two_hunks(home)
-    pane = Pane(home)
-    try:
-        pane.press("C-t", "C-t")
-        pane.wait_for(lambda text: "+early change" in text)
-        pane.press("S-Down")
-        pane.wait_for(lambda text: selected_row(pane).startswith("a.py:1"))
-        pane.press("S-Down")
-        pane.wait_for(lambda text: selected_row(pane).startswith("a.py:22"))
-        pane.press("S-Down")
-        pane.wait_for(lambda text: "+new file" in text and selected_row(pane).startswith("b.py:1"))
-        pane.press("S-Up")
-        pane.wait_for(lambda text: "+late change" in text and selected_row(pane).startswith("a.py:22"))
-    finally:
-        pane.close()
-
-
-def test_ctrl_y_in_the_diff_reviews_the_hunk_and_the_last_one_the_file(home: Path) -> None:
-    write_steps(home, 2)
-    session_with_two_hunks(home)
-    pane = Pane(home)
-    try:
-        pane.press("C-t", "C-t")
-        pane.wait_for(lambda text: "+early change" in text)
-        pane.press("S-Down", "C-y")
-        pane.wait_for(lambda text: "+early change" not in text and "+late change" in text and selected_row(pane).startswith("a.py:22"))
-        pane.press("C-y")
-        pane.wait_for(lambda text: "+new file" in text)
-        pane.press("C-f")
-        pane.wait_for(lambda text: "✓ a.py · reviewed" in text)
-        pane.wait_for(lambda text: "a.py" not in text, seconds=20)
-    finally:
-        pane.close()
-
-
 def test_alt_y_reviews_every_file(home: Path) -> None:
     write_steps(home, 2)
     session_with_two_hunks(home)
