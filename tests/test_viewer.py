@@ -2506,3 +2506,16 @@ def test_the_later_tab_follows_the_directory_the_session_works_in_now(home: Path
         assert "From the first directory" not in text
     finally:
         pane.close()
+
+
+def test_a_line_saying_nothing_waits_is_neither_shown_nor_counted_but_an_option_saying_none_is(home: Path) -> None:
+    status_file(home).write_text("# Goal\nG\n\n# Waiting on you\n- Nothing at the moment\n\n# Steps\n- [>] S\n")
+    pane = Pane(home)
+    try:
+        text = pane.wait_for(lambda text: "S" in text and "Status" in text)
+        assert "Nothing at the moment" not in text and "WAITING ON YOU" not in text and "Status ·" not in text
+        status_file(home).write_text("# Goal\nG\n\n# Waiting on you\n- Nothing.\n- Which parser?\n  - Lark\n  - None\n\n# Steps\n- [>] S\n")
+        text = pane.wait_for(lambda text: "Which parser?" in text)
+        assert "Status ·1" in text and "None" in text and "Nothing." not in text
+    finally:
+        pane.close()

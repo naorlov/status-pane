@@ -208,6 +208,12 @@ def block_reasons(agent, hook_input: dict, path: Path) -> list[str]:
             "options; if the step waits on background work, say so in its substep and finish. Never "
             "write under Waiting on you that nothing is needed."
         )
+    if status.nothing_waits_lines:
+        reasons.append(
+            f"The live status file {path} says under Waiting on you that nothing waits "
+            f"(`{status.nothing_waits_lines[0]}`). Leave the section empty when nothing is needed: "
+            "the pane counts each item there as a question for the user."
+        )
     # Taken here even with a waiter running: the plugin delivers only once the session goes idle,
     # which a run of back-to-back turns can put off for long. The chat draws a Stop hook's reason
     # as a hook message with the inbox header, not as typed, which is the price of not waiting.
