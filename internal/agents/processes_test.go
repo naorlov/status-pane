@@ -57,6 +57,25 @@ func TestClaudeProcessFollowsItsRecordThroughClearAndExit(t *testing.T) {
 	}
 }
 
+func TestClaudeProcessFollowsItsSessionToItsBackgroundJob(t *testing.T) {
+	home := testHome(t)
+	sessions := filepath.Join(home, ".claude", "sessions")
+	writeFile(t, filepath.Join(sessions, "1.json"), `{"pid": 1, "sessionId": "test", "status": "busy"}`)
+	process := NewProcess("test")
+	process.Read()
+	writeFile(t, filepath.Join(sessions, "2.json"), `{"pid": 2, "sessionId": "job", "kind": "bg", "jobId": "j1", "status": "busy"}`)
+	writeFile(t, filepath.Join(sessions, "1.json"), `{"pid": 1, "sessionId": "test", "status": "idle", "parkedJobId": "j1"}`)
+	process.Read()
+	if process.SessionID() != "job" || process.State() != StateBusy {
+		t.Fatalf("after parking: %q, %q", process.SessionID(), process.State())
+	}
+	writeFile(t, filepath.Join(sessions, "2.json"), `{"pid": 2, "sessionId": "job", "kind": "bg", "jobId": "j1", "status": "idle"}`)
+	process.Read()
+	if process.SessionID() != "job" || process.State() != StateIdle {
+		t.Fatalf("the job's state: %q, %q", process.SessionID(), process.State())
+	}
+}
+
 func TestClaudeProcessWithoutARecordHasNoState(t *testing.T) {
 	testHome(t)
 	process := NewProcess("test")

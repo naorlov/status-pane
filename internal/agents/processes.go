@@ -48,13 +48,17 @@ type ClaudeProcess struct {
 type claudeProcessRecord struct {
 	SessionID string `json:"sessionId"`
 	Status    string `json:"status"`
+	// A session moved to the background continues as a job in a process of its own, under a new
+	// session id: the process it left names the job as ParkedJobID, the job's own record as JobID.
+	ParkedJobID string `json:"parkedJobId"`
+	JobID       string `json:"jobId"`
 }
 
-func claudeProcessRecordPath(sessionID string) string {
+func findClaudeProcessRecordPath(matches func(claudeProcessRecord) bool) string {
 	for _, path := range globIn(ClaudeSessionsDir(), "*.json") {
 		var record claudeProcessRecord
 		readJSON(path, &record)
-		if record.SessionID == sessionID {
+		if matches(record) {
 			return path
 		}
 	}
@@ -64,13 +68,19 @@ func claudeProcessRecordPath(sessionID string) string {
 func (p *ClaudeProcess) Read() {
 	switch {
 	case p.recordPath == "":
-		p.recordPath = claudeProcessRecordPath(p.sessionID)
+		p.recordPath = findClaudeProcessRecordPath(func(record claudeProcessRecord) bool { return record.SessionID == p.sessionID })
 	case !state.Exists(p.recordPath):
 		p.recordPath, p.state = "", ""
 	default:
 		// A file caught mid-write reads as empty.
 		var record claudeProcessRecord
 		readJSON(p.recordPath, &record)
+		if parkedJobID := record.ParkedJobID; parkedJobID != "" {
+			if jobRecordPath := findClaudeProcessRecordPath(func(record claudeProcessRecord) bool { return record.JobID == parkedJobID }); jobRecordPath != "" {
+				p.recordPath, record = jobRecordPath, claudeProcessRecord{}
+				readJSON(jobRecordPath, &record)
+			}
+		}
 		if record.SessionID != "" {
 			p.sessionID = record.SessionID
 		}
