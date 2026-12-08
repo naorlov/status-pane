@@ -1,0 +1,49 @@
+{
+  "goal": "Move the viewer tests to Go",
+  "questions": [],
+  "nothing_waits": [],
+  "steps": [
+    {
+      "state": "x",
+      "text": "Plan the port"
+    },
+    {
+      "state": ">",
+      "text": "Write the harness",
+      "substeps": [
+        {
+          "state": ">",
+          "text": "The clock"
+        }
+      ]
+    },
+    {
+      "state": ">",
+      "text": "Port the Status tests → status-tests",
+      "agent": "status-tests"
+    },
+    {
+      "state": " ",
+      "text": "Port the Changes tests → changes-tests",
+      "agent": "changes-tests"
+    },
+    {
+      "state": " ",
+      "text": "Rebase onto the main line → not a name!"
+    }
+  ],
+  "contradictions": [],
+  "progress": "1/5 ◼ Write the harness › The clock › Port the Status tests → status-tests",
+  "lines": [
+    "    Move the viewer tests to Go",
+    "    ",
+    "@1  ✓ Plan the port",
+    "@2  ▶ Write the harness",
+    "@3     ▶ The clock",
+    "@4  ▶ Port the Status tests → status-tests",
+    "       status-tests",
+    "@5  ○ Port the Changes tests → changes-tests",
+    "       changes-tests",
+    "@6  ○ Rebase onto the main line → not a name!"
+  ]
+}

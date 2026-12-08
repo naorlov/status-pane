@@ -3,6 +3,7 @@ package ui
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	"pitwall/internal/status"
 )
@@ -45,6 +46,8 @@ type StatusRenderOptions struct {
 	Durations          map[string]string
 	PickedOptions      map[string]PickedOption
 	Selected           string
+	// What an agent line's age is counted from.
+	Now time.Time
 }
 
 func stepAttr(line status.Line) Attr {
@@ -128,6 +131,12 @@ func RenderStatus(s status.Status, options StatusRenderOptions) RenderedStatus {
 				marginNote = line.MarginNote
 			}
 			addItem(line.Text, stepAttr(line), line.Item, marginNote)
+		case status.AgentLine:
+			note := " · no file yet"
+			if !line.AgentWrote.IsZero() {
+				note = " · wrote " + FormatAge(max(options.Now.Sub(line.AgentWrote).Seconds(), 0)) + " ago"
+			}
+			render.Rows = append(render.Rows, Row{Text: line.Text + note, Attr: Dim})
 		}
 	}
 	return render

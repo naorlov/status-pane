@@ -447,7 +447,7 @@ func (m *Model) render() {
 	} else if m.status != nil {
 		options := StatusRenderOptions{
 			Width: width - LabelGutterWidth, Numbered: f.numbered, RequestLinesByItem: requestLinesByItem, OpenedFolds: m.openedFolds,
-			Durations: m.stepTimes.Durations(*m.status, m.now()), PickedOptions: pickedOptions,
+			Durations: m.stepTimes.Durations(*m.status, m.now()), PickedOptions: pickedOptions, Now: m.now(),
 		}
 		if f.selecting && !m.tabsFocused {
 			options.Selected = m.selectedKey

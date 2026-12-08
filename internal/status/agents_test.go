@@ -1,0 +1,82 @@
+package status
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func writeSession(t *testing.T, main string, agents map[string]string) string {
+	t.Helper()
+	statusFile := filepath.Join(t.TempDir(), "s.md")
+	if err := os.WriteFile(statusFile, []byte(main), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range agents {
+		path := AgentFile(statusFile, name)
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return statusFile
+}
+
+func TestAHandedOverStepTakesItsSubstepsAndStateFromItsAgentsFile(t *testing.T) {
+	statusFile := writeSession(t, "# Steps\n- [>] Mine\n- [ ] Port → porter\n- [ ] Review → reviewer\n- [>] Docs → writer\n  - [ ] mine, not the writer's\n- [ ] Unstarted → nobody\n",
+		map[string]string{
+			"porter":   "# Steps\n- [x] Harness\n- [>] Status tests\n  - [>] the clock\n- [ ] Changes tests\n",
+			"reviewer": "# Steps\n- [x] Read\n- [x] Report\n",
+			"writer":   "# Goal\nNo steps yet\n",
+		})
+	s := Parse(mustRead(t, statusFile))
+	s.ReadAgentFiles(statusFile)
+	port, review, docs, unstarted := s.Steps[1], s.Steps[2], s.Steps[3], s.Steps[4]
+	if port.State != ">" || len(port.Substeps) != 3 || port.Substeps[1].Substeps[0].Text != "the clock" || port.AgentWrote.IsZero() {
+		t.Errorf("the porter's step reads %+v", port)
+	}
+	if review.State != "x" {
+		t.Errorf("a step whose agent ticked all its steps is %q, not done", review.State)
+	}
+	if docs.State != ">" || docs.Substeps[0].Text != "mine, not the writer's" || docs.AgentWrote.IsZero() {
+		t.Errorf("an agent file with no steps should leave the step as the main agent wrote it: %+v", docs)
+	}
+	if unstarted.State != " " || !unstarted.AgentWrote.IsZero() {
+		t.Errorf("a step whose agent has no file reads %+v", unstarted)
+	}
+	if current := s.CurrentSteps(); len(current) != 1 || current[0].Text != "Mine" {
+		t.Errorf("the main agent's current steps are %v", current)
+	}
+	if found := s.Contradictions(); len(found) != 0 {
+		t.Errorf("handed-over steps current beside the main agent's own are no contradiction: %v", found)
+	}
+}
+
+func TestAnAgentsStepsAreCheckedByTheirOwnRules(t *testing.T) {
+	statusFile := writeSession(t, "# Steps\n- [>] Mine\n- [>] Port → porter\n",
+		map[string]string{"porter": "# Steps\n- [>] Status tests\n- [~] Changes tests\n- [ ] Docs\n  - [x] README\n"})
+	s := Parse(mustRead(t, statusFile))
+	s.ReadAgentFiles(statusFile)
+	var drawn []string
+	for _, line := range Layout(s, LayoutOptions{Width: 80}) {
+		drawn = append(drawn, line.Text)
+	}
+	want := []string{"▶ Mine", "▶ Port → porter", "   porter", "   ! Status tests", "   ! Changes tests", "   ! Docs"}
+	if strings.Join(drawn, "\n") != strings.Join(want, "\n") {
+		t.Errorf("drawn as\n%s\nnot\n%s", strings.Join(drawn, "\n"), strings.Join(want, "\n"))
+	}
+	agent := Parse(mustRead(t, AgentFile(statusFile, "porter")))
+	if found := agent.Contradictions(); len(found) != 2 {
+		t.Errorf("the agent's own file should contradict itself twice: %v", found)
+	}
+}
+
+func mustRead(t *testing.T, path string) string {
+	t.Helper()
+	text, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(text)
+}

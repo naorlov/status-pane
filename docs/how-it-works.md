@@ -14,6 +14,7 @@ All are named after the Claude session id.
 | File | Written by | Holds |
 | --- | --- | --- |
 | `<id>.md` | Claude | The status: `# Goal`, `# Waiting on you`, `# Steps` |
+| `<id>.agents/<name>.md` | a subagent | The steps of a step handed over to the subagent `<name>`, in the status file's format; only that subagent writes it |
 | `<id>.inbox` | viewer | Requests you sent that Claude hasn't been given yet, one per line, with each `@N` already followed by its item's text |
 | `<id>.delivered` | plugin or waiter | Requests handed to Claude, shown dimmed until Claude next rewrites the status; the viewer then deletes the file |
 | `<id>.history` | viewer | What you sent, as typed, for ↑/↓ |
@@ -97,6 +98,7 @@ What it emits, in order:
    - An opened fold (its key is in `OpenedFolds`) has no line of its own. Its steps show with `▼` beside the first, and a click on any of them folds the run again.
    - Each other step gets its mark (`✓ ▶ ▷ ○`, or a red `!` when it contradicts itself) and its duration from `StepTimes`.
    - Only the current step, `[>]` or `[~]`, shows its substeps, three columns in.
+   - A step handed over to a subagent, its line ending ` → <name>`, has a dim line under it until it is done: the name and how long ago the subagent last wrote `<id>.agents/<name>.md`, or that it has no file yet. `Status.ReadAgentFiles()`, called as the viewer reads the status, makes the subagent's steps the step's substeps and the step's state follow them. While the step is current they show under it, checked by their own rules, the subagent's own current step with its substeps one level further in.
 4. Under any item that a pending request names with `@N`, the words of that request, in cyan: `▶` while queued, `▷` dimmed with `✓` in the margin once delivered. A request that only picks an option (`OptionPickedBy()`) draws no line: its question shows that option alone, underlined, with the `✓` once delivered.
 
 ### Wrapped: lines to rows

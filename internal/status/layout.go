@@ -3,6 +3,7 @@ package status
 import (
 	"strconv"
 	"strings"
+	"time"
 )
 
 type LineKind int
@@ -16,6 +17,8 @@ const (
 	PickedOptionLine
 	StepLine
 	FoldLine
+	// Under a step handed over to a subagent, not yet done: the subagent's name.
+	AgentLine
 )
 
 var Marks = map[string]string{"x": "✓", ">": "▶", "~": "▷", " ": "○"}
@@ -33,6 +36,9 @@ type Line struct {
 	// Of a step line: its state, and whether it is drawn as contradicting itself.
 	State        string
 	Contradicted bool
+	// Of an agent line: the subagent's name, and when it last wrote its file, zero if it hasn't.
+	Agent      string
+	AgentWrote time.Time
 }
 
 func (l Line) IsItem() bool { return l.Item != "" }
@@ -55,7 +61,9 @@ const foldSelectionPrefix = "\x00fold:"
 func FoldSelectionKey(foldKey string) string { return foldSelectionPrefix + foldKey }
 
 // Layout is the status as the pane lays it out: the goal, the questions with their options, and the
-// steps, finished runs folded unless opened, only the current step's substeps shown.
+// steps, finished runs folded unless opened, only the current step's substeps shown. A step handed
+// over to a subagent has an agent line under it until it is done, and shows the subagent's steps as
+// its substeps while it is current, each checked by the subagent's own rules.
 func Layout(s Status, options LayoutOptions) []Line {
 	var lines []Line
 	if len(s.Goal) > 0 {
@@ -81,9 +89,22 @@ func Layout(s Status, options LayoutOptions) []Line {
 		}
 		lines = append(lines, Line{Kind: Blank})
 	}
-	severalCurrent := len(s.CurrentSteps()) > 1
-	var addSteps func(steps []Step, indent string, shortestFoldedRun int)
-	addSteps = func(steps []Step, indent string, shortestFoldedRun int) {
+	// contradictedAmong is whether a step contradicts its substeps or is one of several current steps
+	// that one agent owns among steps.
+	contradictedAmong := func(steps []Step) func(Step) bool {
+		current := 0
+		for _, step := range steps {
+			if step.IsCurrent() && !step.IsHandedOver() {
+				current++
+			}
+		}
+		return func(step Step) bool {
+			return !step.IsHandedOver() && (StepContradiction(step) != "" || (current > 1 && step.IsCurrent()))
+		}
+	}
+	// A nil contradicted lays steps out as substeps: plain, none showing substeps of its own.
+	var addSteps func(steps []Step, indent string, shortestFoldedRun int, contradicted func(Step) bool)
+	addSteps = func(steps []Step, indent string, shortestFoldedRun int, contradicted func(Step) bool) {
 		for index := 0; index < len(steps); index++ {
 			run := 0
 			for run < len(steps)-index && steps[index+run].State == "x" {
@@ -117,18 +138,23 @@ func Layout(s Status, options LayoutOptions) []Line {
 				index += run - 1
 			}
 			step := steps[index]
-			if indent != "" {
+			if contradicted == nil {
 				lines = append(lines, stepLine(step, indent, false))
 				continue
 			}
-			contradicted := StepContradiction(step) != "" || (severalCurrent && step.IsCurrent())
-			lines = append(lines, stepLine(step, "", contradicted))
-			if step.IsCurrent() {
-				addSteps(step.Substeps, "   ", 3)
+			lines = append(lines, stepLine(step, indent, contradicted(step)))
+			if step.IsHandedOver() && step.State != "x" {
+				lines = append(lines, Line{Kind: AgentLine, Text: indent + "   " + step.Agent, Agent: step.Agent, AgentWrote: step.AgentWrote})
+			}
+			switch {
+			case step.IsCurrent() && step.IsHandedOver():
+				addSteps(step.Substeps, indent+"   ", 3, contradictedAmong(step.Substeps))
+			case step.IsCurrent():
+				addSteps(step.Substeps, indent+"   ", 3, nil)
 			}
 		}
 	}
-	addSteps(s.Steps, "", 2)
+	addSteps(s.Steps, "", 2, contradictedAmong(s.Steps))
 	return lines
 }
 

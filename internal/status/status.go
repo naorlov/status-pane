@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -12,9 +13,16 @@ type Step struct {
 	State    string
 	Text     string
 	Substeps []Step
+	// Of a top-level step handed over to a subagent, its line ending ` → <name>`: the subagent's name.
+	Agent string
+	// When the subagent last wrote its file, once ReadAgentFiles found it; zero before.
+	AgentWrote time.Time
 }
 
 func (s Step) IsCurrent() bool { return s.State == ">" || s.State == "~" }
+
+// IsHandedOver is whether the step belongs to a subagent, which keeps its state and substeps in a file of its own.
+func (s Step) IsHandedOver() bool { return s.Agent != "" }
 
 type Question struct {
 	Text    string
@@ -32,6 +40,8 @@ type Status struct {
 
 var (
 	stepPattern = regexp.MustCompile(`^(\s*)- \[([x>~ ])\] (.*)$`)
+	// The end of a top-level step handed over to a subagent: ` → <name>`, the name fit for a file name.
+	handedOverPattern = regexp.MustCompile(`\S\s+→\s+([A-Za-z0-9][A-Za-z0-9._-]*)$`)
 	// An item under Waiting on you that only says nothing waits, such as "Nothing at the moment",
 	// which the rules say to leave out: it is no question, though agents write it.
 	nothingWaitsPattern = regexp.MustCompile(`(?i)^(?:\(?(nothing|none|n/?a|no (questions?|blockers?|input|decisions?|action)( needed| required)?)` +
@@ -53,6 +63,9 @@ func Parse(text string) Status {
 				last := &status.Steps[len(status.Steps)-1]
 				last.Substeps = append(last.Substeps, added)
 			} else {
+				if handedOver := handedOverPattern.FindStringSubmatch(added.Text); handedOver != nil {
+					added.Agent = handedOver[1]
+				}
 				status.Steps = append(status.Steps, added)
 			}
 		case section == "waiting on you" && strings.HasPrefix(trimmed, "- "):
@@ -102,10 +115,12 @@ func (s Status) Questions() []Question {
 	return found
 }
 
+// CurrentSteps are the top-level steps marked [>] or [~] that the main agent owns: a step handed over
+// to a subagent is the subagent's to be current in.
 func (s Status) CurrentSteps() []Step {
 	var current []Step
 	for _, step := range s.Steps {
-		if step.IsCurrent() {
+		if step.IsCurrent() && !step.IsHandedOver() {
 			current = append(current, step)
 		}
 	}
@@ -131,7 +146,8 @@ func StepContradiction(step Step) string {
 	return ""
 }
 
-// Contradictions are what make the steps contradict themselves, one line each.
+// Contradictions are what make the main agent's steps contradict themselves, one line each. A step
+// handed over to a subagent takes its state from the subagent's file, so it is left to that file's own.
 func (s Status) Contradictions() []string {
 	var found []string
 	if current := s.CurrentSteps(); len(current) > 1 {
@@ -142,7 +158,7 @@ func (s Status) Contradictions() []string {
 		found = append(found, fmt.Sprintf("%d top-level steps are [>] or [~]: %s", len(current), strings.Join(quoted, "; ")))
 	}
 	for _, step := range s.Steps {
-		if contradiction := StepContradiction(step); contradiction != "" {
+		if contradiction := StepContradiction(step); contradiction != "" && !step.IsHandedOver() {
 			found = append(found, contradiction)
 		}
 	}
