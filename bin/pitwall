@@ -45,9 +45,11 @@ moves it to <session id>.plan.thoughts and asks Claude to make a plan of it; /st
 Later list. Wrapped plan lines are joined as Markdown joins them. The top line
 holds four tabs, Status, Plan, Changes and Later. Changes shows the files and commits the session changed,
 to comment on as on a plan, where a request typed with no line selected starts with the reference of the
-file, commit or repo shown. Later lists the ideas put off for later in the session's repo, one file each
-under the state dir's later/<repo path>, whichever agent runs the session: a line typed there is added as
-one, Ctrl+A moves the selected one into a new draft, and /discard on that draft puts it back. Ctrl+T moves
+file, commit or repo shown. Later holds the ideas put off for later in the session's repo, whichever agent runs
+the session, edited as a bullet list with each idea's details indented under it, while each stays a
+plain-text file of its own under the state dir's later/<repo path>: an edit rewrites only its idea's file,
+so one an agent adds meanwhile is never overwritten. Ctrl+A moves the idea at the caret into a new draft,
+and /discard on that draft puts it back. Ctrl+T moves
 to the next tab, a click or /status, /plan, /changes, /later to one. An @N of plan lines in the comment selects them,
 and a command is typed at the bottom. Typing / lists the commands.
 
@@ -128,7 +130,10 @@ NEW_PLAN_ENTRY = Path("/dev/null/New plan")
 OLD_STASH_DIRECTORY = "plan-drafts"
 # The ideas put off for later, under the state dir, one directory per repo.
 LATER_DIRECTORY = "later"
-EMPTY_LATER_TEXT = "Nothing put off for later in this repo yet. Type an idea and press Enter to add it."
+# Under it, the ideas /drop or emptying a bullet moved out of the list.
+DROPPED_DIRECTORY = "dropped"
+EMPTY_LATER_TEXT = "Nothing put off for later in this repo yet. Type an idea; it is saved as you type, and Enter starts the next."
+IDEAS_DIR_UNKNOWN_TEXT = "The session's working directory isn't known yet, so neither is its repo's list."
 # Stands in the plan's lines for the comment being typed under the selected line.
 COMMENT_DRAFT_LABEL = "\0draft"
 # Begins the selection key of a fold line, followed by its fold key.
@@ -950,13 +955,15 @@ def idea_files(ideas_dir: Path) -> list[Path]:
     return sorted(ideas_dir.glob("*.md"))
 
 
-def idea_title(file: Path) -> str:
-    """An idea's first line, without its heading marks."""
-    try:
-        first = next((source.strip() for source in file.read_text().splitlines() if source.strip()), "")
-    except OSError:
-        first = ""
-    return first.lstrip("#").strip() or file.name
+def ideas_listing(ideas_dir: Path) -> frozenset[tuple[str, int]]:
+    """Each idea's name and when it was last written, to see what others changed."""
+    listing = set()
+    for file in idea_files(ideas_dir):
+        try:
+            listing.add((file.name, file.stat().st_mtime_ns))
+        except OSError:
+            pass
+    return frozenset(listing)
 
 
 def move_without_overwriting(source: Path, destination: Path) -> bool:
@@ -971,23 +978,28 @@ def move_without_overwriting(source: Path, destination: Path) -> bool:
 
 def move_to_unused_name(file: Path, ideas_dir: Path, name: str | None = None) -> Path:
     """
-    Moves ``file`` into ``ideas_dir``: under ``name`` if that is free, else named by the time and a
-    slug of its title. Never over a file already there, the agent's or the user's.
+    Moves ``file`` into ``ideas_dir``: under ``name`` if that is free, else named by the time, so
+    the list keeps the order ideas came in. Never over a file already there, the agent's or the user's.
     """
     ideas_dir.mkdir(parents=True, exist_ok=True)
     if name and move_without_overwriting(file, ideas_dir / name):
         return ideas_dir / name
-    stamp = time.strftime("%Y-%m-%d-%H%M")
-    slug = re.sub(r"[^a-z0-9]+", "-", idea_title(file).lower()).strip("-")[:40] or "idea"
-    return next(destination for n in itertools.count(1) if move_without_overwriting(file, destination := ideas_dir / f"{stamp}-{slug}{f'-{n}' * (n > 1)}.md"))
+    stamp = time.strftime("%Y-%m-%d-%H%M%S")
+    return next(destination for n in itertools.count(1) if move_without_overwriting(file, destination := ideas_dir / f"{stamp}{f'-{n}' * (n > 1)}.md"))
 
 
 def add_idea(ideas_dir: Path, text: str) -> Path:
     """A new idea, in a file of its own, so it never replaces one the agent is writing."""
     ideas_dir.mkdir(parents=True, exist_ok=True)
     typed = ideas_dir / f".typed-{os.getpid()}"
-    typed.write_text(f"# {text}\n")
+    typed.write_text(text if text.endswith("\n") else text + "\n")
     return move_to_unused_name(typed, ideas_dir)
+
+
+def drop_idea(file: Path) -> None:
+    """Out of the list, into dropped/, where it can be taken back from."""
+    if file.exists():
+        move_to_unused_name(file, file.parent / DROPPED_DIRECTORY, file.name)
 
 
 def idea_name_file(draft: Path) -> Path:
@@ -995,32 +1007,36 @@ def idea_name_file(draft: Path) -> Path:
     return draft.with_name(draft.name + ".idea")
 
 
-def later_document(ideas_dir: Path | None) -> tuple[str, list[tuple[str, Path]]]:
-    """The ideas as Markdown for render_plan, each its title as a heading over its details; and each title's heading with its file."""
-    if ideas_dir is None:
-        return "The session's working directory isn't known yet, so neither is its repo's list.", []
-    lines, shown = ["# Ideas put off for later", ""], []
-    for idea in idea_files(ideas_dir):
-        try:
-            sources = idea.read_text().splitlines()
-        except OSError:
-            continue
-        first = next((i for i, source in enumerate(sources) if source.strip()), len(sources))
-        # Headings in the details sit under the idea's own.
-        details = [re.sub(r"^(#+) ", lambda marks: "#" * min(len(marks[1]) + 2, 6) + " ", source) for source in sources[first + 1 :]]
-        heading = f"## {idea_title(idea)}"
-        lines += [heading, "", *details, ""]
-        shown.append((heading, idea))
-    return "\n".join(lines + [EMPTY_LATER_TEXT] * (not shown)), shown
+def idea_editor_lines(text: str) -> list[str]:
+    """An idea's file as the Later tab shows it: its first line as a bullet, without heading marks, and the rest indented under it."""
+    sources = text.splitlines()
+    first = next((i for i, source in enumerate(sources) if source.strip()), None)
+    if first is None:
+        return []
+    details = sources[first + 1 :]
+    while details and not details[-1].strip():
+        details.pop()
+    return [f"- {re.sub(r'^#+\s+', '', sources[first].strip())}"] + [f"  {source}" if source.strip() else "" for source in details]
 
 
-def selected_idea_index(plan_items: list[str], selected: int, headings: list[str]) -> int | None:
-    """Which idea the selected line is in: the last of the ideas' headings, in their order, at or above it."""
-    found = -1
-    for item in plan_items[: selected + 1]:
-        if found + 1 < len(headings) and item == headings[found + 1]:
-            found += 1
-    return found if found >= 0 else None
+def idea_blocks(lines: list[str]) -> list[tuple[int, list[str]]]:
+    """The ideas in the Later tab's lines, each from a line at the margin with the lines under it that aren't; and the line each starts on."""
+    blocks: list[tuple[int, list[str]]] = []
+    for index, source in enumerate(lines):
+        if source.strip() and (not source[0].isspace() or not blocks):
+            blocks.append((index, [source]))
+        elif blocks:
+            blocks[-1][1].append(source)
+    return blocks
+
+
+def idea_text(block: list[str]) -> str:
+    """An idea as its file holds it: plain lines, without the bullet and the indent the tab shows it with; empty for an empty bullet."""
+    title = re.sub(r"^-(?: |$)", "", block[0].strip())
+    details = [source[2:] if source.startswith("  ") else source.lstrip() for source in block[1:]]
+    while details and not details[-1].strip():
+        details.pop()
+    return "\n".join([title, *details]) + "\n" if title or details else ""
 
 
 def last_draft_number_file(draft: Path) -> Path:
@@ -1123,6 +1139,8 @@ class DraftEditor:
     whether keys go to it. Every change is written to the draft's file at once.
     """
 
+    empty_hint = EMPTY_DRAFT_HINT
+
     file: Path
     lines: list[str]
     caret_line: int = 0
@@ -1192,6 +1210,9 @@ class DraftEditor:
                 shown = [Row("  " + source, curses.A_DIM)]
             else:
                 text, attr = style_plan_line(source, in_code) if source.strip() else ("", 0)
+                if source.startswith(" ") and source.strip() and not LIST_ITEM_START_PATTERN.match(source):
+                    # An indented paragraph keeps its indent, as it does under the caret.
+                    text = " " * (len(source) - len(source.lstrip(" "))) + text
                 if index == 0 and title_prefix and HEADING_PATTERN.match(source):
                     text = title_prefix + text
                 # Wrapped as the caret's line is, so a line keeps its shape when the caret comes to it.
@@ -1354,6 +1375,138 @@ class DraftEditor:
         else:
             return False
         return True
+
+
+@dataclass
+class IdeasEditor(DraftEditor):
+    """
+    The Later tab: its ideas edited as one bullet list, each idea's details indented under it,
+    while each stays a plain-text file of its own. An edit rewrites only its idea's file, a bullet
+    gets a file once it has text, and an emptied or merged idea's file moves to dropped/; so an idea
+    an agent adds while the tab is open is never overwritten, and shows as soon as it lands.
+    """
+
+    empty_hint = EMPTY_LATER_TEXT
+    # Each bullet's file, in their order, and its text as last read or written; None for a bullet with no text yet.
+    ideas: list[tuple[Path | None, str]] = field(default_factory=list)
+    # The ideas' names and times as last read or written, to tell when another writer changed them.
+    listing: frozenset[tuple[str, int]] = frozenset()
+
+    @classmethod
+    def open(cls, ideas_dir: Path, caret_file: Path | None = None) -> IdeasEditor:
+        editor = cls(ideas_dir, [""])
+        editor.read(caret_file, 0, 0)
+        return editor
+
+    def read(self, caret_file: Path | None, line_in_idea: int, column: int) -> None:
+        """Reads the ideas, with the caret on ``caret_file``'s idea, else on the empty line after them, where typing adds one."""
+        self.listing = ideas_listing(self.file)
+        self.lines, self.ideas = [], []
+        caret = None
+        for file in idea_files(self.file):
+            try:
+                shown = idea_editor_lines(file.read_text())
+            except OSError:
+                continue
+            if not shown:
+                continue
+            if file == caret_file:
+                caret = len(self.lines) + min(line_in_idea, len(shown) - 1)
+            self.lines += shown
+            self.ideas.append((file, idea_text(shown)))
+        self.lines.append("")
+        self.caret_line = caret if caret is not None else len(self.lines) - 1
+        self.caret_column = min(column, len(self.lines[self.caret_line])) if caret is not None else 0
+
+    def read_if_changed(self) -> None:
+        """Reads the ideas again if another writer added, moved or wrote one, keeping the caret on its idea."""
+        if ideas_listing(self.file) == self.listing:
+            return
+        index = self.caret_idea_index()
+        start = idea_blocks(self.lines)[index][0] if index is not None else 0
+        self.read(self.ideas[index][0] if index is not None else None, self.caret_line - start, self.caret_column)
+
+    def caret_idea_index(self) -> int | None:
+        if not self.lines[self.caret_line].strip():
+            return None
+        return next((i for i, (start, _) in reversed(list(enumerate(idea_blocks(self.lines)))) if start <= self.caret_line), None)
+
+    def caret_idea_file(self) -> Path | None:
+        index = self.caret_idea_index()
+        return self.ideas[index][0] if index is not None else None
+
+    def save(self) -> None:
+        texts = [idea_text(block) for _, block in idea_blocks(self.lines)]
+        unchanged_by_others = ideas_listing(self.file) == self.listing
+        ideas: list[tuple[Path | None, str]] = []
+        # The bullets matched to the ideas they were, so each edit goes to its own idea's file.
+        for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, [text for _, text in self.ideas], texts, autojunk=False).get_opcodes():
+            if tag == "equal":
+                ideas += self.ideas[i1:i2]
+                continue
+            files = [file for file, _ in self.ideas[i1:i2]]
+            for k, text in enumerate(texts[j1:j2]):
+                file = files[k] if k < len(files) else None
+                if not text and file:
+                    drop_idea(file)
+                    file = None
+                elif text and file:
+                    file.write_text(text)
+                elif text:
+                    file = add_idea(self.file, text)
+                ideas.append((file, text))
+            for file in files[j2 - j1 :]:
+                if file:
+                    drop_idea(file)
+        self.ideas = ideas
+        # What another writer changed meanwhile is read in at the next look.
+        if unchanged_by_others:
+            self.listing = ideas_listing(self.file)
+
+    def layout(self, width: int, title_prefix: str = "") -> EditorLayout:
+        layout = super().layout(width, title_prefix)
+        if self.has_focus and self.lines[self.caret_line].startswith("- "):
+            # The caret's line shows its bullet as the others do, not as the - it is typed as.
+            row = layout.line_of_row.index(self.caret_line)
+            layout.caret_line_runs[row] = [(column, "•" + text[1:], 0) if column == 2 and text.startswith("-") else (column, text, attr) for column, text, attr in layout.caret_line_runs[row]]
+        return layout
+
+    def insert(self, text: str) -> None:
+        # Typed on an empty line at the margin, it starts an idea, a bullet like the rest.
+        if not self.lines[self.caret_line] and text.strip():
+            self.lines[self.caret_line], self.caret_column = "- ", 2
+        super().insert(text)
+
+    def enter(self) -> None:
+        source, column = self.lines[self.caret_line], self.caret_column
+        detail = source[:1].isspace()
+        lead = len(source) - len(source.lstrip()) if detail else 2 if source.startswith("- ") else 0
+        prefix = source[:lead] if detail else "- "
+        if not source:
+            self.lines.insert(self.caret_line + 1, "")
+            self.caret_line += 1
+        elif not detail and not source[lead:].strip():
+            # An empty bullet stays one, rather than making another.
+            return
+        elif column <= lead:
+            self.lines.insert(self.caret_line, prefix)
+            self.caret_line += 1
+        else:
+            self.lines[self.caret_line : self.caret_line + 1] = [source[:column].rstrip(), prefix + source[column:].lstrip()]
+            self.caret_line, self.caret_column = self.caret_line + 1, len(prefix)
+        self.after_edit()
+
+    def backspace(self) -> None:
+        source = self.lines[self.caret_line]
+        if self.caret_column == 2 and source.startswith("- "):
+            # Just after the bullet: the line joins the one above, bullet and all.
+            if self.caret_line:
+                above = self.lines[self.caret_line - 1]
+                self.lines[self.caret_line - 1 : self.caret_line + 1] = [above + source[2:]]
+                self.caret_line, self.caret_column = self.caret_line - 1, len(above)
+                self.after_edit()
+            return
+        super().backspace()
 
 
 def attr_runs(attrs: list[int], start: int, end: int) -> list[tuple[int, int]]:
@@ -2049,7 +2202,7 @@ def plan_open_question_count(text: str) -> int:
 
 def slash_commands(
     plan_under_review: bool, plan_shown: bool, pause_state: str, selecting: bool, notify_level: str, centred_scrolling: bool, changes_shown: bool = False, queued: bool = False,
-    plan_draft_shown: bool = False, has_thoughts: bool = False, later_shown: bool = False, idea_selected: bool = False,
+    plan_draft_shown: bool = False, has_thoughts: bool = False, later_shown: bool = False, idea_at_caret: bool = False,
 ) -> list[tuple[str, str]]:
     """The slash commands that apply now, with what each does."""
     pause = ("/resume", "Let Claude carry on") if pause_state else ("/pause", "Stop Claude after the tool call it is running")
@@ -2058,7 +2211,7 @@ def slash_commands(
     found += [("/thoughts", "Show the thoughts the plan was made from, or the plan again")] if has_thoughts else []
     found += [("/approve", "Approve the plan and have Claude implement it"), ("/reject", "Reject the plan and tell Claude not to implement it")] if plan_under_review and not changes_shown else []
     found += [("/stash", "Put the thoughts the plan was made from in the Later list, and withdraw the plan")] if plan_under_review and has_thoughts and not changes_shown and not later_shown else []
-    found += [("/drop", "Move the selected idea out of the list, into dropped/")] if later_shown and idea_selected else []
+    found += [("/drop", "Move the idea at the caret out of the list, into dropped/")] if later_shown and idea_at_caret else []
     found += [("/status", "Switch to the status")] if plan_shown or changes_shown or later_shown else []
     found += [] if plan_shown else [("/plan", "Switch to the plan")]
     found.append(("/new-plan", "Open a new draft to write thoughts for a plan in"))
@@ -2126,7 +2279,7 @@ HELP_TEXT = [
     "@N names item N, so the request keeps meaning it after the plan changes. Tab answers a question under Waiting on you.",
     "When Claude writes a plan for review, it shows here in place of the status: ↑↓ pick a line, and what you type is a comment on it. /approve hands the plan back to be implemented.",
     "+ New plan in the list of plans, or /new-plan, opens a draft to write your thoughts for a plan in, saved as you type; Esc leaves the text for the commands, and Ctrl+A or /ready hands it to Claude to make a plan of.",
-    "Later lists ideas put off for later in this repo: type one and press Enter to add it, and Ctrl+A moves the selected one into a new draft. /stash in a draft puts it there.",
+    "Later holds ideas put off for later in this repo, as a list saved as you type: Enter starts the next idea, Tab makes a line a detail of the one above, and Ctrl+A moves the idea at the caret into a new draft. /stash in a draft puts it there.",
     "Typing / lists the commands. /shortcuts lists the keys.",
 ]
 SHORTCUTS_TEXT = [
@@ -2880,8 +3033,8 @@ def main(screen: curses.window) -> None:
     # The plan headings whose sections ← folded, by their text.
     folded_sections: set[str] = set()
     plan_shown = plan_was_under_review = scroll_to_selection = changes_shown = later_shown = False
-    # The Later tab's ideas, each its heading in the tab with its file.
-    later_ideas: list[tuple[str, Path]] = []
+    # The idea /stash has just made, for the Later tab to open with the caret on.
+    idea_to_show: Path | None = None
     # The project whose drafts stashed before the Later tab have been moved into its list.
     old_stash_moved_for: Path | None = None
     # Whether ↑ from the first line moved the selection up to the tabs, where ←→ pick one.
@@ -3010,10 +3163,18 @@ def main(screen: curses.window) -> None:
         plan_draft_shown = plan_shown and not changes_shown and shown_plan_file in draft_files
         has_thoughts = plan_shown and not changes_shown and shown_plan_file in plan_files and thoughts_file(shown_plan_file).exists()
         showing_thoughts = showing_thoughts if has_thoughts and showing_thoughts == shown_plan_file else None
-        if not plan_draft_shown:
+        if later_shown and ideas_dir:
+            if not isinstance(draft_editor, IdeasEditor) or draft_editor.file != ideas_dir:
+                draft_editor, idea_to_show = IdeasEditor.open(ideas_dir, idea_to_show), None
+            else:
+                draft_editor.read_if_changed()
+        elif not plan_draft_shown:
             draft_editor = None
         elif draft_editor is None or draft_editor.file != shown_plan_file:
             draft_editor = DraftEditor.open(shown_plan_file)
+        # The draft's or the Later tab's: keys go to the text while it has the focus.
+        editor_shown = bool(draft_editor) and (plan_draft_shown or later_shown)
+        caret_idea_file = draft_editor.caret_idea_file() if later_shown and isinstance(draft_editor, IdeasEditor) else None
         awaited_plan_shown = plan_shown and not changes_shown and shown_plan_file in awaited_plan_entries
         shown_text_file = thoughts_file(shown_plan_file) if showing_thoughts or awaited_plan_shown else shown_plan_file
         plan_exists = shown_text_file.exists()
@@ -3083,8 +3244,7 @@ def main(screen: curses.window) -> None:
                 plan_text, change_lines, commit_rows, unique_prefix_lengths = commit_graph[1]
                 plan_text = plan_text or NO_CHANGES_TEXT
         if later_shown:
-            plan_text, later_ideas = later_document(ideas_dir)
-        later_headings = [heading for heading, _ in later_ideas] if later_shown else []
+            plan_text = "\n".join(draft_editor.lines) if draft_editor else IDEAS_DIR_UNKNOWN_TEXT
         change_items_by_reference = {line.reference: item for (_, item, _), line in change_lines.items()} if changes_shown else {}
         queued = line.inbox.read_text().splitlines() if line.inbox.exists() else []
         # Requests delivered to Claude stay shown until it rewrites the status after them.
@@ -3125,7 +3285,7 @@ def main(screen: curses.window) -> None:
         plan_list_focused = plan_list_focused and plan_list_available
         # Without room beside the plan, the list of plans takes its place while it has the focus.
         plan_list_covers_body = plan_list_focused and not left
-        selecting = selecting_in[tab] and not list_focused and not plan_list_focused and not plan_draft_shown
+        selecting = selecting_in[tab] and not list_focused and not plan_list_focused and not editor_shown
         # In the status view, an @N in the line being typed selects its item.
         if selecting and plan_text is None and (references := REFERENCE_PATTERN.findall(line.draft)) and 0 < int(references[0]) <= len(numbered_items):
             selected_key = numbered_items[int(references[0]) - 1]
@@ -3175,7 +3335,7 @@ def main(screen: curses.window) -> None:
         if editor_layout:
             body, body_sources = editor_layout.rows, list(editor_layout.line_of_row)
             if draft_editor.lines == [""]:
-                hint = wrapped([Row("  " + EMPTY_DRAFT_HINT, curses.A_DIM)], editor_width + 1)
+                hint = wrapped([Row("  " + draft_editor.empty_hint, curses.A_DIM)], editor_width + 1)
                 body, body_sources = body + [Row("", 0)] + hint, body_sources + [-1] * (len(hint) + 1)
         if review_in_status and plan_text is None:
             extra = review_rows(requests, width - LABEL_GUTTER_WIDTH)
@@ -3278,7 +3438,7 @@ def main(screen: curses.window) -> None:
             footer += f" · {agent.agent_name} is {AGENT_STATE_WORDS[agent.state]}"
         if queued:
             footer += f" · {len(queued)} not yet seen by {agent.agent_name}"
-        commands = [c for c in slash_commands(plan_under_review and shown_plan_file == plan_file, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued), plan_draft_shown, has_thoughts, later_shown, selected_idea_index(plan_items, selected, later_headings) is not None) if c[0].startswith(line.draft)] if COMMAND_PREFIX_PATTERN.match(line.draft) else []
+        commands = [c for c in slash_commands(plan_under_review and shown_plan_file == plan_file, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued), plan_draft_shown, has_thoughts, later_shown, bool(caret_idea_file)) if c[0].startswith(line.draft)] if COMMAND_PREFIX_PATTERN.match(line.draft) else []
         command_choice = min(command_choice, max(len(commands) - 1, 0))
         if not answer_box_hidden:
             answer_box = answer_box_at_cursor(line, numbered_items, open_questions, answer_box)
@@ -3304,14 +3464,16 @@ def main(screen: curses.window) -> None:
                 keys = ["Shift+↑↓ hunk", "Ctrl+Y reviewed" if changes_scope != "since_review" else "Ctrl+Y hunk reviewed", "← files", "Ctrl+S scope"]
             elif new_plan_shown:
                 keys = ["Enter or → opens a draft", "← plans"]
+            elif later_shown and editor_shown and typing_in_draft:
+                keys = ["Esc commands", "Ctrl+A to a plan draft", "Tab makes it a detail"]
+            elif later_shown and editor_shown:
+                keys = ["Enter edits", "Ctrl+A to a plan draft", "/drop"]
             elif plan_draft_shown and typing_in_draft:
                 keys = ["Esc commands", "Ctrl+A ready", "Tab indents an item", "← at the start: plans"]
             elif plan_draft_shown:
                 keys = ["Enter edits", "Ctrl+A ready", "← plans"]
             elif showing_thoughts:
                 keys = ["↑↓ pick" if selecting else "Ctrl+R select", "Ctrl+G back to the plan", "← plans"]
-            elif later_shown:
-                keys = ["↑↓ pick", "type an idea, Enter adds it", "Ctrl+A to a plan draft", "/drop"]
             elif plan_text is not None and selecting:
                 keys = ["↑↓ pick", "Shift+↑↓ section", "Ctrl+A approve" if plan_under_review and shown_plan_file == plan_file else "Shift+←→ fold", "← plans" if plan_list_available else "type to comment"]
             elif plan_text is not None:
@@ -3421,12 +3583,13 @@ def main(screen: curses.window) -> None:
             elif text_box and key not in ("\x1b", curses.KEY_MOUSE):
                 text_box = None
             elif (
-                draft_editor and draft_editor.has_focus and plan_draft_shown and not plan_list_focused and not tabs_focused
-                and not (key == curses.KEY_LEFT and draft_editor.caret_line == draft_editor.caret_column == 0)
+                editor_shown and draft_editor.has_focus and not plan_list_focused and not tabs_focused
+                and not (key == curses.KEY_LEFT and plan_draft_shown and draft_editor.caret_line == draft_editor.caret_column == 0)
                 and draft_editor.press(key, editor_width, body_height - 2)
             ):
-                # Emptied, it stays open, as a new draft does until it is left.
-                unsaved_new_draft = unsaved_new_draft if draft_editor.file.exists() else draft_editor.file
+                # Emptied, a draft stays open, as a new draft does until it is left.
+                if plan_draft_shown:
+                    unsaved_new_draft = unsaved_new_draft if draft_editor.file.exists() else draft_editor.file
             elif isinstance(key, int) and curses.keyname(key) in (b"kUP5", b"kDN5"):
                 # Ctrl+↑/↓ walk the history in either mode, since ↑↓ move the selection in select mode.
                 line.press(curses.KEY_UP if curses.keyname(key) == b"kUP5" else curses.KEY_DOWN, numbered_items)
@@ -3438,18 +3601,18 @@ def main(screen: curses.window) -> None:
                     text_box = None
                 elif report is None and answer_box:
                     answer_box, answer_box_hidden = None, True
-                elif report is None and draft_editor and draft_editor.has_focus and plan_draft_shown and not plan_list_focused:
+                elif report is None and editor_shown and draft_editor.has_focus and not plan_list_focused:
                     # Out of the text, to the input line, where the draft's commands are typed.
                     draft_editor.has_focus = False
-                elif report in ("[1;3D", "[1;3C", "b", "f") and draft_editor and draft_editor.has_focus and plan_draft_shown:
+                elif report in ("[1;3D", "[1;3C", "b", "f") and editor_shown and draft_editor.has_focus:
                     # Alt+← → as some terminals send them, or as Alt+B and Alt+F.
                     draft_editor.move_horizontally(-1 if report in ("[1;3D", "b") else 1, by_word=True)
                     report = ""
-                elif report in (*HOME_KEY_REPORTS, *END_KEY_REPORTS) and draft_editor and draft_editor.has_focus and plan_draft_shown:
+                elif report in (*HOME_KEY_REPORTS, *END_KEY_REPORTS) and editor_shown and draft_editor.has_focus:
                     # Home and End, when curses doesn't know the terminal's sequences for them.
                     draft_editor.caret_to_row_start_or_end(report in END_KEY_REPORTS, editor_width)
                     report = ""
-                elif report == "[3~" and draft_editor and draft_editor.has_focus and plan_draft_shown:
+                elif report == "[3~" and editor_shown and draft_editor.has_focus:
                     draft_editor.delete()
                     report = ""
                 elif report is None and line.draft:
@@ -3508,7 +3671,7 @@ def main(screen: curses.window) -> None:
                 clicked_text = shown[clicked_row][0].strip() if clicked_row is not None and 0 <= clicked_row < len(shown) else ""
                 clicked_body_row = next((i for i, row in enumerate(body) if row is shown[clicked_row]), None) if clicked_text else None
                 clicked_item = item_of_line.get(body_sources[clicked_body_row]) if plan_items and clicked_body_row is not None and not draft_editor else None
-                if draft_editor and plan_draft_shown and clicked_row is not None and 0 <= clicked_row < len(shown) and not (clicked_column < left):
+                if editor_shown and clicked_row is not None and 0 <= clicked_row < len(shown) and not (clicked_column < left):
                     body_row = next((i for i, row in enumerate(body) if row is shown[clicked_row]), None)
                     if body_row is not None and body_sources[body_row] >= 0:
                         clicked_line = body_sources[body_row]
@@ -3551,14 +3714,17 @@ def main(screen: curses.window) -> None:
                 line.cursor = len(line.draft)
                 line.save_draft()
             elif later_shown and key in ("\r", "\n", curses.KEY_ENTER) and line.draft.strip() and not line.draft.startswith("/"):
+                # Typed in the input line, an idea goes at the end of the list, and the text has the focus again.
                 if ideas_dir is None:
                     text_box = ("Can't add the idea yet", ["The session's repo isn't known yet."])
                 else:
-                    select_line, scroll_to_selection = f"## {idea_title(add_idea(ideas_dir, line.draft.strip()))}", True
+                    add_idea(ideas_dir, line.draft.strip())
                     line.draft, line.cursor = "", 0
                     line.save_draft()
+                    if draft_editor:
+                        draft_editor.has_focus = True
             elif key in ("\r", "\n", curses.KEY_ENTER) and (
-                command := commands[command_choice][0] if commands else next((name for name, _ in slash_commands(plan_under_review and shown_plan_file == plan_file, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued), plan_draft_shown, has_thoughts, later_shown, selected_idea_index(plan_items, selected, later_headings) is not None) if line.draft.split(" ")[0] == name), None)
+                command := commands[command_choice][0] if commands else next((name for name, _ in slash_commands(plan_under_review and shown_plan_file == plan_file, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued), plan_draft_shown, has_thoughts, later_shown, bool(caret_idea_file)) if line.draft.split(" ")[0] == name), None)
             ):
                 note = line.draft.partition(" ")[2].strip()
                 if command == "/edit":
@@ -3701,7 +3867,7 @@ def main(screen: curses.window) -> None:
                         stashed = move_to_unused_name(file_to_stash, ideas_dir, name_file.read_text().strip() if name_file.exists() else None)
                         name_file.unlink(missing_ok=True)
                         # The Later tab, on the idea it has become.
-                        plan_shown, later_shown, chosen_plan, select_line = False, True, None, f"## {idea_title(stashed)}"
+                        plan_shown, later_shown, chosen_plan, idea_to_show = False, True, None, stashed
                         if not plan_draft_shown:
                             # Kept as rejected, as every decided plan is kept.
                             rejected_plan_file = next(file for n in itertools.count(1) if not (file := plan_file.with_suffix(f".plan.{n}.rejected")).exists())
@@ -3711,9 +3877,8 @@ def main(screen: curses.window) -> None:
                     line.draft, line.cursor = "", 0
                     line.save_draft()
                 elif command == "/drop":
-                    if (index := selected_idea_index(plan_items, selected, later_headings)) is not None:
-                        idea = later_ideas[index][1]
-                        move_to_unused_name(idea, idea.parent / "dropped", idea.name)
+                    if caret_idea_file:
+                        drop_idea(caret_idea_file)
                     line.draft, line.cursor = "", 0
                     line.save_draft()
                 elif command == "/thoughts":
@@ -3727,8 +3892,7 @@ def main(screen: curses.window) -> None:
                     line.draft, line.cursor = "", 0
                     line.save_draft()
             elif key == "\x01" and later_shown:
-                if (index := selected_idea_index(plan_items, selected, later_headings)) is not None:
-                    idea = later_ideas[index][1]
+                if isinstance(draft_editor, IdeasEditor) and (idea := draft_editor.caret_idea_file()):
                     draft = next_draft_file(path.with_suffix(".plan.draft.last"), lambda n: path.with_suffix(f".plan.draft.{n}"))
                     if move_without_overwriting(idea, draft):
                         last_draft_number_file(draft).write_text(f"{draft_number(draft)}\n")
@@ -3783,7 +3947,7 @@ def main(screen: curses.window) -> None:
             elif new_plan_shown and isinstance(key, str) and key.isprintable() and not (line.draft or key).startswith("/"):
                 # + New plan takes no request: it has to be opened first.
                 pass
-            elif draft_editor and plan_draft_shown and key in ("\r", "\n", curses.KEY_ENTER) and not line.draft.startswith("/"):
+            elif editor_shown and key in ("\r", "\n", curses.KEY_ENTER) and not line.draft.startswith("/"):
                 # Back into the text; what was typed in the input line goes in at the caret.
                 if line.draft.strip():
                     draft_editor.insert(line.draft)
