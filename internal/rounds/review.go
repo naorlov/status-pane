@@ -12,17 +12,17 @@ func selectableLines(text string) []plans.Line {
 	return slices.DeleteFunc(plans.Lines(text, true), func(line plans.Line) bool { return strings.TrimSpace(line.Text) == "" })
 }
 
-// WithLineReviewed is reviewed, a plan's text as the user has reviewed it, with one line's change
-// from it to shown taken in: a changed line's new text in place of its old, an added line after the
-// line before it that reviewed has, a removed line gone. What it puts in has a blank line on each
+// WithLineChangeApplied is reviewed, a plan's text as the user has reviewed it, with one line's change
+// from reviewed to shown applied: a changed line's new text in place of its old, an added line after the
+// nearest line before it in shown that reviewed also has, or at the top, a removed line gone. What it puts in has a blank line on each
 // side, so it stays a line of its own rather than continuing the paragraph next to it.
-func WithLineReviewed(reviewed, shown string, change LineChange) string {
+func WithLineChangeApplied(reviewed, shown string, change LineChange) string {
 	source, lines := plans.SplitLines(reviewed), selectableLines(reviewed)
 	shownSource, shownLines := plans.SplitLines(shown), selectableLines(shown)
 	find := func(item string) int {
 		return slices.IndexFunc(lines, func(line plans.Line) bool { return strings.TrimSpace(line.Text) == item })
 	}
-	put := func(start, end int, with []string) string {
+	splice := func(start, end int, with []string) string {
 		if with != nil {
 			with = slices.Concat([]string{""}, with, []string{""})
 		}
@@ -38,11 +38,11 @@ func WithLineReviewed(reviewed, shown string, change LineChange) string {
 	switch change.Kind {
 	case Removed:
 		if i := find(change.Old); i >= 0 {
-			return put(lines[i].Start, lines[i].End, nil)
+			return splice(lines[i].Start, lines[i].End, nil)
 		}
 	case Changed:
 		if i, with := find(change.Old), newSource(); i >= 0 && with != nil {
-			return put(lines[i].Start, lines[i].End, with)
+			return splice(lines[i].Start, lines[i].End, with)
 		}
 	case Added:
 		with := newSource()
@@ -56,7 +56,7 @@ func WithLineReviewed(reviewed, shown string, change LineChange) string {
 				break
 			}
 		}
-		return put(at, at, with)
+		return splice(at, at, with)
 	}
 	return reviewed
 }

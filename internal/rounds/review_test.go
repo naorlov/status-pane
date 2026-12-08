@@ -36,7 +36,7 @@ func selectable(text string) []string {
 	return found
 }
 
-func TestWithLineReviewedTakesOneLinesChangeIntoTheReviewedVersion(t *testing.T) {
+func TestWithLineChangeAppliedTakesOneLinesChangeIntoTheReviewedVersion(t *testing.T) {
 	shown := strings.NewReplacer(
 		"Keep the plan apart\nfrom the status.", "Keep the plan apart\nfrom the status file.",
 		"- First\n", "- First\n- Between\n",
@@ -48,7 +48,7 @@ func TestWithLineReviewedTakesOneLinesChangeIntoTheReviewedVersion(t *testing.T)
 		t.Fatalf("the changes to review: %+v", all)
 	}
 	for i, change := range all {
-		reviewed := WithLineReviewed(reviewedPlan, shown, change)
+		reviewed := WithLineChangeApplied(reviewedPlan, shown, change)
 		left := CompareLines(selectable(reviewed), selectable(shown)).Changes
 		want := append(append([]LineChange{}, all[:i]...), all[i+1:]...)
 		if len(left) != len(want) {

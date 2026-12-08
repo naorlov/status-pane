@@ -279,7 +279,7 @@ func (m *Model) reviewSelectedPlanLine() {
 	if change == nil || r.Reviewed == nil {
 		return
 	}
-	r.Reviewed.Text = rounds.WithLineReviewed(r.Reviewed.Text, *f.document, *change)
+	r.Reviewed.Text = rounds.WithLineChangeApplied(r.Reviewed.Text, *f.document, *change)
 	if left := comparePlans(r.Reviewed.Text, *f.document).Changes; len(left) == 0 {
 		// The next comment's changes are counted afresh.
 		r.Reviewed.Time = m.now()

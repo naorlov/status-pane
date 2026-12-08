@@ -337,7 +337,7 @@ func TestCtrlYReviewsTheSelectedLineAndMovesToTheNextMarkedOne(t *testing.T) {
 func TestReviewAllInThePlanTabReviewsEveryMarkedLine(t *testing.T) {
 	p := paneWithChangesToReview(t)
 	p.Type("/review")
-	if !strings.Contains(p.Text(), "Mark every line changed") {
+	if !strings.Contains(p.Text(), "Mark every changed line") {
 		t.Fatalf("/review-all isn't offered:\n%s", p.Text())
 	}
 	p.Type("-all")

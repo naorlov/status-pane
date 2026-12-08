@@ -183,9 +183,9 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 		spans = plans.ChangedSpansByLine(lines)
 	}
 	currentHeading := -1
-	// selectable adds a line's row, then the pending requests about it and, when selected, the
+	// addSelectableRow adds a line's row, then the pending requests about it and, when selected, the
 	// placeholder for the comment being typed.
-	selectable := func(row Row, item string) {
+	addSelectableRow := func(row Row, item string) {
 		render.NumberedItems = append(render.NumberedItems, item)
 		if len(render.SelectableLines) == render.Selected || slices.Contains(options.Mentioned, len(render.SelectableLines)) {
 			row.Attr |= Reverse
@@ -208,7 +208,7 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 			render.Rows = append(render.Rows, Row{Label: CommentDraftLabel, MarginNote: indent})
 		}
 	}
-	removedAfter := func(item, indent string) {
+	addRemovedLines := func(item, indent string) {
 		if options.ChangeMarks == nil {
 			return
 		}
@@ -217,13 +217,13 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 				render.RemovedLines = map[int]bool{}
 			}
 			render.RemovedLines[len(render.SelectableLines)] = true
-			selectable(lineRow(removed, indent, Pair(ContradictedColor)|Strike), removed)
+			addSelectableRow(lineRow(removed, indent, Pair(ContradictedColor)|Strike), removed)
 			render.Rows[render.SelectableLineRows[len(render.SelectableLineRows)-1]].ChangeBar = true
 			render.HeadingOf = append(render.HeadingOf, currentHeading)
 			render.SelectableLines = append(render.SelectableLines, removed)
 		}
 	}
-	removedAfter("", "")
+	addRemovedLines("", "")
 	for index, line := range visible {
 		source := line.Text
 		if strings.TrimSpace(source) == "" {
@@ -296,13 +296,13 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 			hanging := "  " + changes.GraphContinuation(source)
 			row.HangingIndent = &hanging
 		}
-		selectable(row, item)
+		addSelectableRow(row, item)
 		if line.isHeading {
 			currentHeading = len(render.SelectableLines)
 		}
 		render.HeadingOf = append(render.HeadingOf, currentHeading)
 		render.SelectableLines = append(render.SelectableLines, item)
-		removedAfter(item, strings.Repeat(" ", leadingSpaces(shown)))
+		addRemovedLines(item, strings.Repeat(" ", leadingSpaces(shown)))
 		if folded {
 			render.Rows = append(render.Rows, Row{})
 		}

@@ -34,7 +34,7 @@ func TestCommentsAreHandedOverOneAtATimeTheNextOnceTheLastIsMarkedAnswered(t *te
 	}
 }
 
-func TestTheFirstCommentSetsTheReviewedVersionWhichStaysThroughUnpinAndTheNextComment(t *testing.T) {
+func TestReviewedVersionIsSetByFirstCommentAndKeptAfterwards(t *testing.T) {
 	now := time.Date(2026, 12, 9, 1, 17, 0, 0, time.UTC)
 	var r Rounds
 	r.Queue("a", "A", "v1", nil, now)

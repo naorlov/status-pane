@@ -52,7 +52,7 @@ func SlashCommands(c CommandContext) []Command {
 		found = append(found, Command{"/comments", "Show what each comment on the plan changed, or the plan again"})
 	}
 	if c.PlanChangesToReview {
-		found = append(found, Command{"/review-all", "Mark every line changed in the plan reviewed"})
+		found = append(found, Command{"/review-all", "Mark every changed line in the plan as reviewed"})
 	}
 	if c.PlanUnderReview && !c.ChangesShown {
 		found = append(found, Command{"/approve", "Approve the plan and have " + agent + " implement it"}, Command{"/reject", "Reject the plan and tell " + agent + " not to implement it"})
@@ -216,7 +216,7 @@ var ShortcutsText = []string{
 	"Ctrl+A      approve the plan; /reject rejects it; in a draft, hand it to {agent}; in Later, the idea to a draft",
 	"Ctrl+G      a plan's thoughts, the draft it was made from, and back",
 	"Ctrl+D      in a plan you commented on, what each comment changed; again, the latest version, the lines changed since you reviewed them marked",
-	"Ctrl+Y      in a plan, mark the line changed reviewed, then on to the next; /review-all marks them all",
+	"Ctrl+Y      in a plan, mark the changed line as reviewed and go to the next; /review-all marks them all",
 	"In a draft  Ctrl+←→ a word, Home/End, Ctrl+W/Ctrl+K delete, Tab/Shift+Tab indent an item, Esc to the commands",
 	"Ctrl+T      the next tab: Status, Plan, Changes, Later; or ↑ from the first line, then ←→",
 	"Ctrl+R      switch the tab between selecting lines and typing requests; in Later, between the list and the input line",

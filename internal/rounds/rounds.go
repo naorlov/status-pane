@@ -178,10 +178,10 @@ func (r Rounds) Waiting() []Round {
 }
 
 // RoundsSince are the rounds written from a version's time on: those the Plan tab's header counts.
-func (r Rounds) RoundsSince(time time.Time) []Round {
+func (r Rounds) RoundsSince(since time.Time) []Round {
 	var found []Round
 	for _, round := range r.Rounds {
-		if !round.Written.Before(time) {
+		if !round.Written.Before(since) {
 			found = append(found, round)
 		}
 	}
