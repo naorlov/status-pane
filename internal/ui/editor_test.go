@@ -1,0 +1,100 @@
+package ui
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"testing"
+)
+
+// The cases are the Python viewer's DraftEditor after random keys on a few seed drafts, at random widths.
+func TestDraftEditorEditsAndLaysOutAsThePythonViewerDid(t *testing.T) {
+	data, err := os.ReadFile("testdata/draft_editor.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Seed    string
+		Width   int
+		Presses [][2]string
+		Focus   bool
+		Prefix  string
+		Lines   []string
+		Caret   [2]int
+		Saved   *string
+		Rows    []struct {
+			Text  string
+			Attr  caseAttr
+			Links [][3]json.RawMessage
+		}
+		Runs        map[string][][3]json.RawMessage
+		LineOfRow   []int `json:"line_of_row"`
+		CaretRow    int   `json:"caret_row"`
+		CaretColumn int   `json:"caret_column"`
+	}
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for n, c := range cases {
+		file := filepath.Join(t.TempDir(), "s.plan.draft."+strconv.Itoa(n))
+		if c.Seed != "" {
+			os.WriteFile(file, []byte(c.Seed+"\n"), 0o644)
+		}
+		editor := OpenDraftEditor(file)
+		for _, press := range c.Presses {
+			if press[0] != "" {
+				editor.Press(Key{Name: press[0]}, c.Width, 3)
+				continue
+			}
+			for _, r := range press[1] {
+				editor.Press(Key{Name: string(r), Text: string(r)}, c.Width, 3)
+			}
+		}
+		editor.HasFocus = c.Focus
+		if !slices.Equal(editor.Lines, c.Lines) || editor.CaretLine != c.Caret[0] || editor.CaretColumn != c.Caret[1] {
+			t.Errorf("case %d: %q caret %d,%d, want %q caret %v\nkeys %q", n, editor.Lines, editor.CaretLine, editor.CaretColumn, c.Lines, c.Caret, c.Presses)
+			continue
+		}
+		saved, err := os.ReadFile(file)
+		if (err == nil) != (c.Saved != nil) || c.Saved != nil && string(saved) != *c.Saved {
+			t.Errorf("case %d: saved %q, want %v", n, saved, c.Saved)
+		}
+		layout := editor.Layout(c.Width, c.Prefix)
+		if len(layout.Rows) != len(c.Rows) || !slices.Equal(layout.LineOfRow, c.LineOfRow) || layout.CaretRow != c.CaretRow || layout.CaretColumn != c.CaretColumn {
+			t.Errorf("case %d: %d rows %v caret %d,%d, want %d %v %d,%d\n%q", n, len(layout.Rows), layout.LineOfRow, layout.CaretRow, layout.CaretColumn, len(c.Rows), c.LineOfRow, c.CaretRow, c.CaretColumn, c.Lines)
+			continue
+		}
+		for i, want := range c.Rows {
+			row := layout.Rows[i]
+			var links []Link
+			for _, link := range want.Links {
+				var l Link
+				json.Unmarshal(link[0], &l.Start)
+				json.Unmarshal(link[1], &l.End)
+				json.Unmarshal(link[2], &l.URL)
+				links = append(links, l)
+			}
+			if row.Text != want.Text || row.Attr != want.Attr.attr() || !slices.Equal(row.Links, links) {
+				t.Errorf("case %d row %d: %q %v %v, want %q %v %v", n, i, row.Text, row.Attr, row.Links, want.Text, want.Attr.attr(), links)
+			}
+		}
+		for rowText, wantRuns := range c.Runs {
+			row, _ := strconv.Atoi(rowText)
+			var runs []Run
+			for _, run := range wantRuns {
+				var r Run
+				var a caseAttr
+				json.Unmarshal(run[0], &r.Column)
+				json.Unmarshal(run[1], &r.Text)
+				json.Unmarshal(run[2], &a)
+				r.Attr = a.attr()
+				runs = append(runs, r)
+			}
+			if !slices.Equal(layout.CaretLineRuns[row], runs) {
+				t.Errorf("case %d row %d runs: %v, want %v", n, row, layout.CaretLineRuns[row], runs)
+			}
+		}
+	}
+}

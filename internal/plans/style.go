@@ -91,3 +91,33 @@ func codeAt(text []rune, at int) ([]rune, int, bool) {
 	}
 	return nil, 0, false
 }
+
+// InlineSpan is a **bold** or `code` span of a line, in runes, its marks included.
+type InlineSpan struct {
+	Start, End int
+	Bold       bool
+}
+
+// MarkWidth is how many runes each of the span's two marks takes.
+func (s InlineSpan) MarkWidth() int {
+	if s.Bold {
+		return 2
+	}
+	return 1
+}
+
+// InlineSpans are the line's bold and code spans, as withoutInlineMarkup finds them.
+func InlineSpans(source string) []InlineSpan {
+	text := []rune(source)
+	var spans []InlineSpan
+	for at := 0; at < len(text); {
+		if _, end, ok := boldAt(text, at); ok {
+			spans, at = append(spans, InlineSpan{at, end, true}), end
+		} else if _, end, ok := codeAt(text, at); ok {
+			spans, at = append(spans, InlineSpan{at, end, false}), end
+		} else {
+			at++
+		}
+	}
+	return spans
+}
