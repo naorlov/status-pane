@@ -4,18 +4,18 @@ import (
 	"fmt"
 	"strings"
 
-	"pitwall/internal/answers"
+	"pitwall/internal/replies"
 )
 
-// AnswerCardRows are the newest answer not yet dismissed as a card width wide and at most height
+// ReplyCardRows are the newest reply not yet dismissed as a card width wide and at most height
 // rows high, for the bottom of the Status tab: its question in the top border, with which of how
-// many not dismissed it is, the answer drawn as a plan's lines, and the keys for it. An answer too long
-// for the card is cut, and says the rest is in the Answers tab. The card is the agent's answer to the
+// many not dismissed it is, the reply drawn as a plan's lines, and the keys for it. A reply too long
+// for the card is cut, and says the rest is in the Replies tab. The card is the agent's reply to the
 // user; AnswerBox is the other way round, the options for the user's answer to the agent's question.
-func AnswerCardRows(notDismissed []answers.Answer, width, height int) []BoxRow {
-	answer := notDismissed[0]
+func ReplyCardRows(notDismissed []replies.Reply, width, height int) []BoxRow {
+	reply := notDismissed[0]
 	inner := width - 4
-	title := answer.Question
+	title := reply.Question
 	if len(notDismissed) > 1 {
 		title += fmt.Sprintf(" · 1 of %d", len(notDismissed))
 	}
@@ -27,7 +27,7 @@ func AnswerCardRows(notDismissed []answers.Answer, width, height int) []BoxRow {
 		title = string(runes) + "…"
 	}
 	var content []BoxRow
-	for _, row := range Wrapped(RenderPlan(answer.Text, nil, PlanRenderOptions{Selected: -1, Width: inner + 1}).Rows, inner+1, nil) {
+	for _, row := range Wrapped(RenderPlan(reply.Text, nil, PlanRenderOptions{Selected: -1, Width: inner + 1}).Rows, inner+1, nil) {
 		content = append(content, BoxRow{strings.TrimRight(row.Text, " "), row.Attr})
 	}
 	for len(content) > 0 && strings.TrimSpace(content[0].Text) == "" {
@@ -36,12 +36,12 @@ func AnswerCardRows(notDismissed []answers.Answer, width, height int) []BoxRow {
 	for len(content) > 0 && strings.TrimSpace(content[len(content)-1].Text) == "" {
 		content = content[:len(content)-1]
 	}
-	hint := dimRows("Ctrl+Y dismisses · Enter shows all answers", inner)
+	hint := dimRows("Ctrl+Y dismisses · Enter shows all replies", inner)
 	// The borders and the hint take the rest of the rows.
 	if room := max(height-2-len(hint), 1); len(content) > room {
 		hint = dimRows("Ctrl+Y dismisses · Enter shows it in full", inner)
 		room = max(height-2-len(hint), 1)
-		rest := dimRows("… the rest in the Answers tab", inner)
+		rest := dimRows("… the rest in the Replies tab", inner)
 		content = append(content[:max(room-len(rest), 0)], rest...)
 	}
 	return boxRows(title, append(content, hint...), width)

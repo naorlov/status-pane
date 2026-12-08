@@ -16,14 +16,14 @@ import (
 	"pitwall/internal/status"
 )
 
-var Tabs = []string{"Status", "Answers", "Plan", "Changes", "Later"}
+var Tabs = []string{"Status", "Replies", "Plan", "Changes", "Later"}
 
-// shownTabs are the tabs in the tab bar: Answers only once the agent has answered a question, or while it is open.
-func shownTabs(current string, hasAnswers bool) []string {
-	if hasAnswers || current == "Answers" {
+// shownTabs are the tabs in the tab bar: Replies only once the agent has replied to a question, or while it is open.
+func shownTabs(current string, hasReplies bool) []string {
+	if hasReplies || current == "Replies" {
 		return Tabs
 	}
-	return slices.DeleteFunc(slices.Clone(Tabs), func(tab string) bool { return tab == "Answers" })
+	return slices.DeleteFunc(slices.Clone(Tabs), func(tab string) bool { return tab == "Replies" })
 }
 
 const tabDivider = "  │  "
@@ -63,8 +63,8 @@ type Model struct {
 	notifyLevel      string
 	notifiedStatus   *status.Status
 	notifiedState    string
-	// The questions answered at the last read, to notify of a new answer; nil before the first.
-	notifiedAnswers map[string]bool
+	// The questions replied to at the last read, to notify of a new reply; nil before the first.
+	notifiedReplies map[string]bool
 	// The key of the selected line in the status, kept by its text.
 	selectedKey       string
 	scrollToSelection bool
@@ -91,8 +91,8 @@ type Model struct {
 	selected int
 	// The plan headings whose sections ← folded, by their text.
 	foldedSections map[string]bool
-	// The dismissed answers opened again by → in the Answers tab, by their headings.
-	unfoldedDismissedAnswers map[string]bool
+	// The dismissed replies opened again by → in the Replies tab, by their headings.
+	unfoldedDismissedReplies map[string]bool
 	// The plan picked from the list of the session's plans; "" shows the latest.
 	chosenPlan string
 	// A draft opened from + New plan whose first line isn't saved yet: it has no file until then.
@@ -188,14 +188,14 @@ func New(path string) *Model {
 		height:                   24,
 		openedFolds:              map[string]bool{},
 		foldedSections:           map[string]bool{},
-		unfoldedDismissedAnswers: map[string]bool{},
+		unfoldedDismissedReplies: map[string]bool{},
 		queuedDrafts:             map[string]bool{},
 		changesScope:             changes.ScopeSinceReview,
 		sideBySide:               os.Getenv("PITWALL_SIDE_BY_SIDE") == "on",
 		openedCommits:            map[string]bool{},
 		reviewedAt:               map[changes.FileKey]time.Time{},
 		openedDiffs:              map[changes.OpenedChange]openedDiff{},
-		selectingIn:              map[string]bool{"Status": os.Getenv("PITWALL_SELECTION") == "on", "Answers": true, "Plan": true, "Changes": true, "Later": true},
+		selectingIn:              map[string]bool{"Status": os.Getenv("PITWALL_SELECTION") == "on", "Replies": true, "Plan": true, "Changes": true, "Later": true},
 		centredScrolling:         os.Getenv("PITWALL_SCROLL") == "centre",
 		reviewInStatus:           os.Getenv("PITWALL_REVIEW_IN_STATUS") == "on",
 		notifyLevel:              notifyLevel,

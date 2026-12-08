@@ -110,7 +110,7 @@ func (m *Model) press(key Key) {
 	case key.Is("ctrl+g") && f.hasThoughts:
 		m.toggleThoughts()
 	case m.tabsFocused && key.Is("left", "right"):
-		tabs := shownTabs(tab, len(f.answers) > 0)
+		tabs := shownTabs(tab, len(f.replies) > 0)
 		m.setTab(tabs[min(max(indexOf(tabs, tab)+direction(key), 0), len(tabs)-1)])
 	case key.Is("up") && m.line.Draft == "" && m.answerBox == nil && (f.selecting || m.fileListFocused || m.planListFocused) &&
 		(m.fileListFocused && m.currentListKey() == fileListRowKeys(f.filesInScope)[0] ||
@@ -242,15 +242,15 @@ func (m *Model) press(key Key) {
 		}
 		m.currentFile = &f.fileKeys[min(max(slices.Index(f.fileKeys, *m.currentFile)+step, 0), len(f.fileKeys)-1)]
 		m.currentDirectory, m.selected, m.scroll, m.scrollToSelection = nil, 0, 0, true
-	case tab == "Status" && f.answerCardShown && !f.selecting && strings.TrimSpace(m.line.Draft) == "" && key.IsEnter():
-		m.setTab("Answers")
+	case tab == "Status" && f.replyCardShown && !f.selecting && strings.TrimSpace(m.line.Draft) == "" && key.IsEnter():
+		m.setTab("Replies")
 	case m.fileListFocused && strings.TrimSpace(m.line.Draft) == "" && key.IsEnter():
 		m.fileListFocused, m.currentDirectory = false, nil
 		m.selected, m.scroll, m.scrollToSelection = 0, 0, true
 	case tab == "Changes" && key.Is("ctrl+y"):
 		m.markSelectionReviewed()
-	case (tab == "Answers" || tab == "Status") && key.Is("ctrl+y"):
-		m.toggleAnswerDismissed()
+	case (tab == "Replies" || tab == "Status") && key.Is("ctrl+y"):
+		m.toggleReplyDismissed()
 	case key.Is("ctrl+r") && tab == "Later" && m.editor != nil && !m.tabsFocused:
 		// Between the list and the input line, where a line is a request to the agent or a command.
 		m.editor.HasFocus = !m.editor.HasFocus
@@ -291,17 +291,17 @@ func (m *Model) press(key Key) {
 		m.openChange(line)
 	case key.Is("ctrl+t"):
 		// The next tab, round from the last to the first.
-		tabs := shownTabs(tab, len(f.answers) > 0)
+		tabs := shownTabs(tab, len(f.replies) > 0)
 		m.setTab(tabs[(indexOf(tabs, tab)+1)%len(tabs)])
 	case f.selecting && len(items) > 0 && m.line.Draft == "" && key.Is("left", "shift+left") && m.selected < len(f.plan.HeadingOf) && f.plan.HeadingOf[m.selected] >= 0:
 		m.selected = f.plan.HeadingOf[m.selected]
 		m.foldedSections[items[m.selected]] = true
-		delete(m.unfoldedDismissedAnswers, items[m.selected])
+		delete(m.unfoldedDismissedReplies, items[m.selected])
 		m.scrollToSelection = true
 	case f.selecting && len(items) > 0 && m.line.Draft == "" && key.Is("right", "shift+right"):
 		delete(m.foldedSections, items[min(m.selected, len(items)-1)])
-		if tab == "Answers" {
-			m.unfoldedDismissedAnswers[items[min(m.selected, len(items)-1)]] = true
+		if tab == "Replies" {
+			m.unfoldedDismissedReplies[items[min(m.selected, len(items)-1)]] = true
 		}
 	case f.selecting && len(items) > 0 && m.answerBox == nil && key.Is("up", "down"):
 		m.selected = min(max(m.selected+direction(key), 0), len(items)-1)
@@ -621,9 +621,9 @@ func (m *Model) run(command string) {
 	case "/thoughts":
 		m.toggleThoughts()
 	case "/dismiss":
-		m.toggleAnswerDismissed()
+		m.toggleReplyDismissed()
 	default:
-		m.tab = map[string]string{"/answers": "Answers", "/plan": "Plan", "/changes": "Changes", "/later": "Later"}[command]
+		m.tab = map[string]string{"/replies": "Replies", "/plan": "Plan", "/changes": "Changes", "/later": "Later"}[command]
 		if m.tab == "" {
 			m.tab = "Status"
 		}

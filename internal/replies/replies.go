@@ -1,6 +1,6 @@
-// Package answers reads the answers the agent writes to questions asked in the pane, and keeps
+// Package replies reads the replies the agent writes to questions asked in the pane, and keeps
 // which of them the user has dismissed.
-package answers
+package replies
 
 import (
 	"os"
@@ -10,31 +10,31 @@ import (
 	"pitwall/internal/state"
 )
 
-// Answer is one question, as the agent put it in a ## line, and the Markdown under it.
-type Answer struct {
+// Reply is one question, as the agent put it in a ## line, and the Markdown under it.
+type Reply struct {
 	Question string
 	Text     string
 }
 
-// Heading is the answer's ## line, by which the plan renderer folds it.
-func (a Answer) Heading() string { return "## " + a.Question }
+// Heading is the reply's ## line, by which the plan renderer folds it.
+func (r Reply) Heading() string { return "## " + r.Question }
 
-// File is where the agent writes a session's answers, beside its status file.
-func File(statusFile string) string { return state.WithSuffix(statusFile, ".answers.md") }
+// File is where the agent writes a session's replies, beside its status file.
+func File(statusFile string) string { return state.WithSuffix(statusFile, ".replies.md") }
 
-// DismissedFile is where the pane keeps the questions of the answers dismissed, one a line.
+// DismissedFile is where the pane keeps the questions of the replies dismissed, one a line.
 func DismissedFile(statusFile string) string {
-	return state.WithSuffix(statusFile, ".answers.dismissed")
+	return state.WithSuffix(statusFile, ".replies.dismissed")
 }
 
-// Read is the session's answers, oldest first, as the agent wrote them; a ## line inside a code
+// Read is the session's replies, oldest first, as the agent wrote them; a ## line inside a code
 // block starts none.
-func Read(statusFile string) []Answer {
+func Read(statusFile string) []Reply {
 	text, err := os.ReadFile(File(statusFile))
 	if err != nil {
 		return nil
 	}
-	var found []Answer
+	var found []Reply
 	var body []string
 	inCode := false
 	flush := func() {
@@ -50,7 +50,7 @@ func Read(statusFile string) []Answer {
 		}
 		if question, ok := strings.CutPrefix(line, "## "); ok && !inCode {
 			flush()
-			found = append(found, Answer{Question: strings.TrimSpace(question)})
+			found = append(found, Reply{Question: strings.TrimSpace(question)})
 			continue
 		}
 		body = append(body, line)
@@ -59,7 +59,7 @@ func Read(statusFile string) []Answer {
 	return found
 }
 
-// DismissedQuestions are the questions of the answers the user has dismissed.
+// DismissedQuestions are the questions of the replies the user has dismissed.
 func DismissedQuestions(statusFile string) map[string]bool {
 	dismissed := map[string]bool{}
 	text, _ := os.ReadFile(DismissedFile(statusFile))
@@ -71,7 +71,7 @@ func DismissedQuestions(statusFile string) map[string]bool {
 	return dismissed
 }
 
-// SetDismissed dismisses the answer to question, or brings it back.
+// SetDismissed dismisses the reply to question, or brings it back.
 func SetDismissed(statusFile, question string, dismissed bool) error {
 	all := DismissedQuestions(statusFile)
 	if all[question] == dismissed {
@@ -94,22 +94,22 @@ func SetDismissed(statusFile, question string, dismissed bool) error {
 	return os.WriteFile(DismissedFile(statusFile), []byte(text), 0o644)
 }
 
-// NotDismissedNewestFirst are the answers not yet dismissed, newest first.
-func NotDismissedNewestFirst(all []Answer, dismissed map[string]bool) []Answer {
-	var notDismissed []Answer
-	for _, answer := range slices.Backward(all) {
-		if !dismissed[answer.Question] {
-			notDismissed = append(notDismissed, answer)
+// NotDismissedNewestFirst are the replies not yet dismissed, newest first.
+func NotDismissedNewestFirst(all []Reply, dismissed map[string]bool) []Reply {
+	var notDismissed []Reply
+	for _, reply := range slices.Backward(all) {
+		if !dismissed[reply.Question] {
+			notDismissed = append(notDismissed, reply)
 		}
 	}
 	return notDismissed
 }
 
-// Document is the answers as one Markdown document, newest first.
-func Document(all []Answer) string {
+// Document is the replies as one Markdown document, newest first.
+func Document(all []Reply) string {
 	var parts []string
-	for _, answer := range slices.Backward(all) {
-		parts = append(parts, answer.Heading()+"\n\n"+answer.Text)
+	for _, reply := range slices.Backward(all) {
+		parts = append(parts, reply.Heading()+"\n\n"+reply.Text)
 	}
 	return strings.Join(parts, "\n\n") + "\n"
 }

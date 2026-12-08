@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"pitwall/internal/answers"
+	"pitwall/internal/replies"
 	"pitwall/internal/status"
 )
 
@@ -25,9 +25,9 @@ func nextNotifyLevel(level string) string {
 // CommandContext is what decides which slash commands apply now.
 type CommandContext struct {
 	PlanUnderReview, PlanShown, Selecting, CentredScrolling, ChangesShown, Queued  bool
-	PlanDraftShown, HasThoughts, LaterShown, IdeaAtCaret, AnswersShown, HasAnswers bool
+	PlanDraftShown, HasThoughts, LaterShown, IdeaAtCaret, RepliesShown, HasReplies bool
 	PauseState, NotifyLevel, AgentName                                             string
-	NotDismissedAnswerCount                                                        int
+	NotDismissedReplyCount                                                         int
 }
 
 // SlashCommands are the slash commands that apply now, with what each does.
@@ -54,16 +54,16 @@ func SlashCommands(c CommandContext) []Command {
 	if c.LaterShown && c.IdeaAtCaret {
 		found = append(found, Command{"/drop", "Move the idea at the caret out of the list, into dropped/"})
 	}
-	if c.PlanShown || c.ChangesShown || c.LaterShown || c.AnswersShown {
+	if c.PlanShown || c.ChangesShown || c.LaterShown || c.RepliesShown {
 		found = append(found, Command{"/status", "Switch to the status"})
 	}
-	if !c.AnswersShown && c.HasAnswers {
-		found = append(found, Command{"/answers", "Switch to " + agent + "'s answers to the questions asked here"})
+	if !c.RepliesShown && c.HasReplies {
+		found = append(found, Command{"/replies", "Switch to " + agent + "'s replies to the questions asked here"})
 	}
-	if c.AnswersShown {
-		found = append(found, Command{"/dismiss", "Dismiss the answer selected, or bring it back"})
-	} else if c.NotDismissedAnswerCount > 0 && !c.PlanShown && !c.ChangesShown && !c.LaterShown {
-		found = append(found, Command{"/dismiss", "Dismiss the newest answer"})
+	if c.RepliesShown {
+		found = append(found, Command{"/dismiss", "Dismiss the reply selected, or bring it back"})
+	} else if c.NotDismissedReplyCount > 0 && !c.PlanShown && !c.ChangesShown && !c.LaterShown {
+		found = append(found, Command{"/dismiss", "Dismiss the newest reply"})
 	}
 	if !c.PlanShown {
 		found = append(found, Command{"/plan", "Switch to the plan"})
@@ -82,7 +82,7 @@ func SlashCommands(c CommandContext) []Command {
 	if !c.LaterShown {
 		found = append(found, Command{"/later", "Switch to the ideas put off for later"})
 	}
-	if !c.PlanShown && !c.ChangesShown && !c.LaterShown && !c.AnswersShown {
+	if !c.PlanShown && !c.ChangesShown && !c.LaterShown && !c.RepliesShown {
 		found = append(found, Command{"/review-in-status", "Show comments on the changes in the status too, or stop"})
 	}
 	if c.CentredScrolling {
@@ -91,7 +91,7 @@ func SlashCommands(c CommandContext) []Command {
 		found = append(found, Command{"/centre", "Keep the selected line in the middle as the text scrolls"})
 	}
 	found = append(found, Command{"/notify", map[string]string{"questions": "Notify on questions only", "all": "Also notify when " + agent + " stops with steps left", "off": "Stop notifying"}[nextNotifyLevel(c.NotifyLevel)]})
-	if !c.PlanShown && !c.ChangesShown && !c.LaterShown && !c.AnswersShown {
+	if !c.PlanShown && !c.ChangesShown && !c.LaterShown && !c.RepliesShown {
 		if c.Selecting {
 			found = append(found, Command{"/select", "Stop selecting items"})
 		} else {
@@ -156,16 +156,16 @@ func NotificationsToSend(previous, current *status.Status, planNewlyUnderReview,
 	return found
 }
 
-// AnswerNotifications are the answers to tell the user about, at any level but off: those whose
-// question wasn't among the questions answered at the last read, previous; none on the first read, when it is nil.
-func AnswerNotifications(previous map[string]bool, current []answers.Answer, level, agentName string) []string {
+// ReplyNotifications are the replies to tell the user about, at any level but off: those whose
+// question wasn't among the questions replied to at the last read, previous; none on the first read, when it is nil.
+func ReplyNotifications(previous map[string]bool, current []replies.Reply, level, agentName string) []string {
 	if level == "off" || previous == nil {
 		return nil
 	}
 	var found []string
-	for _, answer := range current {
-		if !previous[answer.Question] {
-			found = append(found, agentName+" answered: "+answer.Question)
+	for _, reply := range current {
+		if !previous[reply.Question] {
+			found = append(found, agentName+" replied: "+reply.Question)
 		}
 	}
 	return found

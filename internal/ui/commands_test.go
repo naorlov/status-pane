@@ -4,18 +4,18 @@ import (
 	"slices"
 	"testing"
 
-	"pitwall/internal/answers"
+	"pitwall/internal/replies"
 )
 
-func TestOnlyAnAnswerNewSinceTheLastReadIsNotified(t *testing.T) {
-	current := []answers.Answer{{Question: "Why are the tests slow?"}, {Question: "Which tab?"}}
-	if got := AnswerNotifications(nil, current, "questions", "Claude"); got != nil {
+func TestOnlyAReplyNewSinceTheLastReadIsNotified(t *testing.T) {
+	current := []replies.Reply{{Question: "Why are the tests slow?"}, {Question: "Which tab?"}}
+	if got := ReplyNotifications(nil, current, "questions", "Claude"); got != nil {
 		t.Fatalf("notified on the first read: %q", got)
 	}
-	if got := AnswerNotifications(map[string]bool{"Why are the tests slow?": true}, current, "questions", "Claude"); !slices.Equal(got, []string{"Claude answered: Which tab?"}) {
+	if got := ReplyNotifications(map[string]bool{"Why are the tests slow?": true}, current, "questions", "Claude"); !slices.Equal(got, []string{"Claude replied: Which tab?"}) {
 		t.Fatalf("got %q", got)
 	}
-	if got := AnswerNotifications(map[string]bool{}, current, "off", "Claude"); got != nil {
+	if got := ReplyNotifications(map[string]bool{}, current, "off", "Claude"); got != nil {
 		t.Fatalf("notified with notifications off: %q", got)
 	}
 }

@@ -17,7 +17,7 @@ the file is rewritten after the turn's last tool call (reading files doesn't cou
 user types in the pane is queued in `<session id>.inbox`, and is handed to you, with the inbox
 emptied, as the end of this section says for each agent. Turn each
 item into plan changes (steps added, changed or ticked, or a question under Waiting on you), or,
-for a question that only asks for information, an answer in the answers file, below; never quote
+for a question that only asks for information, a reply in the replies file, below; never quote
 the user or say who asked for a step. An `@N` in a request is followed by the
 quoted text of the item it named in the pane, which may show an older plan than the file's; go
 by that text, not by what item N is now, even if the item has since changed or gone.
@@ -43,11 +43,11 @@ of their own, which reaches you as `@N ("question")` followed by the answer.
 A handoff or summary written for a later session ends with the status file copied word for
 word, so the agreed steps survive a restart.
 
-A request that only asks for information, such as why the tests are slow, is answered in
-`<session id>.answers.md`, beside the status file, not in the steps. Add each answer at the end of
-that file as a `## ` line with the question, in your words and without its `@N`, and the answer under
+A request that only asks for information, such as why the tests are slow, gets its reply in
+`<session id>.replies.md`, beside the status file, not in the steps. Add each reply at the end of
+that file as a `## ` line with the question, in your words and without its `@N`, and the reply under
 it, one line per paragraph; never rewrite an earlier one. The pane pops the newest up as a card until
-the user dismisses it, and keeps them all in its Answers tab. Say the answer in a sentence or two in
+the user dismisses it, and keeps them all in its Replies tab. Say the reply in a sentence or two in
 the chat as well.
 
 When the user asks for a plan to review, or a design should be agreed before you build it, write
@@ -92,7 +92,7 @@ session for something, use SendMessage.
 In Kimi Code, your session id is `$KIMI_CODE_SESSION_ID`, and the session-start hook has already
 written the starter status file and given you its absolute path: write to that path, and Read the
 file once before your first Write, since Kimi won't overwrite a file not read earlier in the session;
-the same goes for the answers file once it exists.
+the same goes for the replies file once it exists.
 Requests arrive appended to the result of a status write, or in the gate's message at the end of
 a turn; one typed while you are idle waits for your next turn. Don't use `CreateGoal` or `TodoList`:
 the status file is your todo list. `CreateGoal` switches you to auto mode, where you keep your own todo

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"pitwall/internal/answers"
+	"pitwall/internal/replies"
 )
 
 func cardTexts(rows []BoxRow) []string {
@@ -15,13 +15,13 @@ func cardTexts(rows []BoxRow) []string {
 	return texts
 }
 
-func TestAnAnswerCardHasTheQuestionAndHowManyAreNotDismissedInItsBorder(t *testing.T) {
-	notDismissed := []answers.Answer{{Question: "Why are the tests slow?", Text: "The disk."}, {Question: "Which tab?", Text: "The plan's."}}
-	rows := AnswerCardRows(notDismissed, 50, 10)
+func TestAReplyCardHasTheQuestionAndHowManyAreNotDismissedInItsBorder(t *testing.T) {
+	notDismissed := []replies.Reply{{Question: "Why are the tests slow?", Text: "The disk."}, {Question: "Which tab?", Text: "The plan's."}}
+	rows := ReplyCardRows(notDismissed, 50, 10)
 	want := []string{
 		"╭─ Why are the tests slow? · 1 of 2 ─────────────╮",
 		"│   The disk.                                    │",
-		"│ Ctrl+Y dismisses · Enter shows all answers     │",
+		"│ Ctrl+Y dismisses · Enter shows all replies     │",
 		"╰────────────────────────────────────────────────╯",
 	}
 	if texts := cardTexts(rows); strings.Join(texts, "\n") != strings.Join(want, "\n") {
@@ -29,15 +29,15 @@ func TestAnAnswerCardHasTheQuestionAndHowManyAreNotDismissedInItsBorder(t *testi
 	}
 }
 
-func TestALongAnswerIsCutAndATooLongQuestionShortened(t *testing.T) {
-	notDismissed := []answers.Answer{{Question: strings.Repeat("word ", 20), Text: strings.Repeat("A paragraph.\n\n", 10)}}
-	rows := AnswerCardRows(notDismissed, 50, 6)
+func TestALongReplyIsCutAndATooLongQuestionShortened(t *testing.T) {
+	notDismissed := []replies.Reply{{Question: strings.Repeat("word ", 20), Text: strings.Repeat("A paragraph.\n\n", 10)}}
+	rows := ReplyCardRows(notDismissed, 50, 6)
 	texts := cardTexts(rows)
 	if len(rows) != 6 {
 		t.Fatalf("%d rows, want 6:\n%s", len(rows), strings.Join(texts, "\n"))
 	}
 	for _, width := range []int{50, 24} {
-		for _, text := range cardTexts(AnswerCardRows(notDismissed, width, 6)) {
+		for _, text := range cardTexts(ReplyCardRows(notDismissed, width, 6)) {
 			if DisplayWidth(text) != width {
 				t.Fatalf("row %q is %d wide, want %d", text, DisplayWidth(text), width)
 			}
@@ -46,7 +46,7 @@ func TestALongAnswerIsCutAndATooLongQuestionShortened(t *testing.T) {
 	if !strings.Contains(texts[0], "…") || !strings.HasSuffix(texts[0], "╮") {
 		t.Fatalf("the question isn't shortened: %q", texts[0])
 	}
-	if !strings.Contains(texts[3], "… the rest in the Answers tab") || !strings.Contains(texts[4], "Enter shows it in full") {
-		t.Fatalf("the cut answer:\n%s", strings.Join(texts, "\n"))
+	if !strings.Contains(texts[3], "… the rest in the Replies tab") || !strings.Contains(texts[4], "Enter shows it in full") {
+		t.Fatalf("the cut reply:\n%s", strings.Join(texts, "\n"))
 	}
 }

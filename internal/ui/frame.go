@@ -12,10 +12,10 @@ import (
 	"strings"
 
 	"pitwall/internal/agents"
-	"pitwall/internal/answers"
 	"pitwall/internal/changes"
 	"pitwall/internal/later"
 	"pitwall/internal/plans"
+	"pitwall/internal/replies"
 	"pitwall/internal/state"
 	"pitwall/internal/status"
 )
@@ -64,10 +64,10 @@ type frame struct {
 
 	// The text a tab other than Status shows, nil with the status; and how it was drawn.
 	document *string
-	// The agent's answers, oldest first, and the questions of those dismissed.
-	answers            []answers.Answer
+	// The agent's replies, oldest first, and the questions of those dismissed.
+	replies            []replies.Reply
 	dismissedQuestions map[string]bool
-	answerCardShown    bool
+	replyCardShown     bool
 	plan               RenderedPlan
 	// Columns left of the body, for the list beside it.
 	left int
@@ -227,17 +227,17 @@ func (m *Model) render() {
 	if f.planUnderReview && !m.planWasUnderReview {
 		m.tab, m.selected, m.scrollToSelection, m.chosenPlan = "Plan", 0, true, ""
 	}
-	f.answers, f.dismissedQuestions = answers.Read(m.path), answers.DismissedQuestions(m.path)
+	f.replies, f.dismissedQuestions = replies.Read(m.path), replies.DismissedQuestions(m.path)
 	if !f.numbered {
 		turnEnded := m.notifiedState == agents.StateBusy && m.agent.State() == agents.StateIdle
 		messages := NotificationsToSend(m.notifiedStatus, m.status, f.planUnderReview && !m.planWasUnderReview && m.notifiedStatus != nil, turnEnded, m.notifyLevel, agentName)
-		for _, message := range append(messages, AnswerNotifications(m.notifiedAnswers, f.answers, m.notifyLevel, agentName)...) {
+		for _, message := range append(messages, ReplyNotifications(m.notifiedReplies, f.replies, m.notifyLevel, agentName)...) {
 			Notify(message, agentName)
 			m.pendingBell = true
 		}
-		m.notifiedAnswers = map[string]bool{}
-		for _, answer := range f.answers {
-			m.notifiedAnswers[answer.Question] = true
+		m.notifiedReplies = map[string]bool{}
+		for _, reply := range f.replies {
+			m.notifiedReplies[reply.Question] = true
 		}
 		if m.status != nil {
 			m.notifiedStatus = m.status
@@ -278,10 +278,10 @@ func (m *Model) render() {
 			f.commitRows = m.graph.CommitRows
 		}
 	}
-	if m.tab == "Answers" {
-		text := NoAnswersText
-		if len(f.answers) > 0 {
-			text = answers.Document(f.answers)
+	if m.tab == "Replies" {
+		text := NoRepliesText
+		if len(f.replies) > 0 {
+			text = replies.Document(f.replies)
 		}
 		f.document = &text
 	}
@@ -384,12 +384,12 @@ func (m *Model) render() {
 		if f.planDraftShown || m.thoughtsShownFor != "" {
 			folded = nil
 		}
-		if tab == "Answers" {
-			// A dismissed answer is folded to its question.
+		if tab == "Replies" {
+			// A dismissed reply is folded to its question.
 			folded = maps.Clone(m.foldedSections)
-			for _, answer := range f.answers {
-				if f.dismissedQuestions[answer.Question] && !m.unfoldedDismissedAnswers[answer.Heading()] {
-					folded[answer.Heading()] = true
+			for _, reply := range f.replies {
+				if f.dismissedQuestions[reply.Question] && !m.unfoldedDismissedReplies[reply.Heading()] {
+					folded[reply.Heading()] = true
 				}
 			}
 		}
@@ -595,37 +595,37 @@ func (m *Model) render() {
 		}
 		bottom = append(bottom, rule)
 	}
-	// The newest answer not dismissed takes rows from the bottom of the status, at most half of them:
+	// The newest reply not dismissed takes rows from the bottom of the status, at most half of them:
 	// the tabs, their rule and the footer take three.
-	var answerCard []BoxRow
-	if notDismissed := answers.NotDismissedNewestFirst(f.answers, f.dismissedQuestions); tab == "Status" && f.document == nil && len(notDismissed) > 0 {
+	var replyCard []BoxRow
+	if notDismissed := replies.NotDismissedNewestFirst(f.replies, f.dismissedQuestions); tab == "Status" && f.document == nil && len(notDismissed) > 0 {
 		if cardHeight := (height - len(bottom) - 3) / 2; cardHeight >= 4 {
-			answerCard = AnswerCardRows(notDismissed, width-1, cardHeight)
-			bottom = slices.Insert(bottom, 0, slices.Repeat([]BottomRow{{}}, len(answerCard))...)
+			replyCard = ReplyCardRows(notDismissed, width-1, cardHeight)
+			bottom = slices.Insert(bottom, 0, slices.Repeat([]BottomRow{{}}, len(replyCard))...)
 		}
 	}
-	f.answerCardShown = len(answerCard) > 0
+	f.replyCardShown = len(replyCard) > 0
 
 	// A turn that ended with no tool call to stop after is paused all the same.
 	if m.agent.State() == agents.StateIdle && fileExists(m.pauseFile()) {
 		os.Rename(m.pauseFile(), state.WithSuffix(m.path, ".paused"))
 	}
 	pauseState := m.pauseState()
-	waitingIn := map[string]int{"Status": len(f.openQuestions), "Answers": len(answers.NotDismissedNewestFirst(f.answers, f.dismissedQuestions)), "Changes": changeRequests}
+	waitingIn := map[string]int{"Status": len(f.openQuestions), "Replies": len(replies.NotDismissedNewestFirst(f.replies, f.dismissedQuestions)), "Changes": changeRequests}
 	if f.planUnderReview {
 		// The plan may have been decided since it was found, so read it only if it is still there.
 		if text, err := os.ReadFile(f.planFile); err == nil {
 			waitingIn["Plan"] = plans.OpenQuestionCount(string(text))
 		}
 	}
-	tabs, spans := tabBar(shownTabs(tab, len(f.answers) > 0), tab, waitingIn, m.tabsFocused)
+	tabs, spans := tabBar(shownTabs(tab, len(f.replies) > 0), tab, waitingIn, m.tabsFocused)
 	f.tabSpans = spans
 	// The tabs, then the pause's line and the plan's or the changes', under one rule.
 	var headerLineRows []HeaderRow
 	switch {
 	case tab == "Changes":
 		headerLineRows = m.changesHeaderLine(&f, sessionChanges, changeComments)
-	case tab == "Answers":
+	case tab == "Replies":
 	case f.document != nil:
 		headerLineRows = m.planHeaderLine(&f, *f.document, requests)
 		headerLineRows = headerLineRows[:min(len(headerLineRows), 1)]
@@ -686,8 +686,8 @@ func (m *Model) render() {
 	f.context = CommandContext{
 		PlanUnderReview: f.planUnderReview && f.shownPlanFile == f.planFile, PlanShown: tab == "Plan", Selecting: f.selecting,
 		CentredScrolling: m.centredScrolling, ChangesShown: tab == "Changes", Queued: len(f.queued) > 0, PlanDraftShown: f.planDraftShown,
-		HasThoughts: f.hasThoughts, LaterShown: tab == "Later", IdeaAtCaret: f.caretIdeaFile != "", AnswersShown: tab == "Answers",
-		HasAnswers: len(f.answers) > 0, NotDismissedAnswerCount: waitingIn["Answers"],
+		HasThoughts: f.hasThoughts, LaterShown: tab == "Later", IdeaAtCaret: f.caretIdeaFile != "", RepliesShown: tab == "Replies",
+		HasReplies: len(f.replies) > 0, NotDismissedReplyCount: waitingIn["Replies"],
 		PauseState: pauseState, NotifyLevel: m.notifyLevel, AgentName: agentName,
 	}
 	if commandPrefixPattern.MatchString(m.line.Draft) {
@@ -754,8 +754,8 @@ func (m *Model) render() {
 			}
 		}
 	}
-	if len(answerCard) > 0 {
-		DrawBox(screen, answerCard, height-len(bottom)+len(answerCard))
+	if len(replyCard) > 0 {
+		DrawBox(screen, replyCard, height-len(bottom)+len(replyCard))
 	}
 	if m.answerBox != nil {
 		DrawBox(screen, m.answerBox.Rows(width-1), height-len(bottom))
@@ -845,7 +845,7 @@ func (m *Model) footerKeys(f *frame) []string {
 		if f.selecting {
 			keys[0] = "↑↓ pick"
 		}
-	case m.tab == "Answers" && f.selecting:
+	case m.tab == "Replies" && f.selecting:
 		keys = []string{"↑↓ pick", "Ctrl+Y dismiss or bring back", "Shift+←→ fold", "type to comment"}
 	case f.document != nil && f.selecting:
 		third, fourth := "Shift+←→ fold", "type to comment"
