@@ -13,8 +13,14 @@ import (
 // Glue joins a line's +/− counts to each other and to their ·, so wrapping never splits them.
 const Glue = "\u00a0"
 
-// Git is what git prints for args in root; empty when it fails to run or takes over 5 seconds.
+// Git is what git prints for args in root, read as Python reads a subprocess's text; empty when it
+// fails to run or takes over 5 seconds.
 func Git(root string, args ...string) string {
+	return universalNewlines(gitVerbatim(root, args...))
+}
+
+// gitVerbatim is Git with the line ends kept as git printed them, for a file's own text.
+func gitVerbatim(root string, args ...string) string {
 	return runGit(root, "", 5*time.Second, args...)
 }
 
@@ -23,8 +29,8 @@ func runGit(root, input string, timeout time.Duration, args ...string) string {
 	return output
 }
 
-// run is what the command prints, read as Python reads a subprocess's text, and its exit code; ok
-// is false when it could not run or timed out, and the output then empty.
+// run is what the command prints, and its exit code; ok is false when it could not run or timed
+// out, and the output then empty.
 func run(dir, input string, timeout time.Duration, name string, args ...string) (output string, exitCode int, ok bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -39,7 +45,7 @@ func run(dir, input string, timeout time.Duration, name string, args ...string) 
 	if ctx.Err() != nil || err != nil && !errors.As(err, &exitError) {
 		return "", 0, false
 	}
-	return universalNewlines(string(stdout)), cmd.ProcessState.ExitCode(), true
+	return string(stdout), cmd.ProcessState.ExitCode(), true
 }
 
 type ChangedFile struct {

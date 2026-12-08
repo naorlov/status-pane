@@ -112,19 +112,19 @@ func isBlob(root, object string) bool {
 func FileDiff(file *ScopedFile, scope Scope) string {
 	root, path := file.Root, file.Path
 	if scope == ScopeUncommitted && !file.isNew() {
-		return Git(root, "diff", "HEAD", "--", path)
+		return gitVerbatim(root, "diff", "HEAD", "--", path)
 	}
 	if file.Base == "" || file.isNew() {
-		return Git(root, "diff", "--no-index", "/dev/null", path)
+		return gitVerbatim(root, "diff", "--no-index", "/dev/null", path)
 	}
 	if isBlob(root, file.Base) {
 		current := StoreFileBlob(root, path)
 		if current == "" {
 			return ""
 		}
-		return Git(root, "diff", file.Base, current)
+		return gitVerbatim(root, "diff", file.Base, current)
 	}
-	return Git(root, "diff", file.Base, "--", path)
+	return gitVerbatim(root, "diff", file.Base, "--", path)
 }
 
 // BaseContent is the file as its diff starts from: the reviewed blob, the file in the base commit,
@@ -134,9 +134,9 @@ func BaseContent(file *ScopedFile) string {
 		return ""
 	}
 	if isBlob(file.Root, file.Base) {
-		return Git(file.Root, "cat-file", "blob", file.Base)
+		return gitVerbatim(file.Root, "cat-file", "blob", file.Base)
 	}
-	return Git(file.Root, "show", file.Base+":"+file.Path)
+	return gitVerbatim(file.Root, "show", file.Base+":"+file.Path)
 }
 
 var hunkOldRangePattern = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@`)
@@ -149,7 +149,7 @@ func WithHunkApplied(content, diff string, hunkIndex int) (applied string, ok bo
 		rows               []string
 	}
 	var hunks []hunk
-	for _, row := range splitLines(diff, false) {
+	for row := range strings.Lines(diff) {
 		if found := hunkOldRangePattern.FindStringSubmatch(row); found != nil {
 			oldStart, _ := strconv.Atoi(found[1])
 			oldCount := 1
@@ -177,10 +177,10 @@ func WithHunkApplied(content, diff string, hunkIndex int) (applied string, ok bo
 		}
 		lastKind = prefixRunes(row, 1)
 		if lastKind == " " || lastKind == "+" {
-			newSide = append(newSide, row[1:]+"\n")
+			newSide = append(newSide, row[1:])
 		}
 	}
-	lines := splitLines(content, true)
+	lines := slices.Collect(strings.Lines(content))
 	start := chosen.oldStart - 1
 	if chosen.oldCount == 0 {
 		start = chosen.oldStart

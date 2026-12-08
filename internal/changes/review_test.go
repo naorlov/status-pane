@@ -3,6 +3,8 @@ package changes
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -165,5 +167,24 @@ func TestReviewedVersionsOfAMissingOrBrokenFileAreNone(t *testing.T) {
 	}
 	if text, _ := os.ReadFile(withSuffix(f.statusFile, ".reviewed")); string(text) != "{\n \"/r\\tp\": \"abc\"\n}" {
 		t.Errorf(".reviewed = %q", text)
+	}
+}
+
+func TestReviewingOneHunkOfAFileWithCRLFLineEndsKeepsThem(t *testing.T) {
+	repo := newRepo(t, tempDir(t), "main")
+	lines := make([]string, 30)
+	for i := range lines {
+		lines[i] = "line " + strconv.Itoa(i+1) + "\r\n"
+	}
+	repo.write("a.txt", strings.Join(lines, ""))
+	start := repo.commit("Start")
+	lines[2] = "early change\r\n"
+	reviewedLines := slices.Clone(lines)
+	lines[24] = "late change\r\n"
+	repo.write("a.txt", strings.Join(lines, ""))
+	file := &ScopedFile{Root: repo.root, Path: "a.txt", Base: start}
+	reviewed, ok := WithHunkApplied(BaseContent(file), FileDiff(file, ScopeSinceReview), 0)
+	if want := strings.Join(reviewedLines, ""); !ok || reviewed != want {
+		t.Errorf("with the first hunk applied = %q, want %q", reviewed, want)
 	}
 }
