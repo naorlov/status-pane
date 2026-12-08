@@ -98,3 +98,99 @@ func TestDraftEditorEditsAndLaysOutAsThePythonViewerDid(t *testing.T) {
 		}
 	}
 }
+
+func fileContents(t *testing.T, dir string) []string {
+	entries, _ := os.ReadDir(dir)
+	var found []string
+	for _, entry := range entries {
+		if entry.Type().IsRegular() {
+			text, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			found = append(found, string(text))
+		}
+	}
+	slices.Sort(found)
+	return found
+}
+
+// The cases are the Python viewer's IdeasEditor after random keys on a few seed lists of ideas:
+// its lines, caret and layout, and what its files and dropped/ hold.
+func TestIdeasEditorEditsTheIdeasAsThePythonViewerDid(t *testing.T) {
+	data, err := os.ReadFile("testdata/ideas_editor.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Seed      []string
+		Width     int
+		Presses   [][2]string
+		Lines     []string
+		Caret     [2]int
+		Files     []string
+		Dropped   []string
+		CaretIdea *string `json:"caret_idea"`
+		Rows      []string
+		Runs      map[string][][3]json.RawMessage
+	}
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for n, c := range cases {
+		dir := filepath.Join(t.TempDir(), "later")
+		os.Mkdir(dir, 0o755)
+		for i, text := range c.Seed {
+			os.WriteFile(filepath.Join(dir, "2026-12-0"+strconv.Itoa(i+1)+"-120000.md"), []byte(text), 0o644)
+		}
+		editor := OpenIdeasEditor(dir, "")
+		for _, press := range c.Presses {
+			if press[0] != "" {
+				editor.Press(Key{Name: press[0]}, c.Width, 3)
+				continue
+			}
+			for _, r := range press[1] {
+				editor.Press(Key{Name: string(r), Text: string(r)}, c.Width, 3)
+			}
+		}
+		if !slices.Equal(editor.Lines, c.Lines) || editor.CaretLine != c.Caret[0] || editor.CaretColumn != c.Caret[1] {
+			t.Errorf("case %d: %q caret %d,%d, want %q caret %v\nkeys %q", n, editor.Lines, editor.CaretLine, editor.CaretColumn, c.Lines, c.Caret, c.Presses)
+			continue
+		}
+		if files, dropped := fileContents(t, dir), fileContents(t, filepath.Join(dir, "dropped")); !slices.Equal(files, c.Files) || !slices.Equal(dropped, c.Dropped) {
+			t.Errorf("case %d: files %q dropped %q, want %q %q", n, files, dropped, c.Files, c.Dropped)
+		}
+		caretIdea := ""
+		if file := editor.CaretIdeaFile(); file != "" {
+			text, _ := os.ReadFile(file)
+			caretIdea = string(text)
+		}
+		if c.CaretIdea != nil && caretIdea != *c.CaretIdea || c.CaretIdea == nil && caretIdea != "" {
+			t.Errorf("case %d: the caret's idea %q, want %v", n, caretIdea, c.CaretIdea)
+		}
+		layout := editor.Layout(c.Width, "")
+		var rows []string
+		for _, row := range layout.Rows {
+			rows = append(rows, row.Text)
+		}
+		if !slices.Equal(rows, c.Rows) {
+			t.Errorf("case %d: rows %q, want %q", n, rows, c.Rows)
+		}
+		for rowText, wantRuns := range c.Runs {
+			row, _ := strconv.Atoi(rowText)
+			var runs []Run
+			for _, run := range wantRuns {
+				var r Run
+				var a caseAttr
+				json.Unmarshal(run[0], &r.Column)
+				json.Unmarshal(run[1], &r.Text)
+				json.Unmarshal(run[2], &a)
+				r.Attr = a.attr()
+				runs = append(runs, r)
+			}
+			if !slices.Equal(layout.CaretLineRuns[row], runs) {
+				t.Errorf("case %d row %d runs: %v, want %v", n, row, layout.CaretLineRuns[row], runs)
+			}
+		}
+	}
+}

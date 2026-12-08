@@ -7,13 +7,16 @@ import (
 	"strings"
 	"unicode"
 
+	"pitwall/internal/later"
 	"pitwall/internal/plans"
 )
 
 const (
-	NewPlanPrompt   = "Enter or → opens a new draft: write down your thoughts for a plan, then hand them to {agent} to make one."
-	EmptyDraftHint  = "Write your thoughts here; they are saved as you type. Ctrl+A or /ready hands them to {agent} to make a plan of; after Esc, /stash puts them in the Later list and /discard throws them away."
-	listMarkerGroup = 2
+	EmptyLaterText      = "Nothing put off for later in this repo yet. Type an idea; it is saved as you type, and Enter starts the next."
+	IdeasDirUnknownText = "The session's working directory isn't known yet, so neither is its repo's list."
+	NewPlanPrompt       = "Enter or → opens a new draft: write down your thoughts for a plan, then hand them to {agent} to make one."
+	EmptyDraftHint      = "Write your thoughts here; they are saved as you type. Ctrl+A or /ready hands them to {agent} to make a plan of; after Esc, /stash puts them in the Later list and /discard throws them away."
+	listMarkerGroup     = 2
 )
 
 // wrapSpans are where text breaks into rows, as rune offsets that cover it: at the last space that
@@ -125,7 +128,31 @@ type DraftEditor struct {
 	EmptyHint  string
 	// Saves the lines, where the draft's file or the Later list's files keep them.
 	save func([]string)
+	// The Later tab's ideas, edited as one bullet list, each idea's details indented under it, while
+	// each stays a file of its own; nil in a plan draft.
+	ideas *later.List
 }
+
+// OpenIdeasEditor edits the ideas in dir, the caret on caretFile's idea, else on the empty line after them.
+func OpenIdeasEditor(dir, caretFile string) *DraftEditor {
+	list := later.NewList(dir)
+	lines, caret := list.Read(caretFile, 0, 0)
+	return &DraftEditor{
+		File: dir, Lines: lines, CaretLine: caret.Line, CaretColumn: caret.Column, HasFocus: true, GoalColumn: -1, EmptyHint: EmptyLaterText,
+		save: func(lines []string) { list.Save(lines) }, ideas: list,
+	}
+}
+
+// ReadIfChanged reads the ideas again if another writer added, moved or wrote one, keeping the caret on its idea.
+func (e *DraftEditor) ReadIfChanged() {
+	lines, caret := e.ideas.ReadIfChanged(e.Lines, later.Caret{Line: e.CaretLine, Column: e.CaretColumn})
+	e.Lines, e.CaretLine, e.CaretColumn = lines, caret.Line, caret.Column
+}
+
+// CaretIdeaFile is the file of the idea the caret is in, "" on a blank line.
+func (e *DraftEditor) CaretIdeaFile() string { return e.ideas.FileAt(e.Lines, e.CaretLine) }
+
+func (e *DraftEditor) IsIdeas() bool { return e.ideas != nil }
 
 func OpenDraftEditor(file string) *DraftEditor {
 	var lines []string
@@ -288,6 +315,15 @@ func (e *DraftEditor) Layout(width int, titlePrefix string) EditorLayout {
 			layout.LineOfRow = append(layout.LineOfRow, index)
 		}
 	}
+	if e.ideas != nil && e.HasFocus && strings.HasPrefix(e.Lines[e.CaretLine], "- ") {
+		// The caret's line shows its bullet as the others do, not as the - it is typed as.
+		row := slices.Index(layout.LineOfRow, e.CaretLine)
+		for i, run := range layout.CaretLineRuns[row] {
+			if run.Column == 2 && strings.HasPrefix(run.Text, "-") {
+				layout.CaretLineRuns[row][i] = Run{2, "•" + run.Text[1:], 0}
+			}
+		}
+	}
 	return layout
 }
 
@@ -301,12 +337,20 @@ func (e *DraftEditor) setLine(text []rune, caret int) {
 }
 
 func (e *DraftEditor) Insert(text string) {
+	if e.ideas != nil && e.Lines[e.CaretLine] == "" && strings.TrimSpace(text) != "" {
+		// Typed on an empty line at the margin, it starts an idea, a bullet like the rest.
+		e.Lines[e.CaretLine], e.CaretColumn = "- ", 2
+	}
 	source := e.line()
 	e.setLine(slices.Concat(source[:e.CaretColumn], []rune(text), source[e.CaretColumn:]), e.CaretColumn+runeCount(text))
 	e.afterEdit()
 }
 
 func (e *DraftEditor) Enter() {
+	if e.ideas != nil {
+		e.enterIdea()
+		return
+	}
 	source := e.line()
 	column := e.CaretColumn
 	item := plans.ListItemStartPattern.FindStringSubmatchIndex(string(source))
@@ -372,6 +416,16 @@ func (e *DraftEditor) joinNext() {
 }
 
 func (e *DraftEditor) Backspace() {
+	if source := e.Lines[e.CaretLine]; e.ideas != nil && e.CaretColumn == 2 && strings.HasPrefix(source, "- ") {
+		// Just after the bullet: the line joins the one above, bullet and all.
+		if e.CaretLine > 0 {
+			above := e.Lines[e.CaretLine-1]
+			e.Lines = slices.Concat(e.Lines[:e.CaretLine-1], []string{above + source[2:]}, e.Lines[e.CaretLine+1:])
+			e.CaretLine, e.CaretColumn = e.CaretLine-1, runeCount(above)
+			e.afterEdit()
+		}
+		return
+	}
 	if e.CaretColumn > 0 {
 		source := e.line()
 		e.setLine(slices.Concat(source[:e.CaretColumn-1], source[e.CaretColumn:]), e.CaretColumn-1)
@@ -545,4 +599,38 @@ func (e *DraftEditor) Press(key Key, width, page int) bool {
 		return false
 	}
 	return true
+}
+
+// enterIdea starts the next idea, or the next detail of one, after the caret.
+func (e *DraftEditor) enterIdea() {
+	source := e.line()
+	column := e.CaretColumn
+	detail := len(source) > 0 && unicode.IsSpace(source[0])
+	lead := 0
+	switch {
+	case detail:
+		lead = len(source) - len([]rune(strings.TrimLeftFunc(string(source), unicode.IsSpace)))
+	case strings.HasPrefix(string(source), "- "):
+		lead = 2
+	}
+	prefix := "- "
+	if detail {
+		prefix = string(source[:lead])
+	}
+	switch {
+	case len(source) == 0:
+		e.Lines = slices.Insert(e.Lines, e.CaretLine+1, "")
+		e.CaretLine++
+	case !detail && strings.TrimSpace(string(source[lead:])) == "":
+		// An empty bullet stays one, rather than making another.
+		return
+	case column <= lead:
+		e.Lines = slices.Insert(e.Lines, e.CaretLine, prefix)
+		e.CaretLine++
+	default:
+		split := []string{strings.TrimRightFunc(string(source[:column]), unicode.IsSpace), prefix + strings.TrimLeftFunc(string(source[column:]), unicode.IsSpace)}
+		e.Lines = slices.Concat(e.Lines[:e.CaretLine], split, e.Lines[e.CaretLine+1:])
+		e.CaretLine, e.CaretColumn = e.CaretLine+1, runeCount(prefix)
+	}
+	e.afterEdit()
 }
