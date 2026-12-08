@@ -82,9 +82,9 @@ func TestDraftEditorEditsAndLaysOutAsThePythonViewerDid(t *testing.T) {
 		}
 		for rowText, wantRuns := range c.Runs {
 			row, _ := strconv.Atoi(rowText)
-			var runs []Run
+			var runs []StyledRun
 			for _, run := range wantRuns {
-				var r Run
+				var r StyledRun
 				var a caseAttr
 				json.Unmarshal(run[0], &r.Column)
 				json.Unmarshal(run[1], &r.Text)
@@ -178,9 +178,9 @@ func TestIdeasEditorEditsTheIdeasAsThePythonViewerDid(t *testing.T) {
 		}
 		for rowText, wantRuns := range c.Runs {
 			row, _ := strconv.Atoi(rowText)
-			var runs []Run
+			var runs []StyledRun
 			for _, run := range wantRuns {
-				var r Run
+				var r StyledRun
 				var a caseAttr
 				json.Unmarshal(run[0], &r.Column)
 				json.Unmarshal(run[1], &r.Text)

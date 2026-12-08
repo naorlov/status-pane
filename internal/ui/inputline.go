@@ -179,7 +179,7 @@ func (l *InputLine) UnqueueLastRequest(numberedItems []string) bool {
 		}
 		return reference
 	})
-	l.Draft = AsTyped(renumbered, map[string]bool{})
+	l.Draft = WithoutExpansions(renumbered, map[string]bool{})
 	l.Cursor = utf8.RuneCountInString(l.Draft)
 	l.SaveDraft()
 	return true

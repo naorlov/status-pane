@@ -195,16 +195,16 @@ func TestDropIdeaMovesItToDroppedUnderItsName(t *testing.T) {
 	}
 }
 
-func TestIdeaNameFileIsBesideTheDraft(t *testing.T) {
-	if got := IdeaNameFile("/s/x.plan.draft.1"); got != "/s/x.plan.draft.1.idea" {
+func TestDraftIdeaNamePathIsBesideTheDraft(t *testing.T) {
+	if got := DraftIdeaNamePath("/s/x.plan.draft.1"); got != "/s/x.plan.draft.1.idea" {
 		t.Errorf("got %q", got)
 	}
 }
 
-func TestMoveOldStashMovesStashedDraftsIntoTheListOldestFirst(t *testing.T) {
+func TestMoveLegacyPlanDraftsMovesThemIntoTheListOldestFirst(t *testing.T) {
 	stamp := fixClock(t)
 	project, ideas := t.TempDir(), filepath.Join(t.TempDir(), "ideas")
-	stash := filepath.Join(project, OldStashDirectory)
+	stash := filepath.Join(project, LegacyPlanDraftsDirectory)
 	os.Mkdir(stash, 0o755)
 	for name, age := range map[string]time.Duration{"1.md": time.Hour, "2.md": 2 * time.Hour} {
 		writeFile(t, filepath.Join(stash, name), "# Idea "+name+"\n")
@@ -212,7 +212,7 @@ func TestMoveOldStashMovesStashedDraftsIntoTheListOldestFirst(t *testing.T) {
 		os.Chtimes(filepath.Join(stash, name), at, at)
 	}
 	writeFile(t, filepath.Join(stash, ".last"), "2\n")
-	if err := MoveOldStash(project, ideas); err != nil {
+	if err := MoveLegacyPlanDrafts(project, ideas); err != nil {
 		t.Fatal(err)
 	}
 	if readFile(t, filepath.Join(ideas, stamp+".md")) != "# Idea 2.md\n" || readFile(t, filepath.Join(ideas, stamp+"-2.md")) != "# Idea 1.md\n" {
@@ -221,7 +221,7 @@ func TestMoveOldStashMovesStashedDraftsIntoTheListOldestFirst(t *testing.T) {
 	if got := IdeaFiles(stash); got != nil {
 		t.Errorf("left in the stash: %q", got)
 	}
-	if err := MoveOldStash(t.TempDir(), ideas); err != nil {
+	if err := MoveLegacyPlanDrafts(t.TempDir(), ideas); err != nil {
 		t.Errorf("without a stash: %v", err)
 	}
 }

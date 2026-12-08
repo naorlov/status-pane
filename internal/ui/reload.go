@@ -1,0 +1,67 @@
+package ui
+
+import (
+	"encoding/json"
+	"os"
+	"syscall"
+)
+
+// reloadState is what the pane shows, kept across /dev-update, which restarts it on its current code.
+type reloadState struct {
+	Tab                string          `json:"tab"`
+	Scroll             int             `json:"scroll"`
+	SelectingIn        map[string]bool `json:"selecting_in"`
+	SelectedKey        string          `json:"selected_key"`
+	CentredScrolling   bool            `json:"centred_scrolling"`
+	NotifyLevel        string          `json:"notify_level"`
+	ReviewInStatus     bool            `json:"review_in_status"`
+	OpenedFolds        []string        `json:"opened_folds"`
+	PlanWasUnderReview bool            `json:"plan_was_under_review"`
+}
+
+const reloadStateVariable = "PITWALL_RELOAD_STATE"
+
+// reload quits, for the binary to start again in its place, with what the pane shows in the environment.
+func (m *Model) reload() {
+	saved := reloadState{m.tab, m.scroll, m.selectingIn, m.selectedKey, m.centredScrolling, m.notifyLevel, m.reviewInStatus, nil, m.planWasUnderReview}
+	for fold := range m.openedFolds {
+		saved.OpenedFolds = append(saved.OpenedFolds, fold)
+	}
+	data, _ := json.Marshal(saved)
+	m.reloadStateJSON = string(data)
+	m.quitting = true
+}
+
+func (m *Model) restore() {
+	text := os.Getenv(reloadStateVariable)
+	os.Unsetenv(reloadStateVariable)
+	var saved reloadState
+	if text == "" || json.Unmarshal([]byte(text), &saved) != nil {
+		return
+	}
+	m.tab, m.scroll, m.selectedKey, m.centredScrolling = saved.Tab, saved.Scroll, saved.SelectedKey, saved.CentredScrolling
+	m.notifyLevel, m.reviewInStatus, m.planWasUnderReview = saved.NotifyLevel, saved.ReviewInStatus, saved.PlanWasUnderReview
+	for tab, selecting := range saved.SelectingIn {
+		m.selectingIn[tab] = selecting
+	}
+	for _, fold := range saved.OpenedFolds {
+		m.openedFolds[fold] = true
+	}
+	if indexOf(Tabs, m.tab) < 0 {
+		m.tab = "Status"
+	}
+	m.scrollToSelection = true
+}
+
+// RestartIfReloadRequested starts the binary again in this process, as /dev-update asked, once the program has given back the terminal.
+func (m *Model) RestartIfReloadRequested() error {
+	if m.reloadStateJSON == "" {
+		return nil
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	os.Setenv(reloadStateVariable, m.reloadStateJSON)
+	return syscall.Exec(executable, os.Args, os.Environ())
+}

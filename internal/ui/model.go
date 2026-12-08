@@ -31,7 +31,7 @@ type Model struct {
 	path         string
 	agent        agents.Process
 	line         *InputLine
-	sessionTitle *agents.SessionTitle
+	sessionTitle *agents.SessionTitleReader
 	stepTimes    *StepTimes
 	title        string
 
@@ -65,7 +65,7 @@ type Model struct {
 	pendingBell   bool
 	quitting      bool
 	// What the pane shows, for the binary started again in its place by /dev-update.
-	reloadWith         string
+	reloadStateJSON    string
 	planWasUnderReview bool
 
 	frame frame
@@ -105,7 +105,7 @@ func (m *Model) sessionID() string { return strings.TrimSuffix(filepath.Base(m.p
 func (m *Model) openSession(path string) {
 	m.path = path
 	_, isKimi := m.agent.(*agents.KimiProcess)
-	m.line, m.sessionTitle, m.stepTimes = InputLineFor(path), &agents.SessionTitle{SessionID: m.sessionID(), IsKimi: isKimi}, StepTimesFor(path)
+	m.line, m.sessionTitle, m.stepTimes = InputLineFor(path), &agents.SessionTitleReader{SessionID: m.sessionID(), IsKimi: isKimi}, StepTimesFor(path)
 	m.scroll, m.status, m.answerBox = 0, nil, nil
 	m.tab = "Status"
 }

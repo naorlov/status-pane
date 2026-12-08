@@ -75,7 +75,7 @@ func TestRenderPlanDrawsAsThePythonViewerDid(t *testing.T) {
 		}
 		got := RenderPlan(c.Text, slices.Clone(c.First), PlanRenderOptions{
 			Numbered: c.Options.Numbered, RequestLinesByItem: requests, Selected: c.Options.Selected, Mentioned: c.Options.Mentioned,
-			FoldedSections: folded, PlainSubheadings: c.Options.PlainSubheadings, DiffColours: c.Options.DiffColours,
+			FoldedSections: folded, PlainSubheadings: c.Options.PlainSubheadings, IsDiff: c.Options.DiffColours,
 		})
 		if len(got.Rows) != len(c.Rows) {
 			t.Errorf("case %d: %d rows, want %d\n%q", n, len(got.Rows), len(c.Rows), c.Text)
@@ -95,8 +95,8 @@ func TestRenderPlanDrawsAsThePythonViewerDid(t *testing.T) {
 				t.Errorf("case %d row %d: %q %v %q %q %q, want %q %v %q %q %q", n, i, row.Text, row.Attr, row.Label, row.MarginNote, hanging, want.Text, want.Attr.attr(), want.Label, want.MarginNote, wantHanging)
 			}
 		}
-		if !slices.Equal(got.NumberedItems, c.NumberedItems) || !slices.Equal(got.Items, c.Items) || !slices.Equal(got.HeadingOf, c.HeadingOf) || got.Selected != c.Selected || !slices.Equal(got.ItemRows, c.ItemRows) {
-			t.Errorf("case %d: items %q headings %v selected %d rows %v, want %q %v %d %v", n, got.Items, got.HeadingOf, got.Selected, got.ItemRows, c.Items, c.HeadingOf, c.Selected, c.ItemRows)
+		if !slices.Equal(got.NumberedItems, c.NumberedItems) || !slices.Equal(got.SelectableLines, c.Items) || !slices.Equal(got.HeadingOf, c.HeadingOf) || got.Selected != c.Selected || !slices.Equal(got.SelectableLineRows, c.ItemRows) {
+			t.Errorf("case %d: items %q headings %v selected %d rows %v, want %q %v %d %v", n, got.SelectableLines, got.HeadingOf, got.Selected, got.SelectableLineRows, c.Items, c.HeadingOf, c.Selected, c.ItemRows)
 		}
 	}
 }

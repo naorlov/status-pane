@@ -25,7 +25,7 @@ type PickedOption struct {
 	MarginNote string
 }
 
-type StatusRender struct {
+type RenderedStatus struct {
 	Rows []Row
 	// What @1, @2… refer to, in screen order.
 	NumberedItems []string
@@ -66,12 +66,12 @@ func stepAttr(line status.Line) Attr {
 // in PickedOptions shows only the option a request picked, underlined, with the request's mark,
 // colour and margin note. The selected line is highlighted, and an item gets the comment
 // placeholder under it.
-func RenderStatus(s status.Status, options StatusRenderOptions) StatusRender {
+func RenderStatus(s status.Status, options StatusRenderOptions) RenderedStatus {
 	picked := map[string]string{}
 	for question, option := range options.PickedOptions {
 		picked[question] = option.Option
 	}
-	render := StatusRender{FoldKeyByLine: map[string]string{}, SelectableByLine: map[int]string{}}
+	render := RenderedStatus{FoldKeyByLine: map[string]string{}, SelectableByLine: map[int]string{}}
 	addItem := func(text string, attr Attr, item, marginNote string) {
 		render.NumberedItems = append(render.NumberedItems, item)
 		render.Selectable = append(render.Selectable, item)

@@ -9,8 +9,8 @@ import (
 )
 
 var (
-	// GraphRowPattern matches the characters of a commit graph's rows; a plan line starting with one keeps its indent.
-	GraphRowPattern        = regexp.MustCompile(`^[│├┤╯╰╮╭─◉○◆@×~]`)
+	// CommitGraphRowPattern matches the characters of a commit graph's rows; a plan line starting with one keeps its indent.
+	CommitGraphRowPattern  = regexp.MustCompile(`^[│├┤╯╰╮╭─◉○◆@×~]`)
 	graphPattern           = regexp.MustCompile(`^[│├┤╯╰╮╭─◉○◆@×~ ]*`)
 	graphCornersPattern    = regexp.MustCompile(`[╯╰╮╭─~]`)
 	graphNodesPattern      = regexp.MustCompile(`[◉○◆@×├┤]`)

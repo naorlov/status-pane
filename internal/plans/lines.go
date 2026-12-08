@@ -20,7 +20,7 @@ var (
 	ListItemStartPattern = regexp.MustCompile(`^(` + space + `*)([-*+]|(\p{Nd}+)([.)])) (\[[ xX]\] )?`)
 	OpenQuestionPattern  = regexp.MustCompile(`^` + space + `*[-*+] \[ \] `)
 	// The characters of a commit graph's rows; a plan line starting with one keeps its indent.
-	GraphRowPattern = regexp.MustCompile(`^[│├┤╯╰╮╭─◉○◆@×~]`)
+	CommitGraphRowPattern = regexp.MustCompile(`^[│├┤╯╰╮╭─◉○◆@×~]`)
 
 	firstSentencePattern = regexp.MustCompile(`^(.+?[.!?])` + space + `+` + nonSpace)
 	referencePattern     = regexp.MustCompile(`@([0-9]+)`)
@@ -61,13 +61,13 @@ func Lines(text string, joinWrapped bool) []Line {
 
 // startsBlock is whether a line starts something of its own in Markdown, rather than continuing the paragraph above it.
 func startsBlock(source string) bool {
-	return HeadingPattern.MatchString(source) || ListItemStartPattern.MatchString(source) || quoteOrTableRow(source) || GraphRowPattern.MatchString(source)
+	return HeadingPattern.MatchString(source) || ListItemStartPattern.MatchString(source) || quoteOrTableRow(source) || CommitGraphRowPattern.MatchString(source)
 }
 
 // acceptsContinuation is whether a line after previous can be part of it: a paragraph's or a list
 // item's text, not a heading, a quote or a table row.
 func acceptsContinuation(previous string) bool {
-	return strip(previous) != "" && !(HeadingPattern.MatchString(previous) || quoteOrTableRow(previous) || GraphRowPattern.MatchString(previous))
+	return strip(previous) != "" && !(HeadingPattern.MatchString(previous) || quoteOrTableRow(previous) || CommitGraphRowPattern.MatchString(previous))
 }
 
 func quoteOrTableRow(source string) bool {

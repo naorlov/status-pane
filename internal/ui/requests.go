@@ -56,10 +56,10 @@ func ExpandImages(request, imagesDir string) string {
 	})
 }
 
-// AsTyped is the request without what ExpandReferences and ExpandImages added to it for the agent.
+// WithoutExpansions is the request without what ExpandReferences and ExpandImages added to it for the agent.
 // Given shownItems, a reference to an item not among them keeps its quoted text, which is all that
 // still says what it meant.
-func AsTyped(request string, shownItems map[string]bool) string {
+func WithoutExpansions(request string, shownItems map[string]bool) string {
 	request = expandedReferencePattern.ReplaceAllStringFunc(request, func(reference string) string {
 		parts := expandedReferencePattern.FindStringSubmatch(reference)
 		if shownItems != nil && !shownItems[parts[2]] {
@@ -70,9 +70,9 @@ func AsTyped(request string, shownItems map[string]bool) string {
 	return expandedImagePattern.ReplaceAllString(request, "$1")
 }
 
-// WordsByItem is what the request says about each item it names with @N, by the item's text: what
+// CommentByItem is what the request says about each item it names with @N, by the item's text: what
 // follows that @N up to the next one, or the whole request when nothing does.
-func WordsByItem(request string) map[string]string {
+func CommentByItem(request string) map[string]string {
 	references := expandedReferencePattern.FindAllStringSubmatchIndex(request, -1)
 	byItem := map[string]string{}
 	for i, reference := range references {
@@ -80,9 +80,9 @@ func WordsByItem(request string) map[string]string {
 		if i+1 < len(references) {
 			end = references[i+1][0]
 		}
-		words := strings.Trim(AsTyped(request[reference[1]:end], nil), " ,;:.")
+		words := strings.Trim(WithoutExpansions(request[reference[1]:end], nil), " ,;:.")
 		if words == "" {
-			words = AsTyped(request, nil)
+			words = WithoutExpansions(request, nil)
 		}
 		byItem[request[reference[4]:reference[5]]] = words
 	}
@@ -100,7 +100,7 @@ func OptionPickedBy(request string, openQuestions []status.Question) (question, 
 	item := trimmed[reference[4]:reference[5]]
 	question, option, _ = strings.Cut(item, " › ")
 	if option == "" {
-		option = strings.TrimSpace(AsTyped(trimmed[reference[1]:], nil))
+		option = strings.TrimSpace(WithoutExpansions(trimmed[reference[1]:], nil))
 	}
 	for _, q := range openQuestions {
 		if q.Text != question {

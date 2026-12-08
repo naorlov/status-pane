@@ -225,7 +225,7 @@ func (t TextBox) Rows(width int) []BoxRow {
 func CommandRows(commands []Command, choice, width int) []BoxRow {
 	nameWidth := 0
 	for _, command := range commands {
-		nameWidth = max(nameWidth, Width(command.Name))
+		nameWidth = max(nameWidth, DisplayWidth(command.Name))
 	}
 	nameWidth += 2
 	rows := make([]BoxRow, len(commands))
@@ -251,6 +251,6 @@ func DrawBox(screen *Screen, rows []BoxRow, bottomRow int) {
 		y := top + i
 		screen.AddStr(y, 0, string(runes[0]), Dim)
 		screen.AddStr(y, 1, string(runes[1:len(runes)-1]), row.Attr)
-		screen.AddStr(y, Width(string(runes[:len(runes)-1])), string(runes[len(runes)-1]), Dim)
+		screen.AddStr(y, DisplayWidth(string(runes[:len(runes)-1])), string(runes[len(runes)-1]), Dim)
 	}
 }

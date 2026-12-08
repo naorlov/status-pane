@@ -17,7 +17,7 @@ type AnswerBox struct {
 	Options  []string
 	Choice   int
 	// Where in the line, in runes, the @N naming the chosen option is, when one does.
-	OptionReference *[2]int
+	OptionReferenceSpan *[2]int
 }
 
 // BoxRow is a row of a box drawn over the body, its border included.
@@ -29,7 +29,7 @@ type BoxRow struct {
 func boxRows(title string, body []BoxRow, width int) []BoxRow {
 	inner := width - 4
 	title = "─ " + title + " "
-	rows := []BoxRow{{"╭" + title + strings.Repeat("─", max(width-2-Width(title), 0)) + "╮", Dim}}
+	rows := []BoxRow{{"╭" + title + strings.Repeat("─", max(width-2-DisplayWidth(title), 0)) + "╮", Dim}}
 	for _, row := range body {
 		rows = append(rows, BoxRow{"│ " + leftJustify(row.Text, inner) + " │", row.Attr})
 	}
@@ -56,7 +56,7 @@ func (b *AnswerBox) Rows(width int) []BoxRow {
 	hint := "  type an answer"
 	if len(b.Options) > 0 {
 		hint = "  or type an answer of your own"
-		if b.OptionReference != nil {
+		if b.OptionReferenceSpan != nil {
 			hint = "  type on to add a comment"
 		}
 	}
@@ -91,7 +91,7 @@ func AnswerBoxAtCursor(line *InputLine, numberedItems []string, openQuestions []
 		item = numberedItems[number-1]
 	}
 	if options, ok := optionsOf(openQuestions, item); ok && trailingReferencePattern.MatchString(before) {
-		if box != nil && box.Question == item && box.OptionReference == nil {
+		if box != nil && box.Question == item && box.OptionReferenceSpan == nil {
 			return box
 		}
 		return &AnswerBox{Question: item, Options: options}
@@ -100,7 +100,7 @@ func AnswerBoxAtCursor(line *InputLine, numberedItems []string, openQuestions []
 		for choice, option := range q.Options {
 			if item == q.Text+" › "+option {
 				span := [2]int{utf8.RuneCountInString(before[:last[0]]), utf8.RuneCountInString(before[:last[1]])}
-				return &AnswerBox{Question: q.Text, Options: q.Options, Choice: choice, OptionReference: &span}
+				return &AnswerBox{Question: q.Text, Options: q.Options, Choice: choice, OptionReferenceSpan: &span}
 			}
 		}
 	}
@@ -110,17 +110,17 @@ func AnswerBoxAtCursor(line *InputLine, numberedItems []string, openQuestions []
 // MoveChoice moves the box's choice by direction; when the line names the chosen option, makes its @N name the new one.
 func MoveChoice(line *InputLine, numberedItems []string, box *AnswerBox, direction int) {
 	box.Choice = min(max(box.Choice+direction, 0), len(box.Options)-1)
-	if box.OptionReference == nil {
+	if box.OptionReferenceSpan == nil {
 		return
 	}
-	start, end := box.OptionReference[0], box.OptionReference[1]
+	start, end := box.OptionReferenceSpan[0], box.OptionReferenceSpan[1]
 	reference := "@" + strconv.Itoa(indexOf(numberedItems, box.Question+" › "+box.Options[box.Choice])+1)
 	runes := []rune(line.Draft)
 	line.Draft = string(runes[:start]) + reference + string(runes[end:])
 	if line.Cursor >= end {
 		line.Cursor += utf8.RuneCountInString(reference) - (end - start)
 	}
-	box.OptionReference = &[2]int{start, start + utf8.RuneCountInString(reference)}
+	box.OptionReferenceSpan = &[2]int{start, start + utf8.RuneCountInString(reference)}
 	line.SaveDraft()
 }
 

@@ -69,7 +69,7 @@ func readingOf(s Status) expectedReading {
 }
 
 // Each example in docs/status-format reads as its .json beside it says.
-func TestTheFormatDocumentsExamples(t *testing.T) {
+func TestParserReadsEachFormatExampleAsDocumented(t *testing.T) {
 	examples, _ := filepath.Glob("../../docs/status-format/*.md")
 	if len(examples) == 0 {
 		t.Fatal("no examples found")

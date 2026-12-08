@@ -42,7 +42,7 @@ func StyleLine(source string, inCode bool) (string, Style) {
 	if rest, quoted := strings.CutPrefix(source, ">"); quoted {
 		return "  │ " + strip(rest), Dim
 	}
-	if GraphRowPattern.MatchString(source) {
+	if CommitGraphRowPattern.MatchString(source) {
 		return "  " + rstrip(source), 0
 	}
 	return "  " + strip(source), 0

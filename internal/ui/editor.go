@@ -31,8 +31,8 @@ func wrapSpans(text []rune, firstWidth, restWidth int) [][2]int {
 		}
 		width = max(width, 1)
 		fit, used := start, 0
-		for fit < len(text) && used+Width(string(text[fit])) <= width {
-			used += Width(string(text[fit]))
+		for fit < len(text) && used+DisplayWidth(string(text[fit])) <= width {
+			used += DisplayWidth(string(text[fit]))
 			fit++
 		}
 		if fit == len(text) {
@@ -98,8 +98,8 @@ func caretLineAttrs(source string, inCode bool) []Attr {
 	return attrs
 }
 
-// Run is a piece of a row drawn with one attribute, from a column.
-type Run struct {
+// StyledRun is a piece of a row drawn with one attribute, from a column.
+type StyledRun struct {
 	Column int
 	Text   string
 	Attr   Attr
@@ -109,15 +109,15 @@ type Run struct {
 // over it; which line each row comes from; and the caret's row and column.
 type EditorLayout struct {
 	Rows          []Row
-	CaretLineRuns map[int][]Run
+	CaretLineRuns map[int][]StyledRun
 	LineOfRow     []int
 	CaretRow      int
 	CaretColumn   int
 }
 
-// DraftEditor is a plan draft being written as text: its lines, the caret's line and column in
-// them (in runes), and whether keys go to it. Every change is written to the draft's file at once.
-type DraftEditor struct {
+// MarkdownEditor edits a plan draft, or the Later tab's ideas, as lines of Markdown: its lines, the
+// caret's line and column in them (in runes), and whether keys go to it. Every change is saved at once.
+type MarkdownEditor struct {
 	File        string
 	Lines       []string
 	CaretLine   int
@@ -134,27 +134,27 @@ type DraftEditor struct {
 }
 
 // OpenIdeasEditor edits the ideas in dir, the caret on caretFile's idea, else on the empty line after them.
-func OpenIdeasEditor(dir, caretFile string) *DraftEditor {
+func OpenIdeasEditor(dir, caretFile string) *MarkdownEditor {
 	list := later.NewList(dir)
 	lines, caret := list.Read(caretFile, 0, 0)
-	return &DraftEditor{
+	return &MarkdownEditor{
 		File: dir, Lines: lines, CaretLine: caret.Line, CaretColumn: caret.Column, HasFocus: true, GoalColumn: -1, EmptyHint: EmptyLaterText,
 		save: func(lines []string) { list.Save(lines) }, ideas: list,
 	}
 }
 
 // ReadIfChanged reads the ideas again if another writer added, moved or wrote one, keeping the caret on its idea.
-func (e *DraftEditor) ReadIfChanged() {
+func (e *MarkdownEditor) ReadIfChanged() {
 	lines, caret := e.ideas.ReadIfChanged(e.Lines, later.Caret{Line: e.CaretLine, Column: e.CaretColumn})
 	e.Lines, e.CaretLine, e.CaretColumn = lines, caret.Line, caret.Column
 }
 
 // CaretIdeaFile is the file of the idea the caret is in, "" on a blank line.
-func (e *DraftEditor) CaretIdeaFile() string { return e.ideas.FileAt(e.Lines, e.CaretLine) }
+func (e *MarkdownEditor) CaretIdeaFile() string { return e.ideas.FileAt(e.Lines, e.CaretLine) }
 
-func (e *DraftEditor) IsIdeas() bool { return e.ideas != nil }
+func (e *MarkdownEditor) EditsIdeas() bool { return e.ideas != nil }
 
-func OpenDraftEditor(file string) *DraftEditor {
+func OpenDraftEditor(file string) *MarkdownEditor {
 	var lines []string
 	if text, err := os.ReadFile(file); err == nil {
 		lines = splitLines(string(text))
@@ -162,7 +162,7 @@ func OpenDraftEditor(file string) *DraftEditor {
 	if len(lines) == 0 {
 		lines = []string{""}
 	}
-	editor := &DraftEditor{File: file, Lines: lines, HasFocus: true, GoalColumn: -1, EmptyHint: EmptyDraftHint}
+	editor := &MarkdownEditor{File: file, Lines: lines, HasFocus: true, GoalColumn: -1, EmptyHint: EmptyDraftHint}
 	editor.CaretLine, editor.CaretColumn = len(lines)-1, runeCount(lines[len(lines)-1])
 	editor.save = func(lines []string) {
 		// A draft with nothing in it has no file, and uses up no number.
@@ -177,9 +177,9 @@ func OpenDraftEditor(file string) *DraftEditor {
 
 func runeCount(text string) int { return len([]rune(text)) }
 
-func (e *DraftEditor) line() []rune { return []rune(e.Lines[e.CaretLine]) }
+func (e *MarkdownEditor) line() []rune { return []rune(e.Lines[e.CaretLine]) }
 
-func (e *DraftEditor) inCode(index int) bool {
+func (e *MarkdownEditor) inCode(index int) bool {
 	fences := 0
 	for _, source := range e.Lines[:index] {
 		if plans.FencePattern.MatchString(source) {
@@ -189,12 +189,12 @@ func (e *DraftEditor) inCode(index int) bool {
 	return fences%2 == 1
 }
 
-func (e *DraftEditor) rowSpans(index, width int) [][2]int {
+func (e *MarkdownEditor) rowSpans(index, width int) [][2]int {
 	first, rest := editorTextIndents(e.Lines[index])
 	return wrapSpans([]rune(e.Lines[index]), width-first, width-rest)
 }
 
-func (e *DraftEditor) caretLineRows(width int) ([][2]int, int) {
+func (e *MarkdownEditor) caretLineRows(width int) ([][2]int, int) {
 	spans := e.rowSpans(e.CaretLine, width)
 	for i, span := range spans {
 		if span[0] <= e.CaretColumn && e.CaretColumn < span[1] {
@@ -204,18 +204,18 @@ func (e *DraftEditor) caretLineRows(width int) ([][2]int, int) {
 	return spans, len(spans) - 1
 }
 
-func (e *DraftEditor) caretScreenColumn(width int) int {
+func (e *MarkdownEditor) caretScreenColumn(width int) int {
 	spans, row := e.caretLineRows(width)
 	first, rest := editorTextIndents(e.Lines[e.CaretLine])
 	indent := first
 	if row > 0 {
 		indent = rest
 	}
-	return indent + Width(string(e.line()[spans[row][0]:e.CaretColumn]))
+	return indent + DisplayWidth(string(e.line()[spans[row][0]:e.CaretColumn]))
 }
 
 // PlaceCaret puts the caret on the line's row row (counted from the end when negative) at screen column.
-func (e *DraftEditor) PlaceCaret(index, row, column, width int) {
+func (e *MarkdownEditor) PlaceCaret(index, row, column, width int) {
 	spans := e.rowSpans(index, width)
 	if row >= 0 {
 		row = max(min(row, len(spans)-1), 0)
@@ -233,15 +233,15 @@ func (e *DraftEditor) PlaceCaret(index, row, column, width int) {
 	}
 	runes := []rune(e.Lines[index])
 	offset, used := start, 0
-	for offset < end && used+Width(string(runes[offset])) <= column-first {
-		used += Width(string(runes[offset]))
+	for offset < end && used+DisplayWidth(string(runes[offset])) <= column-first {
+		used += DisplayWidth(string(runes[offset]))
 		offset++
 	}
 	e.CaretLine, e.CaretColumn = index, min(max(offset, start), last)
 }
 
-func (e *DraftEditor) Layout(width int, titlePrefix string) EditorLayout {
-	layout := EditorLayout{CaretLineRuns: map[int][]Run{}}
+func (e *MarkdownEditor) Layout(width int, titlePrefix string) EditorLayout {
+	layout := EditorLayout{CaretLineRuns: map[int][]StyledRun{}}
 	for index, source := range e.Lines {
 		inCode := e.inCode(index)
 		if index == e.CaretLine && e.HasFocus {
@@ -256,13 +256,13 @@ func (e *DraftEditor) Layout(width int, titlePrefix string) EditorLayout {
 				if row > 0 {
 					column = rest
 				}
-				var runs []Run
+				var runs []StyledRun
 				for offset := span[0]; offset < span[1]; {
 					end := offset + 1
 					for end < span[1] && attrs[end] == attrs[offset] {
 						end++
 					}
-					runs = append(runs, Run{column + Width(string(runes[span[0]:offset])), string(runes[offset:end]), attrs[offset]})
+					runs = append(runs, StyledRun{column + DisplayWidth(string(runes[span[0]:offset])), string(runes[offset:end]), attrs[offset]})
 					offset = end
 				}
 				layout.CaretLineRuns[len(layout.Rows)] = runs
@@ -320,23 +320,23 @@ func (e *DraftEditor) Layout(width int, titlePrefix string) EditorLayout {
 		row := slices.Index(layout.LineOfRow, e.CaretLine)
 		for i, run := range layout.CaretLineRuns[row] {
 			if run.Column == 2 && strings.HasPrefix(run.Text, "-") {
-				layout.CaretLineRuns[row][i] = Run{2, "•" + run.Text[1:], 0}
+				layout.CaretLineRuns[row][i] = StyledRun{2, "•" + run.Text[1:], 0}
 			}
 		}
 	}
 	return layout
 }
 
-func (e *DraftEditor) afterEdit() {
+func (e *MarkdownEditor) afterEdit() {
 	e.GoalColumn = -1
 	e.save(e.Lines)
 }
 
-func (e *DraftEditor) setLine(text []rune, caret int) {
+func (e *MarkdownEditor) setLine(text []rune, caret int) {
 	e.Lines[e.CaretLine], e.CaretColumn = string(text), caret
 }
 
-func (e *DraftEditor) Insert(text string) {
+func (e *MarkdownEditor) Insert(text string) {
 	if e.ideas != nil && e.Lines[e.CaretLine] == "" && strings.TrimSpace(text) != "" {
 		// Typed on an empty line at the margin, it starts an idea, a bullet like the rest.
 		e.Lines[e.CaretLine], e.CaretColumn = "- ", 2
@@ -346,7 +346,7 @@ func (e *DraftEditor) Insert(text string) {
 	e.afterEdit()
 }
 
-func (e *DraftEditor) Enter() {
+func (e *MarkdownEditor) Enter() {
 	if e.ideas != nil {
 		e.enterIdea()
 		return
@@ -411,11 +411,11 @@ func incremented(number string) string {
 	return strconv.Itoa(value + 1)
 }
 
-func (e *DraftEditor) joinNext() {
+func (e *MarkdownEditor) joinNext() {
 	e.Lines = slices.Concat(e.Lines[:e.CaretLine], []string{e.Lines[e.CaretLine] + e.Lines[e.CaretLine+1]}, e.Lines[e.CaretLine+2:])
 }
 
-func (e *DraftEditor) Backspace() {
+func (e *MarkdownEditor) Backspace() {
 	if source := e.Lines[e.CaretLine]; e.ideas != nil && e.CaretColumn == 2 && strings.HasPrefix(source, "- ") {
 		// Just after the bullet: the line joins the one above, bullet and all.
 		if e.CaretLine > 0 {
@@ -437,7 +437,7 @@ func (e *DraftEditor) Backspace() {
 	e.afterEdit()
 }
 
-func (e *DraftEditor) Delete() {
+func (e *MarkdownEditor) Delete() {
 	source := e.line()
 	if e.CaretColumn < len(source) {
 		e.setLine(slices.Concat(source[:e.CaretColumn], source[e.CaretColumn+1:]), e.CaretColumn)
@@ -447,7 +447,7 @@ func (e *DraftEditor) Delete() {
 	e.afterEdit()
 }
 
-func (e *DraftEditor) DeleteWord() {
+func (e *MarkdownEditor) DeleteWord() {
 	if e.CaretColumn == 0 {
 		e.Backspace()
 		return
@@ -469,7 +469,7 @@ func lastSpace(runes []rune) int {
 }
 
 // KillLine deletes the rest of the line, or with nothing after the caret, joins the next line to it.
-func (e *DraftEditor) KillLine() {
+func (e *MarkdownEditor) KillLine() {
 	source := e.line()
 	if e.CaretColumn < len(source) {
 		e.setLine(source[:e.CaretColumn], e.CaretColumn)
@@ -479,7 +479,7 @@ func (e *DraftEditor) KillLine() {
 	e.afterEdit()
 }
 
-func (e *DraftEditor) Indent(outdent bool) {
+func (e *MarkdownEditor) Indent(outdent bool) {
 	source := e.Lines[e.CaretLine]
 	if !plans.ListItemStartPattern.MatchString(source) {
 		if !outdent {
@@ -496,7 +496,7 @@ func (e *DraftEditor) Indent(outdent bool) {
 	e.afterEdit()
 }
 
-func (e *DraftEditor) MoveHorizontally(step int, byWord bool) {
+func (e *MarkdownEditor) MoveHorizontally(step int, byWord bool) {
 	e.GoalColumn = -1
 	source := e.line()
 	switch {
@@ -523,7 +523,7 @@ func (e *DraftEditor) MoveHorizontally(step int, byWord bool) {
 }
 
 // MoveVertically moves the caret a row up or down as drawn, keeping its column; false at the first or last row.
-func (e *DraftEditor) MoveVertically(step, width int) bool {
+func (e *MarkdownEditor) MoveVertically(step, width int) bool {
 	spans, row := e.caretLineRows(width)
 	column := e.GoalColumn
 	if column < 0 {
@@ -545,7 +545,7 @@ func (e *DraftEditor) MoveVertically(step, width int) bool {
 	return true
 }
 
-func (e *DraftEditor) CaretToRowStartOrEnd(end bool, width int) {
+func (e *MarkdownEditor) CaretToRowStartOrEnd(end bool, width int) {
 	e.GoalColumn = -1
 	spans, row := e.caretLineRows(width)
 	switch {
@@ -559,7 +559,7 @@ func (e *DraftEditor) CaretToRowStartOrEnd(end bool, width int) {
 }
 
 // Press handles an editing key; false for a key that isn't one, left to the rest of the pane.
-func (e *DraftEditor) Press(key Key, width, page int) bool {
+func (e *MarkdownEditor) Press(key Key, width, page int) bool {
 	switch {
 	case key.IsEnter():
 		e.Enter()
@@ -602,7 +602,7 @@ func (e *DraftEditor) Press(key Key, width, page int) bool {
 }
 
 // enterIdea starts the next idea, or the next detail of one, after the caret.
-func (e *DraftEditor) enterIdea() {
+func (e *MarkdownEditor) enterIdea() {
 	source := e.line()
 	column := e.CaretColumn
 	detail := len(source) > 0 && unicode.IsSpace(source[0])

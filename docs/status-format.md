@@ -24,7 +24,7 @@ An option before any question becomes a question.
 
 ### An item that says nothing waits
 
-A question that only says nothing waits is left out, with its options. Agents write one, though the rules say to leave the section empty. It is matched whole, in any case, by `NOTHING_WAITS_PATTERN`:
+A question that only says nothing waits is left out, with its options. Agents write one, though the rules say to leave the section empty. It is matched whole, in any case, by `nothingWaitsPattern` in `internal/status`:
 
 - one of `nothing`, `none`, `n/a`, `na`, or `no` with `question`, `questions`, `blocker`, `blockers`, `input`, `decision`, `decisions` or `action`, then optionally `needed` or `required`;
 - then any number of `at the moment`, `right now`, `for now`, `yet`, `so far`, `currently`, `at this time`, `pending`, `needed`, `required`, `waiting`, `to do`, `from you`;

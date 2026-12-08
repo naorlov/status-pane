@@ -104,9 +104,9 @@ func withoutControlCharacters(text string) string {
 	}, text)
 }
 
-// SessionTitle follows a session's title: Claude Code's from its transcript, where a /rename
+// SessionTitleReader follows a session's title: Claude Code's from its transcript, where a /rename
 // overrides the one it generates; Kimi Code's from the session's state.json.
-type SessionTitle struct {
+type SessionTitleReader struct {
 	SessionID string
 	IsKimi    bool
 	// TranscriptPath is the Claude Code session's transcript, "" until it is found.
@@ -116,7 +116,7 @@ type SessionTitle struct {
 	customTitle      string
 }
 
-func (t *SessionTitle) Read() string {
+func (t *SessionTitleReader) Read() string {
 	if t.IsKimi {
 		return withoutControlCharacters(ReadKimiSessionState(t.SessionID).Title)
 	}

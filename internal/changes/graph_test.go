@@ -104,8 +104,8 @@ func TestGraphContinuationCarriesTheGraphsLinesDown(t *testing.T) {
 			t.Errorf("GraphContinuation(%q) = %q, want %q", source, got, want)
 		}
 	}
-	if !GraphRowPattern.MatchString("│ x") || GraphRowPattern.MatchString(" │ x") {
-		t.Error("GraphRowPattern")
+	if !CommitGraphRowPattern.MatchString("│ x") || CommitGraphRowPattern.MatchString(" │ x") {
+		t.Error("CommitGraphRowPattern")
 	}
 }
 

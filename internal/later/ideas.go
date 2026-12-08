@@ -22,9 +22,9 @@ const (
 	Directory = "later"
 	// DroppedDirectory, under a repo's ideas, holds those /drop or emptying a bullet moved out of the list.
 	DroppedDirectory = "dropped"
-	// OldStashDirectory is where /stash kept drafts before the Later tab, under Claude Code's project
-	// directory; MoveOldStash moves them into the Later list.
-	OldStashDirectory = "plan-drafts"
+	// LegacyPlanDraftsDirectory is where /stash kept drafts before the Later tab, under Claude Code's project
+	// directory; MoveLegacyPlanDrafts moves them into the Later list.
+	LegacyPlanDraftsDirectory = "plan-drafts"
 )
 
 var (
@@ -64,10 +64,10 @@ func git(root string, args ...string) string {
 	return string(out)
 }
 
-// MoveOldStash moves the drafts /stash kept in projectDir before the Later tab into the list, the
+// MoveLegacyPlanDrafts moves the drafts /stash kept in projectDir before the Later tab into the list, the
 // oldest first, so the list keeps their order.
-func MoveOldStash(projectDir, ideasDir string) error {
-	stash := filepath.Join(projectDir, OldStashDirectory)
+func MoveLegacyPlanDrafts(projectDir, ideasDir string) error {
+	stash := filepath.Join(projectDir, LegacyPlanDraftsDirectory)
 	type written struct {
 		file string
 		at   time.Time
@@ -178,9 +178,9 @@ func DropIdea(file string) error {
 	return err
 }
 
-// IdeaNameFile is kept beside a draft Ctrl+A made from an idea: the idea's name, so /discard or
-// /stash puts it back under it.
-func IdeaNameFile(draft string) string {
+// DraftIdeaNamePath is where the file beside a draft Ctrl+A made from an idea is kept: it holds the
+// idea's name, so /discard or /stash puts it back under it.
+func DraftIdeaNamePath(draft string) string {
 	return draft + ".idea"
 }
 

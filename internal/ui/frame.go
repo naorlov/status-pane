@@ -41,7 +41,7 @@ type frame struct {
 	numbered      bool
 	numberedItems []string
 	openQuestions []status.Question
-	render        StatusRender
+	render        RenderedStatus
 	body          []Row
 	sources       []int
 	shown         []ShownRow
@@ -83,8 +83,8 @@ func tabBar(current string, waiting map[string]int, focused bool) (HeaderRow, []
 			}
 		}
 		segments = append(segments, Segment{label, attr})
-		spans = append(spans, tabSpan{column, column + Width(label), tab})
-		column += Width(label)
+		spans = append(spans, tabSpan{column, column + DisplayWidth(label), tab})
+		column += DisplayWidth(label)
 	}
 	return segments, spans
 }
@@ -209,7 +209,7 @@ func (m *Model) render() {
 			pickedOptions[question] = PickedOption{option, r.mark, r.attr, r.marginNote}
 			continue
 		}
-		for item, words := range WordsByItem(r.text) {
+		for item, words := range CommentByItem(r.text) {
 			requestLinesByItem[item] = append(requestLinesByItem[item], RequestLine{r.mark + " " + words, r.attr, r.marginNote})
 		}
 	}
@@ -281,7 +281,7 @@ func (m *Model) render() {
 		if len(commentRows) > 0 {
 			runes := []rune(m.line.Draft)
 			lineStart := m.line.Cursor / draftWidth * draftWidth
-			cursorRow, cursorX = draftAt, LabelGutterWidth+draftIndent+MarkWidth+Width(string(runes[lineStart:m.line.Cursor]))
+			cursorRow, cursorX = draftAt, LabelGutterWidth+draftIndent+MarkWidth+DisplayWidth(string(runes[lineStart:m.line.Cursor]))
 		}
 	}
 	m.line.ShortQuotes = map[string]string{}
@@ -298,12 +298,12 @@ func (m *Model) render() {
 			continue
 		}
 		namesShown, namesPlanLine := false, false
-		for item := range WordsByItem(r.text) {
+		for item := range CommentByItem(r.text) {
 			namesShown = namesShown || shownItems[item]
 			namesPlanLine = namesPlanLine || planLines[item]
 		}
 		if !namesShown && !namesPlanLine {
-			unplaced = append(unplaced, request{AsTyped(r.text, shownItems), r.mark, r.attr, r.marginNote})
+			unplaced = append(unplaced, request{WithoutExpansions(r.text, shownItems), r.mark, r.attr, r.marginNote})
 		}
 	}
 	rowWidth := width - 3
@@ -438,7 +438,7 @@ func (m *Model) render() {
 	case !typingInline:
 		runes := []rune(m.line.Draft)
 		row := m.line.Cursor / rowWidth
-		screen.Move(height-2-len(draftRows)+row, 2+Width(string(runes[row*rowWidth:m.line.Cursor])))
+		screen.Move(height-2-len(draftRows)+row, 2+DisplayWidth(string(runes[row*rowWidth:m.line.Cursor])))
 	default:
 		y := slices.IndexFunc(f.shown, func(row ShownRow) bool { return row.Index == cursorRow })
 		if y < 0 {
@@ -476,13 +476,13 @@ func showLinks(screen *Screen, pieces []LinkPiece, rows int) []shownLink {
 				add(piece.Y, start, column-start, piece.URL)
 				start = -1
 			}
-			column += Width(grapheme)
+			column += DisplayWidth(grapheme)
 		}
 	}
 	for y := range rows {
 		text := []rune(screen.Text(y))
 		for _, link := range URLsIn(string(text)) {
-			x, n := Width(string(text[:link.Start])), Width(string(text[link.Start:link.End]))
+			x, n := DisplayWidth(string(text[:link.Start])), DisplayWidth(string(text[link.Start:link.End]))
 			if !slices.ContainsFunc(shown, func(s shownLink) bool { return s.y == y && s.x < x+n && x < s.x+s.n }) && !covered[[2]int{y, x}] {
 				add(y, x, n, link.URL)
 			}

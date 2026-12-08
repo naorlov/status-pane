@@ -7,8 +7,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// Width is how many columns text takes on screen.
-func Width(text string) int { return ansi.StringWidth(text) }
+// DisplayWidth is how many columns text takes on screen.
+func DisplayWidth(text string) int { return ansi.StringWidth(text) }
 
 func isWrapSpace(r rune) bool {
 	return r == ' ' || r == '\t' || r == '\n' || r == '\v' || r == '\f' || r == '\r'
@@ -104,7 +104,7 @@ func isBlank(chunk []rune) bool {
 	return true
 }
 
-func runesWidth(chunk []rune) int { return Width(string(chunk)) }
+func runesWidth(chunk []rune) int { return DisplayWidth(string(chunk)) }
 
 // Wrap breaks text into rows of at most width columns, as Python's textwrap.wrap does: whitespace
 // becomes spaces, rows after the first start with subsequentIndent, a word too long for a row is
@@ -130,7 +130,7 @@ func Wrap(text string, width int, subsequentIndent string) []string {
 		if len(lines) > 0 {
 			indent = subsequentIndent
 		}
-		room := width - Width(indent)
+		room := width - DisplayWidth(indent)
 		// A row starts with no whitespace, except the text's first.
 		if isBlank(chunks[len(chunks)-1]) && len(lines) > 0 {
 			chunks = chunks[:len(chunks)-1]

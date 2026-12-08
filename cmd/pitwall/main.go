@@ -85,7 +85,7 @@ func view(sessionID string) int {
 		fmt.Fprintln(os.Stderr, "pitwall:", err)
 		return 1
 	}
-	if err := model.Restart(); err != nil {
+	if err := model.RestartIfReloadRequested(); err != nil {
 		fmt.Fprintln(os.Stderr, "pitwall: /dev-update:", err)
 		return 1
 	}

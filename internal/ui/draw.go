@@ -182,11 +182,11 @@ func drawMarginNote(screen *Screen, y int, marginNote string, attr Attr) {
 }
 
 func rightJustify(text string, width int) string {
-	return strings.Repeat(" ", max(width-Width(text), 0)) + text
+	return strings.Repeat(" ", max(width-DisplayWidth(text), 0)) + text
 }
 
 func leftJustify(text string, width int) string {
-	return text + strings.Repeat(" ", max(width-Width(text), 0))
+	return text + strings.Repeat(" ", max(width-DisplayWidth(text), 0))
 }
 
 // LinkPiece is a piece of a URL drawn on the screen, at row Y from column X.
@@ -199,15 +199,17 @@ type LinkPiece struct {
 type DrawOptions struct {
 	// A line's closing +/− counts drawn green and red, as the changes view has them.
 	ColourCounts bool
-	// Columns left of the body, for a panel beside it.
-	Left int
+	// Columns left of the body, for the list beside it: the Changes tab's files, or the list of plans.
+	ListWidth int
 	// Each short hash with that many of its first characters bold.
 	UniquePrefixLengths map[string]int
 	// Gets each piece of a URL drawn.
 	LinkPieces *[]LinkPiece
 }
 
-func columnOf(runes []rune, index int) int { return Width(string(runes[:min(index, len(runes))])) }
+func columnOf(runes []rune, index int) int {
+	return DisplayWidth(string(runes[:min(index, len(runes))]))
+}
 
 // Draw draws the body from row scroll between the fixed header rows and the fixed rows at the
 // bottom, with the rows VisibleRows pins, and returns the rows drawn.
@@ -227,11 +229,11 @@ func Draw(screen *Screen, body []Row, bottom []BottomRow, scroll int, headerRows
 			if x < width-1 {
 				screen.AddNStr(y, x, part.Text, width-1-x, part.Attr)
 			}
-			x += Width(part.Text)
+			x += DisplayWidth(part.Text)
 		}
 	}
 	shown, nextHidden := VisibleRows(body, scroll, height-len(bottom)-len(headerRows))
-	gutter := options.Left + LabelGutterWidth
+	gutter := options.ListWidth + LabelGutterWidth
 	for i, row := range shown {
 		y := len(headerRows) + i
 		// The indent, and the mark of an underlined line, are drawn without the underline: under a
@@ -251,7 +253,7 @@ func Draw(screen *Screen, body []Row, bottom []BottomRow, scroll int, headerRows
 		}
 		plain := string(text[:min(plainWidth, len(text))])
 		screen.AddNStr(y, gutter, plain, max(width-gutter-1, 0), row.Attr&^Underline)
-		plainColumns := Width(plain)
+		plainColumns := DisplayWidth(plain)
 		screen.AddNStr(y, gutter+plainColumns, string(text[min(plainWidth, len(text)):]), max(width-gutter-1-plainColumns, 0), row.Attr)
 		drawChangedSpans(screen, y, gutter, width, spansText, row.Attr)
 		textString := string(text)
@@ -259,7 +261,7 @@ func Draw(screen *Screen, body []Row, bottom []BottomRow, scroll int, headerRows
 			drawSideBySideColours(screen, y, gutter, width, text, row.Attr)
 		} else if options.ColourCounts && counts != nil {
 			for group, pair := range map[int]int{1: AddedColor, 2: ContradictedColor} {
-				x := gutter + Width(textString[:counts[2*group]])
+				x := gutter + DisplayWidth(textString[:counts[2*group]])
 				if x < width-1 {
 					screen.AddNStr(y, x, textString[counts[2*group]:counts[2*group+1]], width-1-x, row.Attr.WithPair(pair))
 				}
@@ -268,23 +270,23 @@ func Draw(screen *Screen, body []Row, bottom []BottomRow, scroll int, headerRows
 		if options.UniquePrefixLengths != nil {
 			for _, found := range shortHashPattern.FindAllStringIndex(textString, -1) {
 				hash := textString[found[0]:found[1]]
-				x := gutter + Width(textString[:found[0]])
+				x := gutter + DisplayWidth(textString[:found[0]])
 				if length := options.UniquePrefixLengths[hash]; length > 0 && x < width-1 {
 					screen.AddNStr(y, x, hash[:min(length, len(hash))], width-1-x, row.Attr|Bold)
 				}
 			}
 		}
 		if row.Label != "" {
-			screen.AddStr(y, options.Left, rightJustify(row.Label, LabelGutterWidth-1), Pair(ItemNumberColor))
+			screen.AddStr(y, options.ListWidth, rightJustify(row.Label, LabelGutterWidth-1), Pair(ItemNumberColor))
 		}
 		drawMarginNote(screen, y, row.MarginNote, Dim)
 	}
 	// The scroll arrows give way to a label that fills the gutter.
-	if scroll > 0 && len(shown) > 0 && Width(shown[0].Label) < LabelGutterWidth-1 {
-		screen.AddStr(len(headerRows), options.Left, "↑", Dim)
+	if scroll > 0 && len(shown) > 0 && DisplayWidth(shown[0].Label) < LabelGutterWidth-1 {
+		screen.AddStr(len(headerRows), options.ListWidth, "↑", Dim)
 	}
-	if nextHidden < len(body) && len(shown) > 0 && Width(shown[len(shown)-1].Label) < LabelGutterWidth-1 {
-		screen.AddStr(len(headerRows)+len(shown)-1, options.Left, "↓", Dim)
+	if nextHidden < len(body) && len(shown) > 0 && DisplayWidth(shown[len(shown)-1].Label) < LabelGutterWidth-1 {
+		screen.AddStr(len(headerRows)+len(shown)-1, options.ListWidth, "↓", Dim)
 	}
 	for i, row := range bottom {
 		y := height - len(bottom) + i
@@ -310,7 +312,7 @@ func drawChangedSpans(screen *Screen, y, gutter, width int, spansText string, at
 			return
 		}
 		before := withoutSpanMarks(spansText[:start])
-		x := gutter + Width(before)
+		x := gutter + DisplayWidth(before)
 		if x < width-1 {
 			screen.AddNStr(y, x, spansText[start+1:start+end], width-1-x, (attr&^Dim|Bold)^Reverse)
 		}

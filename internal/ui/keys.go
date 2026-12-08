@@ -1,19 +1,12 @@
 package ui
 
 import (
-	"encoding/json"
 	"math"
-	"os"
-	"os/exec"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"unicode/utf8"
-
-	tea "charm.land/bubbletea/v2"
 
 	"pitwall/internal/status"
 )
@@ -115,7 +108,7 @@ func (m *Model) press(key Key) {
 		}
 	case m.answerBox != nil && len(m.answerBox.Options) > 0 && key.Is("up", "down"):
 		MoveChoice(m.line, f.numberedItems, m.answerBox, direction(key))
-	case m.answerBox != nil && len(m.answerBox.Options) > 0 && m.answerBox.OptionReference == nil && key.IsEnter():
+	case m.answerBox != nil && len(m.answerBox.Options) > 0 && m.answerBox.OptionReferenceSpan == nil && key.IsEnter():
 		before := strings.TrimRight(m.line.before(), " \t") + " " + m.answerBox.Options[m.answerBox.Choice]
 		m.line.Draft, m.line.Cursor = before+m.line.after(), utf8.RuneCountInString(before)
 		m.line.Press(key, f.numberedItems)
@@ -268,163 +261,4 @@ func (m *Model) run(command string) {
 		}
 	}
 	m.line.Clear()
-}
-
-// reloadState is what the pane shows, kept across /dev-update, which restarts it on its current code.
-type reloadState struct {
-	Tab                string          `json:"tab"`
-	Scroll             int             `json:"scroll"`
-	SelectingIn        map[string]bool `json:"selecting_in"`
-	SelectedKey        string          `json:"selected_key"`
-	CentredScrolling   bool            `json:"centred_scrolling"`
-	NotifyLevel        string          `json:"notify_level"`
-	ReviewInStatus     bool            `json:"review_in_status"`
-	OpenedFolds        []string        `json:"opened_folds"`
-	PlanWasUnderReview bool            `json:"plan_was_under_review"`
-}
-
-const reloadStateVariable = "PITWALL_RELOAD_STATE"
-
-// reload quits, for the binary to start again in its place, with what the pane shows in the environment.
-func (m *Model) reload() {
-	saved := reloadState{m.tab, m.scroll, m.selectingIn, m.selectedKey, m.centredScrolling, m.notifyLevel, m.reviewInStatus, nil, m.planWasUnderReview}
-	for fold := range m.openedFolds {
-		saved.OpenedFolds = append(saved.OpenedFolds, fold)
-	}
-	data, _ := json.Marshal(saved)
-	m.reloadWith = string(data)
-	m.quitting = true
-}
-
-func (m *Model) restore() {
-	text := os.Getenv(reloadStateVariable)
-	os.Unsetenv(reloadStateVariable)
-	var saved reloadState
-	if text == "" || json.Unmarshal([]byte(text), &saved) != nil {
-		return
-	}
-	m.tab, m.scroll, m.selectedKey, m.centredScrolling = saved.Tab, saved.Scroll, saved.SelectedKey, saved.CentredScrolling
-	m.notifyLevel, m.reviewInStatus, m.planWasUnderReview = saved.NotifyLevel, saved.ReviewInStatus, saved.PlanWasUnderReview
-	for tab, selecting := range saved.SelectingIn {
-		m.selectingIn[tab] = selecting
-	}
-	for _, fold := range saved.OpenedFolds {
-		m.openedFolds[fold] = true
-	}
-	if indexOf(Tabs, m.tab) < 0 {
-		m.tab = "Status"
-	}
-	m.scrollToSelection = true
-}
-
-// Restart starts the binary again in this process, as /dev-update asked, once the program has given back the terminal.
-func (m *Model) Restart() error {
-	if m.reloadWith == "" {
-		return nil
-	}
-	executable, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	os.Setenv(reloadStateVariable, m.reloadWith)
-	return syscall.Exec(executable, os.Args, os.Environ())
-}
-
-func (m *Model) mouse(msg tea.MouseMsg) {
-	f := &m.frame
-	mouse := msg.Mouse()
-	urlAt := func() string {
-		for _, link := range f.links {
-			if link.y == mouse.Y && link.x <= mouse.X && mouse.X < link.x+link.n {
-				return link.url
-			}
-		}
-		return ""
-	}
-	switch msg.(type) {
-	case tea.MouseWheelMsg:
-		switch mouse.Button {
-		case tea.MouseWheelUp:
-			m.scroll -= 3
-		case tea.MouseWheelDown:
-			m.scroll += 3
-		}
-		return
-	case tea.MouseReleaseMsg:
-		// A link opens on a release where it was pressed.
-		if url := urlAt(); url != "" && m.opener != "" && m.pressedLink != nil && *m.pressedLink == (pressedLink{url, mouse.Y, mouse.X}) {
-			openLink(m.opener, url)
-		}
-		m.pressedLink = nil
-		return
-	case tea.MouseClickMsg:
-		if mouse.Button != tea.MouseLeft {
-			return
-		}
-		if url := urlAt(); url != "" && m.opener != "" {
-			m.pressedLink = &pressedLink{url, mouse.Y, mouse.X}
-			return
-		}
-	default:
-		return
-	}
-	if mouse.Y == 0 {
-		for _, span := range f.tabSpans {
-			if span.start <= mouse.X && mouse.X < span.end {
-				m.setTab(span.tab)
-			}
-		}
-	}
-	row := mouse.Y - f.headerRows
-	if row < 0 || row >= len(f.shown) || f.shown[row].Index < 0 {
-		return
-	}
-	clickedText := strings.TrimSpace(f.shown[row].Text)
-	if clickedText == "" {
-		return
-	}
-	clickedKey, clicked := f.render.SelectableByLine[f.sources[f.shown[row].Index]]
-	if clicked {
-		m.selectedKey, m.selectingIn[m.tab] = clickedKey, true
-	}
-	// A row that a long step wraps onto is the start of that step's line only on its first row.
-	for line, fold := range f.render.FoldKeyByLine {
-		if !strings.HasPrefix(line, clickedText) {
-			continue
-		}
-		m.openedFolds[fold] = !m.openedFolds[fold]
-		if !m.openedFolds[fold] {
-			delete(m.openedFolds, fold)
-		}
-		if clicked {
-			// The fold's line and its first step take each other's place, and the selection goes with them.
-			m.selectedKey = status.FoldSelectionKey(fold)
-			if m.openedFolds[fold] {
-				m.selectedKey = fold
-			}
-		}
-		break
-	}
-}
-
-// linkOpener is the command that opens a link in the browser, when the pane runs on the machine the
-// user sits at: not over SSH, and on Linux only with a display.
-func linkOpener() string {
-	switch {
-	case os.Getenv("SSH_CONNECTION") != "":
-		return ""
-	case runtime.GOOS == "darwin":
-		return "open"
-	case os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != "":
-		return "xdg-open"
-	}
-	return ""
-}
-
-func openLink(opener, url string) {
-	command := exec.Command(opener, url)
-	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if command.Start() == nil {
-		go command.Wait()
-	}
 }
