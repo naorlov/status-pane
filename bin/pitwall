@@ -735,7 +735,7 @@ def plan_line_spans(text: str, join_wrapped: bool = True) -> list[tuple[str, boo
 
 def starts_block(source: str) -> bool:
     """Whether a line starts something of its own in Markdown, rather than continuing the paragraph above it."""
-    return bool(HEADING_PATTERN.match(source) or LIST_ITEM_PATTERN.match(source) or source.lstrip().startswith((">", "|")) or GRAPH_ROW_PATTERN.match(source))
+    return bool(HEADING_PATTERN.match(source) or LIST_ITEM_START_PATTERN.match(source) or source.lstrip().startswith((">", "|")) or GRAPH_ROW_PATTERN.match(source))
 
 
 def accepts_continuation(previous: str) -> bool:
@@ -1137,6 +1137,8 @@ def style_plan_line(source: str, in_code: bool) -> tuple[str, int]:
         indent, box, text = item.groups()
         mark = "•" if box is None else "○" if box == " " else "✓"
         return f"  {indent}{mark} {text}", curses.A_DIM if mark == "✓" else 0
+    if LIST_ITEM_START_PATTERN.match(source):
+        return "  " + source.rstrip(), 0
     if source.startswith(">"):
         return "  │ " + source[1:].strip(), curses.A_DIM
     if GRAPH_ROW_PATTERN.match(source):

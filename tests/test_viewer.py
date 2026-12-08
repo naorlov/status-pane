@@ -1332,6 +1332,18 @@ def test_a_plan_paragraph_wrapped_over_lines_shows_as_one_line(home: Path) -> No
         pane.close()
 
 
+def test_a_numbered_plan_list_shows_one_item_per_line(home: Path) -> None:
+    write_steps(home, 2)
+    pane = Pane(home)
+    try:
+        status_file(home).with_suffix(".plan").write_text("# Plan\n\n1. one\n2. two\n   more\n3. three\n")
+        text = pane.wait_for(lambda text: "Under review · Plan" in text)
+        lines = [line.strip() for line in text.splitlines()]
+        assert {"1. one", "2. two more", "3. three"} <= set(lines)
+    finally:
+        pane.close()
+
+
 def test_slash_pause_asks_for_a_pause_and_slash_resume_ends_it(pane: Pane, home: Path) -> None:
     pause = status_file(home).with_suffix(".pause")
     pane.type("/pause")
