@@ -84,8 +84,10 @@ moves on to the bottom. Without it, the text scrolls only when the selected line
 
 ## Notifications
 
-The pane rings the terminal's bell, and on macOS shows a notification, when Claude asks a new
-question under Waiting on you or writes a plan for review. `/notify` steps through: questions only,
+The pane rings the terminal's bell, and shows a notification, when Claude asks a new question under
+Waiting on you or writes a plan for review. In Rex the notification is Rex's own, asked for with an
+OSC 777 escape, so it shows only while Rex's setting lets programs send notifications; elsewhere on
+macOS, and in tmux inside Rex, it comes from `osascript`. `/notify` steps through: questions only,
 then also when Claude stops with steps left, then off. `PITWALL_NOTIFY` sets where a new pane
 starts: `questions` (the default), `all` or `off`.
 

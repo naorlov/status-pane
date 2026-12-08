@@ -1584,6 +1584,37 @@ def test_a_new_question_or_plan_is_notified_and_slash_notify_turns_it_off(home: 
         pane.close()
 
 
+def test_in_rex_a_new_question_is_notified_through_the_terminal_not_osascript(home: Path) -> None:
+    write_steps(home, 2)
+    notified = home / "notified"
+    fake_command(home, "osascript", f'echo "$2" >> {shlex.quote(str(notified))}')
+    fake_command(home, "rex", "exit 1")
+    pid, terminal = pty.fork()
+    if pid == 0:
+        fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 80, 0, 0))
+        os.environ.update(HOME=str(home), PATH=f"{home / 'bin'}:{os.environ['PATH']}", TERM="xterm-256color", REX_BLOCK="block:pane", PITWALL_NOTIFY="questions")
+        for name in ("XDG_STATE_HOME", "TMUX"):
+            os.environ.pop(name, None)
+        os.execv(pitwall_binary(), [str(pitwall_binary()), status_file(home).stem])
+    output = b""
+    try:
+        deadline = time.monotonic() + 1.5
+        while time.monotonic() < deadline:
+            if select.select([terminal], [], [], 0.1)[0]:
+                output += os.read(terminal, 65536)
+        write_steps(home, 2, "Which colour?")
+        deadline = time.monotonic() + 5
+        while b"\x1b]777;notify;Claude;Claude asks: Which colour?\x1b\\" not in output and time.monotonic() < deadline:
+            if select.select([terminal], [], [], 0.1)[0]:
+                output += os.read(terminal, 65536)
+        assert b"\x1b]777;notify;Claude;Claude asks: Which colour?\x1b\\" in output
+        assert not notified.exists()
+    finally:
+        os.kill(pid, signal.SIGKILL)
+        os.waitpid(pid, 0)
+        os.close(terminal)
+
+
 def test_with_centred_scrolling_the_selected_plan_line_stays_in_the_middle_until_the_end(home: Path) -> None:
     write_steps(home, 2)
     pane = Pane(home, extra_env="REX_BLOCK= PITWALL_SCROLL=centre")
