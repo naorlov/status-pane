@@ -2519,3 +2519,10 @@ def test_a_line_saying_nothing_waits_is_neither_shown_nor_counted_but_an_option_
         assert "Status ·1" in text and "None" in text and "Nothing." not in text
     finally:
         pane.close()
+
+
+def test_help_prints_how_to_run_it_and_an_unknown_option_is_refused_rather_than_taken_for_a_session_id() -> None:
+    shown = subprocess.run([sys.executable, str(VIEWER), "--help"], capture_output=True, text=True)
+    assert shown.returncode == 0 and shown.stdout.startswith("usage: pitwall [<session id>]")
+    refused = subprocess.run([sys.executable, str(VIEWER), "--kimi"], capture_output=True, text=True)
+    assert refused.returncode == 2 and refused.stderr.startswith("pitwall: unknown option --kimi")

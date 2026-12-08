@@ -4189,7 +4189,26 @@ def main(screen: curses.window) -> None:
             screen.timeout(0)
 
 
+USAGE = """usage: pitwall [<session id>]
+       pitwall update
+
+Shows an agent session's live status, plans, changes and ideas put off for later, and takes
+requests for it. With no session id, inside Rex it follows the Claude Code or Kimi Code session
+in another pane of its tab, else of its Rex session; outside Rex, the session whose status was
+written last.
+
+  <session id>  follow that session: a Claude Code session id, or Kimi Code's session_<uuid>
+  update        pull the clone and install again; open panes take the new code with /dev-update
+  -h, --help    show this"""
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] in (["-h"], ["--help"]):
+        print(USAGE)
+        sys.exit(0)
+    if sys.argv[1:2] and sys.argv[1].startswith("-"):
+        print(f"pitwall: unknown option {sys.argv[1]}\n\n{USAGE}", file=sys.stderr)
+        sys.exit(2)
     if sys.argv[1:] == ["update"]:
         clone = Path(__file__).resolve().parent.parent
         installed = subprocess.run(["sh", str(clone / "install.sh")], env={**os.environ, "PITWALL_CLONE_DIR": str(clone)})
