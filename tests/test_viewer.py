@@ -1573,6 +1573,8 @@ def test_a_new_question_or_plan_is_notified_and_slash_notify_turns_it_off(home: 
         pane.wait_for(lambda text: notified.exists() and "Claude asks: Which colour?" in notified.read_text())
         status_file(home).with_suffix(".plan").write_text(PLAN)
         pane.wait_for(lambda text: notified.exists() and "Claude wrote a plan for review" in notified.read_text())
+        status_file(home).with_suffix(".answers.md").write_text("## Why are the tests slow?\n\nThe disk.\n")
+        pane.wait_for(lambda text: "Claude answered: Why are the tests slow?" in notified.read_text())
         pane.type("/notify")
         pane.press("Enter")
         pane.type("/notify")

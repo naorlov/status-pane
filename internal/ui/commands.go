@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"pitwall/internal/answers"
 	"pitwall/internal/status"
 )
 
@@ -150,6 +151,21 @@ func NotificationsToSend(previous, current *status.Status, planNewlyUnderReview,
 				found = append(found, agentName+" stopped with steps left")
 				break
 			}
+		}
+	}
+	return found
+}
+
+// AnswerNotifications are the answers to tell the user about, at any level but off: those whose
+// question wasn't among the questions answered at the last read, previous; none on the first read, when it is nil.
+func AnswerNotifications(previous map[string]bool, current []answers.Answer, level, agentName string) []string {
+	if level == "off" || previous == nil {
+		return nil
+	}
+	var found []string
+	for _, answer := range current {
+		if !previous[answer.Question] {
+			found = append(found, agentName+" answered: "+answer.Question)
 		}
 	}
 	return found

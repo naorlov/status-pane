@@ -63,6 +63,8 @@ type Model struct {
 	notifyLevel      string
 	notifiedStatus   *status.Status
 	notifiedState    string
+	// The questions answered at the last read, to notify of a new answer; nil before the first.
+	notifiedAnswers map[string]bool
 	// The key of the selected line in the status, kept by its text.
 	selectedKey       string
 	scrollToSelection bool

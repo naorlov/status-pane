@@ -228,11 +228,17 @@ func (m *Model) render() {
 	if f.planUnderReview && !m.planWasUnderReview {
 		m.tab, m.selected, m.scrollToSelection, m.chosenPlan = "Plan", 0, true, ""
 	}
+	f.answers, f.dismissedAnswers = answers.Read(m.path), answers.Dismissed(m.path)
 	if !f.numbered {
 		turnEnded := m.notifiedState == agents.StateBusy && m.agent.State() == agents.StateIdle
-		for _, message := range NotificationsToSend(m.notifiedStatus, m.status, f.planUnderReview && !m.planWasUnderReview && m.notifiedStatus != nil, turnEnded, m.notifyLevel, agentName) {
+		messages := NotificationsToSend(m.notifiedStatus, m.status, f.planUnderReview && !m.planWasUnderReview && m.notifiedStatus != nil, turnEnded, m.notifyLevel, agentName)
+		for _, message := range append(messages, AnswerNotifications(m.notifiedAnswers, f.answers, m.notifyLevel, agentName)...) {
 			Notify(message, agentName)
 			m.pendingBell = true
+		}
+		m.notifiedAnswers = map[string]bool{}
+		for _, answer := range f.answers {
+			m.notifiedAnswers[answer.Question] = true
 		}
 		if m.status != nil {
 			m.notifiedStatus = m.status
@@ -273,7 +279,6 @@ func (m *Model) render() {
 			f.commitRows = m.graph.CommitRows
 		}
 	}
-	f.answers, f.dismissedAnswers = answers.Read(m.path), answers.Dismissed(m.path)
 	if m.tab == "Answers" {
 		text := NoAnswersText
 		if len(f.answers) > 0 {

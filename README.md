@@ -85,11 +85,27 @@ moves on to the bottom. Without it, the text scrolls only when the selected line
 ## Notifications
 
 The pane rings the terminal's bell, and on macOS shows a notification, when Claude asks a new
-question under Waiting on you or writes a plan for review. `/notify` steps through: questions only,
+question under Waiting on you, writes a plan for review or answers a question. `/notify` steps through: questions only,
 then also when Claude stops with steps left, then off. `PITWALL_NOTIFY` sets where a new pane
 starts: `questions` (the default), `all` or `off`.
 
 A pane exits when its terminal closes, even where the hangup signal is ignored.
+
+## Answers
+
+A request that only asks for information, such as why the tests are slow, gets its answer in the
+pane rather than in the plan. Claude adds it to `<session id>.answers.md` as a `## ` line with the
+question and the answer under it, and says it in a sentence or two in the chat as well.
+
+The newest answer you haven't dismissed shows as a card at the bottom of the Status tab, with the
+question in its border and "1 of 3" when more wait. It takes at most half the status's rows, so a
+long answer is cut short there. Typing and the other keys go on as usual while it's up; Ctrl+Y or
+`/dismiss` dismisses it, and Enter on an empty line opens the Answers tab.
+
+The Answers tab, which shows once the session has an answer, keeps them all, newest first, drawn as
+a plan is. A dismissed answer is folded to its question; Ctrl+Y on any of an answer's lines
+dismisses it or brings it back. `/answers` switches to the tab, and the tab bar counts the answers
+not yet dismissed. The pane keeps the dismissed questions in `<session id>.answers.dismissed`.
 
 ## Editing a request
 

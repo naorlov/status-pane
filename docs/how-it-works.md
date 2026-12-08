@@ -22,6 +22,8 @@ All are named after the Claude session id.
 | `<id>.times` | viewer | When each step was first seen current and finished, for the durations in the right margin |
 | `<id>.plan` | Claude | A plan under review, in Markdown; while it exists the pane shows it in place of the status |
 | `<id>.plan.<n>.approved`, `<id>.plan.<n>.rejected` | viewer | A plan once decided, renamed from `<id>.plan` and numbered so none replaces another; Esc in the plan view lists them |
+| `<id>.answers.md` | Claude | Answers to questions asked in the pane, each a `## ` question line and the answer under it, newest last |
+| `<id>.answers.dismissed` | viewer | The questions of the answers dismissed, one per line |
 | `<id>.pause` | viewer | Asks Claude to stop after the tool call it is running; `/pause` writes it, and `/resume` cancels it |
 | `<id>.paused` | plugin or viewer | The pause took effect: the plugin renames `<id>.pause` to it as it ends the turn, the viewer when the turn ended without a tool call; `/resume` deletes it and queues a request to carry on |
 | `<id>.waiter.pid` | plugin or waiter | The pid of whatever delivers the inbox, so the hook knows something will |
@@ -164,7 +166,11 @@ With selection on (Ctrl+R, `/select`, or `PITWALL_SELECTION=on`), the `Model` ke
 
 ### Tabs
 
-`tabBar()` draws the top line, Status, Plan, Changes and Later, and returns where each tab sits so a click on row 0 can open it; `Draw()` takes a `HeaderRow` as a list of `Segment`s, each with its own attributes. Which tab is shown is the `Model`'s `tab`; Ctrl+T steps from the one shown to the next. A rule follows the header in every tab.
+`tabBar()` draws the top line, the tabs `shownTabs()` gives: Status, Answers, Plan, Changes and Later, with Answers only once the session has an answer or while it is shown. It returns where each tab sits so a click on row 0 can open it; `Draw()` takes a `HeaderRow` as a list of `Segment`s, each with its own attributes. Which tab is shown is the `Model`'s `tab`; Ctrl+T steps from the one shown to the next. A rule follows the header in every tab.
+
+### Answers
+
+`answers.Read()` cuts `<id>.answers.md` into `Answer`s at each `## ` line outside a code block, oldest first; `answers.Dismissed()` and `SetDismissed()` keep the dismissed questions in `<id>.answers.dismissed`, and `NotDismissed()` gives the rest newest first. Every frame reads both before the notifications, so `AnswerNotifications()` can tell an answer whose question wasn't there at the last read. The Answers tab is `answers.Document()`, the answers newest first, drawn by `RenderPlan()` with each dismissed answer's heading added to `FoldedSections`; `toggleAnswerDismissed()` finds the answer of the selected line by its heading above. In the Status tab, `AnswerCardRows()` lays out the newest answer not dismissed as a box, its answer drawn by `RenderPlan()` too; the frame puts as many empty rows at the top of the bottom rows, under the body, so the body shrinks by the card's height, at most half of what it had, and `DrawBox()` draws the card over them.
 
 ### Later tab
 
