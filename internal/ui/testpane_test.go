@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -57,6 +58,16 @@ func (p *testPane) StatusFile() string { return state.StatusFile(testSession) }
 // SessionFile is the session's file beside its status file with suffix, such as ".plan".
 func (p *testPane) SessionFile(suffix string) string { return state.WithSuffix(p.StatusFile(), suffix) }
 
+// Read is what the file at path holds; a test fails on a file that isn't there.
+func (p *testPane) Read(path string) string {
+	p.t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return string(data)
+}
+
 func (p *testPane) Write(path, text string) {
 	p.t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -93,13 +104,18 @@ func (p *testPane) FakeCommand(name, script string) {
 	}
 }
 
-// Open starts the pane on the session's files, as `pitwall test` does.
-func (p *testPane) Open() *testPane {
-	p.model = New(p.StatusFile())
+// Open starts the pane on the session's files, as `pitwall test` does, or again, as after a restart.
+func (p *testPane) Open() *testPane { return p.OpenSession(testSession) }
+
+func (p *testPane) OpenSession(id string) *testPane {
+	p.model = New(state.StatusFile(id))
 	p.model.now = func() time.Time { return time.Now().Add(p.ahead) }
 	p.send(tea.WindowSizeMsg{Width: testWidth, Height: testHeight})
 	return p
 }
+
+// Resize gives the pane another size, as a terminal resized does.
+func (p *testPane) Resize(width, height int) { p.send(tea.WindowSizeMsg{Width: width, Height: height}) }
 
 // Advance moves the pane's clock on by d.
 func (p *testPane) Advance(d time.Duration) { p.ahead += d }
@@ -242,6 +258,61 @@ func (p *testPane) SelectedRow() string {
 		}
 	}
 	return ""
+}
+
+// HighlightedRows are the rows with a cell drawn in reverse.
+func (p *testPane) HighlightedRows() []string {
+	rows := p.Rows()
+	var highlighted []string
+	for _, y := range p.highlightedYs() {
+		highlighted = append(highlighted, rows[y])
+	}
+	return highlighted
+}
+
+// highlightedYs are the indexes of the rows with a cell drawn in reverse, as last drawn.
+func (p *testPane) highlightedYs() []int {
+	var ys []int
+	for y, row := range p.model.frame.screen.rows {
+		if slices.ContainsFunc(row, func(c cell) bool { return c.attr&Reverse != 0 }) {
+			ys = append(ys, y)
+		}
+	}
+	return ys
+}
+
+// AttrOf is how the first cell of part on row y is drawn.
+func (p *testPane) AttrOf(y int, part string) Attr {
+	p.t.Helper()
+	row := p.Rows()[y]
+	at := strings.Index(row, part)
+	if at < 0 {
+		p.t.Fatalf("no %q on row %d: %q", part, y, row)
+	}
+	return p.model.frame.screen.rows[y][DisplayWidth(row[:at])].attr
+}
+
+// Cursor is where the frame puts the terminal's cursor, column then row.
+func (p *testPane) Cursor() (int, int) {
+	p.Rows()
+	return p.model.frame.screen.CursorX, p.model.frame.screen.CursorY
+}
+
+func (p *testPane) Title() string {
+	p.Rows()
+	return p.model.title
+}
+
+// rowWith is the first of rows that holds part.
+func rowWith(t *testing.T, rows []string, part string) int {
+	t.Helper()
+	for y, row := range rows {
+		if strings.Contains(row, part) {
+			return y
+		}
+	}
+	t.Fatalf("no row holds %q:\n%s", part, strings.Join(rows, "\n"))
+	return -1
 }
 
 func contains(parts ...string) func(string) bool {
