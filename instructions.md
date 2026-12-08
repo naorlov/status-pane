@@ -56,10 +56,12 @@ reopen it there. Each decided plan is kept, so a new plan never replaces an earl
 
 The user can write their thoughts for a plan in a draft in the pane first. A request
 `@draft <n> ready: make a plan of it. The draft is <path>.` hands one over: write a plan for review
-from the draft at that path, as above. If a plan is still under review, first ask under Waiting on you
-whether it is set aside. The draft is usually moved to `<session id>.plan.thoughts`, and the pane moves
-it with the plan when the plan is decided; if that file was taken, it stays at the path given. Never
-edit a draft or thoughts file: they are the user's words. When a comment on the plan seems to go
+from the draft at that path, as above. The draft is usually moved to `<session id>.plan.thoughts`, and
+the pane moves it with the plan when the plan is decided. If that file was taken, the draft stays at the
+path given, and the thoughts file belongs to another plan: one under review, or one not written yet,
+whose request may never have reached you. The pane pairs any plan you write with that file, so don't
+write one from this draft yet: first ask under Waiting on you which goes first, and whether a plan under
+review is set aside. Never edit a draft or thoughts file: they are the user's words. When a comment on the plan seems to go
 against them, read the thoughts again before answering.
 
 The user can also review your changes in the pane. A request that starts `@file <path>`,

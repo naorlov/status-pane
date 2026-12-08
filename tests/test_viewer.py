@@ -1162,6 +1162,34 @@ def test_ready_moves_the_draft_to_plan_thoughts_and_approving_moves_them_with_th
         pane.close()
 
 
+def test_ready_while_another_plan_is_being_written_keeps_the_draft_in_place_and_says_it_was_handed_to_claude(home: Path) -> None:
+    write_steps(home, 2)
+    status = status_file(home)
+    status.with_suffix(".plan.draft.1").write_text("# First\n\nFirst idea\n")
+    status.with_suffix(".plan.draft.2").write_text("# Second\n\nSecond idea\n")
+    thoughts, queued_draft = status.with_suffix(".plan.thoughts"), status.with_suffix(".plan.draft.1")
+    pane = Pane(home)
+    try:
+        pane.press("C-t")
+        pane.wait_for(lambda text: "opens a new draft" in text)
+        pane.press("Left", "Down", "Enter")
+        pane.wait_for(lambda text: "✎ Draft · Second" in text)
+        pane.press("C-a")
+        pane.wait_for(lambda text: "Hand the draft to Claude" in text)
+        pane.press("Enter")
+        pane.wait_for(lambda text: thoughts.exists() and "Claude is writing a plan" in text)
+        pane.press("Left", "Up", "Enter")
+        pane.wait_for(lambda text: "✎ Draft · First" in text)
+        pane.press("C-a")
+        pane.wait_for(lambda text: "Hand the draft to Claude" in text)
+        pane.press("Enter")
+        pane.wait_for(lambda text: "Handed to Claude · another plan is still" in text)
+        assert status.with_suffix(".inbox").read_text().splitlines()[-1] == f"@draft 1 ready: make a plan of it. The draft is {queued_draft}."
+        assert thoughts.read_text() == "# Second\n\nSecond idea\n" and queued_draft.exists()
+    finally:
+        pane.close()
+
+
 def test_backspace_joins_lines_and_discard_after_esc_deletes_the_draft(home: Path) -> None:
     write_steps(home, 2)
     status = status_file(home)
