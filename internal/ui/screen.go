@@ -15,6 +15,7 @@ const (
 	Dim
 	Underline
 	Reverse
+	Strike
 )
 
 const (
@@ -47,7 +48,7 @@ func (a Attr) SGR() string {
 	for _, flag := range []struct {
 		attr Attr
 		code string
-	}{{Bold, "1"}, {Dim, "2"}, {Underline, "4"}, {Reverse, "7"}} {
+	}{{Bold, "1"}, {Dim, "2"}, {Underline, "4"}, {Reverse, "7"}, {Strike, "9"}} {
 		if a&flag.attr != 0 {
 			codes = append(codes, flag.code)
 		}

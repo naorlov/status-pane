@@ -93,6 +93,9 @@ type frame struct {
 	listArrowShown     bool
 	// The comments on the plan under review, each with the plan's text before and after it was answered.
 	planRounds rounds.Rounds
+	// The comments on the plan shown, under review or decided; and whether the rounds view shows them in its place.
+	shownPlanRounds rounds.Rounds
+	roundsShown     bool
 
 	editorShown   bool
 	typingInDraft bool
@@ -263,6 +266,7 @@ func (m *Model) render() {
 		m.legacyDraftsMovedFor = projectDir
 	}
 	m.readPlanFiles(&f, planFiles)
+	m.readShownPlanRounds(&f, planFiles)
 	if m.tab != "Plan" {
 		m.planText = nil
 	} else if !f.numbered || m.planText == nil {
@@ -270,6 +274,14 @@ func (m *Model) render() {
 		m.planText = &text
 	}
 	f.document = m.planText
+	if f.roundsShown {
+		var headings []string
+		for _, round := range f.shownPlanRounds.Rounds {
+			headings = append(headings, RoundHeading(round, f.planUnderReview && f.shownPlanFile == f.planFile, agentName))
+		}
+		text := strings.Join(headings, "\n")
+		f.document = &text
+	}
 	// Read in the background, so a slow git never holds up a key; the first read starts with the pane.
 	// Read again while the session's directory isn't known, which /stash needs, and while the Later tab follows it.
 	if m.tab == "Changes" || m.tab == "Later" || !sessionChanges.HasRead || sessionChanges.FirstCwd == "" {
@@ -399,6 +411,15 @@ func (m *Model) render() {
 		if f.planDraftShown || m.thoughtsShownFor != "" {
 			folded = nil
 		}
+		if f.roundsShown {
+			// The plan before a rewrite is folded until opened.
+			folded = maps.Clone(m.foldedSections)
+			for _, round := range f.shownPlanRounds.Rounds {
+				if before := PlanBeforeHeading(round); !m.openedPlansBefore[before] {
+					folded[before] = true
+				}
+			}
+		}
 		if tab == "Replies" {
 			// A dismissed reply is folded to its question.
 			folded = maps.Clone(m.foldedSections)
@@ -416,6 +437,12 @@ func (m *Model) render() {
 			selected := -1
 			if f.selecting && !m.tabsFocused {
 				selected = m.selected
+			}
+			if f.roundsShown {
+				return RenderRounds(f.shownPlanRounds.Rounds, slices.Clone(f.render.NumberedItems), RoundsRenderOptions{
+					Numbered: f.numbered, Selected: selected, UnderReview: f.planUnderReview && f.shownPlanFile == f.planFile,
+					AgentName: agentName, FoldedSections: folded,
+				})
 			}
 			return RenderPlan(*f.document, slices.Clone(f.render.NumberedItems), PlanRenderOptions{
 				Numbered: f.numbered, RequestLinesByItem: requestLinesByItem, Selected: selected, Mentioned: mentioned, FoldedSections: folded,
@@ -705,6 +732,7 @@ func (m *Model) render() {
 	f.context = CommandContext{
 		PlanUnderReview: f.planUnderReview && f.shownPlanFile == f.planFile, PlanShown: tab == "Plan", Selecting: f.selecting,
 		CentredScrolling: m.centredScrolling, ChangesShown: tab == "Changes", Queued: len(f.queued) > 0, PlanDraftShown: f.planDraftShown,
+		HasRounds:   tab == "Plan" && len(f.shownPlanRounds.Rounds) > 0 && m.thoughtsShownFor == "",
 		HasThoughts: f.hasThoughts, LaterShown: tab == "Later", IdeaAtCaret: f.caretIdeaFile != "", RepliesShown: tab == "Replies",
 		HasReplies: len(f.replies) > 0, NotDismissedReplyCount: waitingIn["Replies"],
 		PauseState: pauseState, NotifyLevel: m.notifyLevel, AgentName: agentName,
@@ -859,6 +887,8 @@ func (m *Model) footerKeys(f *frame) []string {
 		keys = []string{"Esc commands", "Ctrl+A ready", "Tab indents an item", "← at the start: plans"}
 	case f.planDraftShown:
 		keys = []string{"Enter edits", "Ctrl+A ready", "← plans"}
+	case f.roundsShown:
+		keys = []string{"↑↓ pick", "Shift+←→ fold", "Ctrl+D back to the plan"}
 	case m.thoughtsShownFor != "":
 		keys = []string{"Ctrl+R select", "Ctrl+G back to the plan", "← plans"}
 		if f.selecting {

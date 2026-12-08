@@ -77,12 +77,16 @@ func withChangedWords(shown, source, old string, inCode bool) string {
 		return shown
 	}
 	// What shown has before the block's own text: the indent of a nested item.
-	lead := utf8.RuneCountInString(shown) - utf8.RuneCountInString(newShown)
-	runes := []rune(shown)
+	return withSpansMarked(shown, spans, utf8.RuneCountInString(shown)-utf8.RuneCountInString(newShown))
+}
+
+// withSpansMarked is text with each span, lead characters on, marked to stand out when drawn.
+func withSpansMarked(text string, spans []plans.Span, lead int) string {
+	runes := []rune(text)
 	for _, span := range slices.Backward(spans) {
 		start, end := lead+span.Start, lead+span.End
 		if start < 0 || end > len(runes) {
-			return shown
+			return text
 		}
 		runes = slices.Concat(runes[:start], []rune(ChangedSpanStart), runes[start:end], []rune(ChangedSpanEnd), runes[end:])
 	}
@@ -297,7 +301,8 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 
 // planHeaderRows are the line above the plan, if it has anything to say: first what leads says, then
 // how many of the plan's Open questions are unanswered, how many comments on its lines the agent
-// hasn't answered yet, and how to approve it; on as many rows as that needs to fit width.
+// hasn't answered yet, and how to approve it; on a second row what doesn't fit width on the first,
+// cut where that doesn't fit either.
 func planHeaderRows(planText string, underReview bool, requests []request, planItems []string, leads []string, width int) []HeaderRow {
 	counted := func(count int, noun string) []string {
 		switch {
@@ -332,7 +337,7 @@ func planHeaderRows(planText string, underReview bool, requests []request, planI
 	rows := []HeaderRow{{{indent + parts[0], Bold}}}
 	for _, part := range parts[1:] {
 		last := &rows[len(rows)-1][0]
-		if DisplayWidth(last.Text+" · "+part) > width {
+		if DisplayWidth(last.Text+" · "+part) > width && len(rows) < 2 {
 			rows = append(rows, HeaderRow{{indent + part, Bold}})
 		} else {
 			last.Text += " · " + part

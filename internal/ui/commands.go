@@ -26,6 +26,7 @@ func nextNotifyLevel(level string) string {
 type CommandContext struct {
 	PlanUnderReview, PlanShown, Selecting, CentredScrolling, ChangesShown, Queued  bool
 	PlanDraftShown, HasThoughts, LaterShown, IdeaAtCaret, RepliesShown, HasReplies bool
+	HasRounds                                                                      bool
 	PauseState, NotifyLevel, AgentName                                             string
 	NotDismissedReplyCount                                                         int
 }
@@ -44,6 +45,9 @@ func SlashCommands(c CommandContext) []Command {
 	}
 	if c.HasThoughts {
 		found = append(found, Command{"/thoughts", "Show the thoughts the plan was made from, or the plan again"})
+	}
+	if c.HasRounds {
+		found = append(found, Command{"/rounds", "Show what each comment on the plan changed, or the plan again"})
 	}
 	if c.PlanUnderReview && !c.ChangesShown {
 		found = append(found, Command{"/approve", "Approve the plan and have " + agent + " implement it"}, Command{"/reject", "Reject the plan and tell " + agent + " not to implement it"})
@@ -187,7 +191,7 @@ func TogglePause(pauseFile string, line *InputLine, typed string) {
 var HelpText = []string{
 	"This pane shows the session's status: its goal, what waits on you, and its steps. A line typed here and sent with Enter waits for {agent}, who takes it when its turn ends.",
 	"@N names item N, so the request keeps meaning it after the plan changes. Tab answers a question under Waiting on you.",
-	"When {agent} writes a plan for review, it shows here in place of the status: ↑↓ pick a line, and what you type is a comment on it. /approve hands the plan back to be implemented.",
+	"When {agent} writes a plan for review, it shows here in place of the status: ↑↓ pick a line, and what you type is a comment on it. Comments go to {agent} one at a time, and the plan holds the version you read until Ctrl+D shows what each comment changed. /approve hands the plan back to be implemented.",
 	"+ New plan in the list of plans, or /new-plan, opens a draft to write your thoughts for a plan in, saved as you type; Esc leaves the text for the commands, and Ctrl+A or /ready hands it to {agent} to make a plan of.",
 	"Later holds ideas put off for later in this repo, as a list saved as you type: Enter starts the next idea, Tab makes a line a detail of the one above, and Ctrl+A moves the idea at the caret into a new draft. Ctrl+R or Esc goes to the input line for requests and commands. /stash in a draft puts it there.",
 	"Typing / lists the commands. /shortcuts lists the keys.",
@@ -206,7 +210,7 @@ var ShortcutsText = []string{
 	"Shift+↑↓    the previous or next section in a plan",
 	"Ctrl+A      approve the plan; /reject rejects it; in a draft, hand it to {agent}; in Later, the idea to a draft",
 	"Ctrl+G      a plan's thoughts, the draft it was made from, and back",
-	"Ctrl+D      in a plan you commented on, the latest version, the blocks changed since the one you read marked",
+	"Ctrl+D      in a plan you commented on, what each comment changed; again, the latest version, the blocks changed since the one you read marked",
 	"In a draft  Ctrl+←→ a word, Home/End, Ctrl+W/Ctrl+K delete, Tab/Shift+Tab indent an item, Esc to the commands",
 	"Ctrl+T      the next tab: Status, Plan, Changes, Later; or ↑ from the first line, then ←→",
 	"Ctrl+R      switch the tab between selecting lines and typing requests; in Later, between the list and the input line",

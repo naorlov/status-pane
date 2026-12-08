@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -95,6 +96,8 @@ func TestTheVersionCommentedOnStaysShownWithHowManyCommentsAreAnswered(t *testin
 func TestCtrlDShowsTheLatestVersionWithTheBlocksChangedSinceTheOneRead(t *testing.T) {
 	p := paneReadingAnOlderVersion(t)
 	p.Press("C-d")
+	p.WaitFor(contains("Your comments, newest first"))
+	p.Press("C-d")
 	p.WaitFor(contains("Your 1 comment changed 2 blocks", "status file."))
 	if selected := p.SelectedRow(); !strings.Contains(selected, "status file.") {
 		t.Fatalf("the first block changed isn't selected: %q", selected)
@@ -124,7 +127,7 @@ func TestAVersionThatKeptLittleOfTheOneReadShowsAsANewPlan(t *testing.T) {
 	p := paneWithPlan(t)
 	p.commentOn(2, "start over")
 	p.Write(p.SessionFile(".plan"), "# Another plan\n\nSomething else entirely.\n")
-	p.Press("C-d")
+	p.Press("C-d", "C-d")
 	if text := p.WaitFor(contains("Rewritten after your comment", "Something else entirely.")); strings.Contains(text, ChangedBlockBar) || strings.Contains(text, "removed ›") {
 		t.Fatalf("a rewrite is marked block by block:\n%s", text)
 	}
@@ -141,5 +144,65 @@ func TestApprovingAnOlderVersionShowsTheLatestFirstAndEnterApprovesIt(t *testing
 	p.WaitFor(contains("▶ The plan is approved"))
 	if p.Read(p.SessionFile(".plan.1.approved")) != answeredPlan {
 		t.Fatal("the latest version isn't the one approved")
+	}
+}
+
+func TestTheRoundsViewShowsEachCommentUnderItsBlockNewestFirstWithWhatItChanged(t *testing.T) {
+	p := paneReadingAnOlderVersion(t)
+	p.Resize(testWidth, 40)
+	p.commentOn(0, "and this?")
+	p.commentOn(2, "drop it")
+	p.Type("/rounds")
+	p.Press("Enter")
+	rows := strings.Split(p.WaitFor(contains("Comment 3 · waiting", "Comment 2 · Claude is on it", "Comment 1 · 2 blocks changed")), "\n")
+	order := []int{yOfRowWith(t, rows, "Comment 3"), yOfRowWith(t, rows, "Comment 2"), yOfRowWith(t, rows, "Comment 1")}
+	if !slices.IsSorted(order) {
+		t.Fatalf("the comments aren't newest first:\n%s", strings.Join(rows, "\n"))
+	}
+	first := order[2]
+	want := []string{
+		"Comment 1 · 2 blocks changed",
+		"Keep the plan apart from the status.",
+		"▷ why apart?",
+		"changed",
+		"Keep the plan apart from the status.",
+		"Keep the plan apart from the status file.",
+		"removed",
+		"✓ Name of the file",
+	}
+	for i, part := range want {
+		if !strings.Contains(rows[first+i], part) {
+			t.Fatalf("row %d of the first comment isn't %q:\n%s", i, part, strings.Join(rows[first:], "\n"))
+		}
+	}
+	if p.AttrOf(first+4, "Keep")&Dim == 0 || p.AttrOf(first+5, "Keep")&Dim != 0 || p.AttrOf(first+5, "file.")&Reverse == 0 {
+		t.Fatal("the old text isn't dim above the new, or the changed word doesn't stand out")
+	}
+	if attr := p.AttrOf(first+7, "Name of the file"); attr&Strike == 0 || attr&Dim == 0 {
+		t.Fatal("a removed block isn't dim and struck through")
+	}
+	if !strings.Contains(rows[order[0]+2], "▶ drop it") {
+		t.Fatalf("the comment waiting isn't under its block:\n%s", strings.Join(rows[order[0]:], "\n"))
+	}
+}
+
+func TestARewriteFoldsThePlanBeforeItInTheRoundsViewAndRightOpensIt(t *testing.T) {
+	// ← alone goes to the list of plans, as in a plan, and Shift+← folds.
+	p := paneWithPlan(t)
+	p.Resize(testWidth, 40)
+	p.commentOn(2, "start over")
+	state.TakeInbox(p.StatusFile())
+	p.Write(p.SessionFile(".plan"), "# Another plan\n\nSomething else entirely.\n")
+	p.Write(p.SessionFile(".plan.answered"), "1\n")
+	p.Press("C-d")
+	text := p.WaitFor(contains("Comment 1 · rewritten as a new plan", "The plan before comment 1"))
+	if strings.Contains(text, "Decision") {
+		t.Fatalf("the plan before is open:\n%s", text)
+	}
+	p.Press("Down", "Right")
+	p.WaitFor(contains("Decision", "Keep every approved plan?"))
+	p.Press("S-Left")
+	if text := p.WaitFor(func(text string) bool { return !strings.Contains(text, "Decision") }); !strings.Contains(text, "The plan before comment 1") {
+		t.Fatalf("Shift+← doesn't fold the plan before again:\n%s", text)
 	}
 }

@@ -173,6 +173,8 @@ func (m *Model) planHeaderLine(f *frame, document string, requests []request) []
 		return boldHeader("Draft · Ctrl+A or /ready when the thoughts are ready")
 	case m.thoughtsShownFor != "":
 		return boldHeader("Thoughts the plan was made from · Ctrl+G back to the plan")
+	case f.roundsShown:
+		return boldHeader("Your comments, newest first · Ctrl+D shows the plan")
 	case f.planBeingWrittenShown:
 		return boldHeader(agentName + " is writing a plan from these thoughts; it shows here when it's ready")
 	}

@@ -2,8 +2,10 @@ package ui
 
 import (
 	"os"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"pitwall/internal/plans"
@@ -89,15 +91,61 @@ func planBlocks(text string) []string {
 	return RenderPlan(text, nil, PlanRenderOptions{}).SelectableLines
 }
 
+var (
+	comparisonsMutex sync.Mutex
+	comparisons      = map[[2]string]rounds.Comparison{}
+)
+
 // comparePlans finds the blocks added, removed and changed from one version of a plan to another.
+// Each frame compares the same versions again, so the last comparisons are kept.
 func comparePlans(old, new string) rounds.Comparison {
-	return rounds.Compare(planBlocks(old), planBlocks(new))
+	comparisonsMutex.Lock()
+	defer comparisonsMutex.Unlock()
+	key := [2]string{old, new}
+	if found, ok := comparisons[key]; ok {
+		return found
+	}
+	if len(comparisons) > 100 {
+		clear(comparisons)
+	}
+	comparisons[key] = rounds.Compare(planBlocks(old), planBlocks(new))
+	return comparisons[key]
 }
 
 // planUnderReviewShown is whether the Plan tab shows the plan under review itself, rather than a
-// draft, its thoughts or a decided plan.
+// draft, its thoughts, its rounds or a decided plan.
 func (m *Model) planUnderReviewShown(f *frame) bool {
-	return m.tab == "Plan" && f.planUnderReview && f.shownTextFile == f.planFile
+	return m.tab == "Plan" && f.planUnderReview && f.shownTextFile == f.planFile && !f.roundsShown
+}
+
+// readShownPlanRounds reads the comments on the plan the Plan tab shows, and lets go of its rounds
+// view once that plan isn't shown.
+func (m *Model) readShownPlanRounds(f *frame, planFiles []string) {
+	switch {
+	case m.tab != "Plan" || m.thoughtsShownFor != "":
+	case f.planUnderReview && f.shownPlanFile == f.planFile:
+		f.shownPlanRounds = f.planRounds
+	case slices.Contains(planFiles, f.shownPlanFile):
+		f.shownPlanRounds = rounds.Read(f.shownPlanFile)
+	}
+	if m.roundsShownFor != f.shownPlanFile || len(f.shownPlanRounds.Rounds) == 0 {
+		m.roundsShownFor = ""
+	}
+	f.roundsShown = m.roundsShownFor != ""
+}
+
+// toggleRounds shows the rounds of the plan shown in its place, or the plan again: when it is the
+// plan under review, as it is now, the blocks changed since the version read marked.
+func (m *Model) toggleRounds() {
+	if m.roundsShownFor == "" {
+		m.roundsShownFor = m.frame.shownPlanFile
+	} else {
+		if m.roundsShownFor == m.frame.planFile {
+			m.lookAtChanges()
+		}
+		m.roundsShownFor = ""
+	}
+	m.selected, m.scroll, m.scrollToSelection = 0, 0, true
 }
 
 // readingOlderVersion is whether the Plan tab holds a version of the plan under review that the
@@ -131,12 +179,6 @@ func (m *Model) lookAtChanges() {
 	r.Write(f.planFile)
 }
 
-// comparedPlans keeps the last comparison of two versions of a plan, which the marks drawn each frame use.
-type comparedPlans struct {
-	old, new   string
-	comparison rounds.Comparison
-}
-
 // planChangesSinceRead are the blocks of the plan under review changed since the version the user
 // read, once they have looked at the changes; nil while a version is held, or none was.
 func (m *Model) planChangesSinceRead(f *frame) *rounds.Comparison {
@@ -144,10 +186,8 @@ func (m *Model) planChangesSinceRead(f *frame) *rounds.Comparison {
 	if !m.planUnderReviewShown(f) || f.document == nil || since == nil || f.planRounds.Held != nil {
 		return nil
 	}
-	if m.comparedPlans.old != since.Text || m.comparedPlans.new != *f.document {
-		m.comparedPlans = comparedPlans{since.Text, *f.document, comparePlans(since.Text, *f.document)}
-	}
-	return &m.comparedPlans.comparison
+	changes := comparePlans(since.Text, *f.document)
+	return &changes
 }
 
 func countPhrase(count int, noun string) string {
@@ -192,6 +232,8 @@ func (m *Model) roundsHeaderParts(f *frame) []string {
 	}
 	if strings.HasPrefix(m.line.Draft, "/approve") {
 		parts = append(parts, "Enter approves this version")
+	} else {
+		parts = append(parts, "Ctrl+D shows the rounds")
 	}
 	return parts
 }

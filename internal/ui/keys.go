@@ -106,8 +106,8 @@ func (m *Model) press(key Key) {
 		}
 		m.line.Set("/ready", len("/ready"))
 		m.commandChoice = 0
-	case key.Is("ctrl+d") && m.planUnderReviewShown(f) && f.planRounds.Held != nil:
-		m.lookAtChanges()
+	case key.Is("ctrl+d") && (f.roundsShown || m.frame.context.HasRounds):
+		m.toggleRounds()
 	case key.Is("ctrl+g") && f.hasThoughts:
 		m.toggleThoughts()
 	case m.tabsFocused && key.Is("left", "right"):
@@ -298,11 +298,15 @@ func (m *Model) press(key Key) {
 		m.selected = f.plan.HeadingOf[m.selected]
 		m.foldedSections[items[m.selected]] = true
 		delete(m.unfoldedDismissedReplies, items[m.selected])
+		delete(m.openedPlansBefore, items[m.selected])
 		m.scrollToSelection = true
 	case f.selecting && len(items) > 0 && m.line.Draft == "" && key.Is("right", "shift+right"):
 		delete(m.foldedSections, items[min(m.selected, len(items)-1)])
 		if tab == "Replies" {
 			m.unfoldedDismissedReplies[items[min(m.selected, len(items)-1)]] = true
+		}
+		if f.roundsShown {
+			m.openedPlansBefore[items[min(m.selected, len(items)-1)]] = true
 		}
 	case f.selecting && len(items) > 0 && m.answerBox == nil && key.Is("up", "down"):
 		m.selected = min(max(m.selected+direction(key), 0), len(items)-1)
@@ -627,6 +631,8 @@ func (m *Model) run(command string) {
 		}
 	case "/thoughts":
 		m.toggleThoughts()
+	case "/rounds":
+		m.toggleRounds()
 	case "/dismiss":
 		m.toggleReplyDismissed()
 	default:

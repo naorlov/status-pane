@@ -87,8 +87,10 @@ type Model struct {
 
 	// The plan's text as last read, kept while an @ is being typed; nil outside the Plan tab.
 	planText *string
-	// The last two versions of the plan under review compared, for the marks of the blocks changed.
-	comparedPlans comparedPlans
+	// The plan whose rounds, what each comment on it changed, the Plan tab shows in its place.
+	roundsShownFor string
+	// The plans before a rewrite opened in the rounds view, which are folded until then, by the line that folds them.
+	openedPlansBefore map[string]bool
 	// The selected line of the text a tab other than Status shows, by its index among the lines that can be selected.
 	selected int
 	// The plan headings whose sections ← folded, by their text.
@@ -191,6 +193,7 @@ func New(path string) *Model {
 		openedFolds:              map[string]bool{},
 		foldedSections:           map[string]bool{},
 		unfoldedDismissedReplies: map[string]bool{},
+		openedPlansBefore:        map[string]bool{},
 		queuedDrafts:             map[string]bool{},
 		changesScope:             changes.ScopeSinceReview,
 		sideBySide:               os.Getenv("PITWALL_SIDE_BY_SIDE") == "on",
