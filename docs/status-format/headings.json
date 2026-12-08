@@ -1,0 +1,41 @@
+{
+  "goal": "Any heading level, in any case, names a section",
+  "questions": [
+    {
+      "text": "A heading needs no space after its hashes"
+    }
+  ],
+  "nothing_waits": [],
+  "steps": [
+    {
+      "state": "x",
+      "text": "A substep before any step is a step"
+    },
+    {
+      "state": "x",
+      "text": "Done",
+      "substeps": [
+        {
+          "state": " ",
+          "text": "Any indent makes a substep, one level deep"
+        }
+      ]
+    },
+    {
+      "state": " ",
+      "text": "Last"
+    }
+  ],
+  "contradictions": [],
+  "progress": "2/3 ◼ no step in progress",
+  "lines": [
+    "    Any heading level, in any case, names a section",
+    "    ",
+    "    ? WAITING ON YOU",
+    "@1  • A heading needs no space after its hashes",
+    "    ",
+    "    ✓ 1 done: A substep before any step is a step",
+    "@2  ✓ Done",
+    "@3  ○ Last"
+  ]
+}

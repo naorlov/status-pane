@@ -1,0 +1,141 @@
+package status
+
+import (
+	"strconv"
+	"strings"
+)
+
+type LineKind int
+
+const (
+	Blank LineKind = iota
+	GoalLine
+	WaitingHeading
+	QuestionLine
+	OptionLine
+	PickedOptionLine
+	StepLine
+	FoldLine
+)
+
+var Marks = map[string]string{"x": "✓", ">": "▶", "~": "▷", " ": "○"}
+
+// A Line is a line of the status as the pane shows it, before wrapping.
+type Line struct {
+	Kind LineKind
+	// As drawn: its indent, its mark and its text.
+	Text string
+	// What an @N of it names, and what selects it; empty for a line that is no item.
+	Item string
+	// Of a fold line, and of each step of an opened fold: what opens or folds it.
+	FoldKey    string
+	MarginNote string
+	// Of a step line: its state, and whether it is drawn as contradicting itself.
+	State        string
+	Contradicted bool
+}
+
+func (l Line) IsItem() bool { return l.Item != "" }
+
+// Indent is the line's leading spaces.
+func (l Line) Indent() string { return l.Text[:len(l.Text)-len(strings.TrimLeft(l.Text, " "))] }
+
+type LayoutOptions struct {
+	// The fold's width, so its line stays on one row.
+	Width int
+	// Folds opened, by the text of their first step.
+	OpenedFolds map[string]bool
+	// By question, the option a request picked: shown in place of its options.
+	PickedOptions map[string]string
+}
+
+const foldSelectionPrefix = "\x00fold:"
+
+// FoldSelectionKey is what selects a fold line: it is no item, so @N never names it.
+func FoldSelectionKey(foldKey string) string { return foldSelectionPrefix + foldKey }
+
+// Layout is the status as the pane lays it out: the goal, the questions with their options, and the
+// steps, finished runs folded unless opened, only the current step's substeps shown.
+func Layout(s Status, options LayoutOptions) []Line {
+	var lines []Line
+	if len(s.Goal) > 0 {
+		lines = append(lines, Line{Kind: GoalLine, Text: strings.Join(s.Goal, " ")}, Line{Kind: Blank})
+	}
+	if len(s.WaitingOnYou) > 0 {
+		lines = append(lines, Line{Kind: WaitingHeading, Text: "? WAITING ON YOU"})
+		var previousOptions []string
+		for _, question := range s.Questions() {
+			// A question with options stands apart from the next, so the options read as its own.
+			if len(previousOptions) > 0 {
+				lines = append(lines, Line{Kind: Blank})
+			}
+			previousOptions = question.Options
+			lines = append(lines, Line{Kind: QuestionLine, Text: "• " + question.Text, Item: question.Text})
+			if picked, ok := options.PickedOptions[question.Text]; ok {
+				lines = append(lines, Line{Kind: PickedOptionLine, Text: "   " + picked, Item: question.Text + " › " + picked})
+				continue
+			}
+			for _, option := range question.Options {
+				lines = append(lines, Line{Kind: OptionLine, Text: "   ◦ " + option, Item: question.Text + " › " + option})
+			}
+		}
+		lines = append(lines, Line{Kind: Blank})
+	}
+	severalCurrent := len(s.CurrentSteps()) > 1
+	var addSteps func(steps []Step, indent string, shortestFoldedRun int)
+	addSteps = func(steps []Step, indent string, shortestFoldedRun int) {
+		for index := 0; index < len(steps); index++ {
+			run := 0
+			for run < len(steps)-index && steps[index+run].State == "x" {
+				run++
+			}
+			if run >= shortestFoldedRun {
+				folded := steps[index : index+run-1]
+				key := folded[0].Text
+				if options.OpenedFolds[key] {
+					// An opened fold has no line of its own; a click on any of its steps folds it again.
+					for i, step := range folded {
+						line := stepLine(step, indent, false)
+						line.FoldKey = key
+						if i == 0 {
+							line.MarginNote = "▼"
+						}
+						lines = append(lines, line)
+					}
+				} else {
+					texts := make([]string, len(folded))
+					for i, step := range folded {
+						texts[i] = step.Text
+					}
+					summary := []rune("✓ " + strconv.Itoa(len(folded)) + " done: " + strings.Join(texts, " · "))
+					room := options.Width - 1 - len(indent)
+					if len(summary) > room {
+						summary = append(summary[:max(room-1, 0)], '…')
+					}
+					lines = append(lines, Line{Kind: FoldLine, Text: indent + string(summary), FoldKey: key, MarginNote: "▶"})
+				}
+				index += run - 1
+			}
+			step := steps[index]
+			if indent != "" {
+				lines = append(lines, stepLine(step, indent, false))
+				continue
+			}
+			contradicted := StepContradiction(step) != "" || (severalCurrent && step.IsCurrent())
+			lines = append(lines, stepLine(step, "", contradicted))
+			if step.IsCurrent() {
+				addSteps(step.Substeps, "   ", 3)
+			}
+		}
+	}
+	addSteps(s.Steps, "", 2)
+	return lines
+}
+
+func stepLine(step Step, indent string, contradicted bool) Line {
+	mark := Marks[step.State]
+	if contradicted {
+		mark = "!"
+	}
+	return Line{Kind: StepLine, Text: indent + mark + " " + step.Text, Item: step.Text, State: step.State, Contradicted: contradicted}
+}

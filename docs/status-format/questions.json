@@ -1,0 +1,48 @@
+{
+  "goal": "Ship the importer",
+  "questions": [
+    {
+      "text": "Which date formats must it accept? The logs mix ISO 8601 and RFC 2822.",
+      "options": [
+        "ISO 8601 only",
+        "Both"
+      ]
+    },
+    {
+      "text": "Should invalid dates stop the import? * A starred line is no item, and continues the question above"
+    },
+    {
+      "text": "Can I push to main?",
+      "options": [
+        "Yes",
+        "a deeper option is an option too"
+      ]
+    }
+  ],
+  "nothing_waits": [
+    "Nothing at the moment"
+  ],
+  "steps": [
+    {
+      "state": "~",
+      "text": "Write the parser"
+    }
+  ],
+  "contradictions": [],
+  "progress": "0/1 ◼ Write the parser",
+  "lines": [
+    "    Ship the importer",
+    "    ",
+    "    ? WAITING ON YOU",
+    "@1  • Which date formats must it accept? The logs mix ISO 8601 and RFC 2822.",
+    "@2     ◦ ISO 8601 only",
+    "@3     ◦ Both",
+    "    ",
+    "@4  • Should invalid dates stop the import? * A starred line is no item, and continues the question above",
+    "@5  • Can I push to main?",
+    "@6     ◦ Yes",
+    "@7     ◦ a deeper option is an option too",
+    "    ",
+    "@8  ▷ Write the parser"
+  ]
+}

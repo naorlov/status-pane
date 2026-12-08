@@ -1,0 +1,60 @@
+{
+  "goal": "Ship the importer",
+  "questions": [
+    {
+      "text": "Which first?"
+    }
+  ],
+  "nothing_waits": [],
+  "steps": [
+    {
+      "state": ">",
+      "text": "Write the parser"
+    },
+    {
+      "state": "~",
+      "text": "Write the tests"
+    },
+    {
+      "state": " ",
+      "text": "Document it",
+      "substeps": [
+        {
+          "state": "x",
+          "text": "README"
+        },
+        {
+          "state": "x",
+          "text": "docs"
+        }
+      ]
+    },
+    {
+      "state": "x",
+      "text": "Release it",
+      "substeps": [
+        {
+          "state": ">",
+          "text": "Tag"
+        }
+      ]
+    }
+  ],
+  "contradictions": [
+    "2 top-level steps are [>] or [~]: `Write the parser`; `Write the tests`",
+    "`Document it` is not [x] although all its substeps are [x]",
+    "`Release it` is [x] while a substep is still [>] or [~]"
+  ],
+  "progress": "1/4 ◼ Write the parser › Write the tests",
+  "lines": [
+    "    Ship the importer",
+    "    ",
+    "    ? WAITING ON YOU",
+    "@1  • Which first?",
+    "    ",
+    "@2  ! Write the parser",
+    "@3  ! Write the tests",
+    "@4  ! Document it",
+    "@5  ! Release it"
+  ]
+}

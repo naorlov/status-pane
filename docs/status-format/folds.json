@@ -1,0 +1,91 @@
+{
+  "goal": "Ship the importer",
+  "questions": [],
+  "nothing_waits": [],
+  "steps": [
+    {
+      "state": "x",
+      "text": "One"
+    },
+    {
+      "state": "x",
+      "text": "Two"
+    },
+    {
+      "state": "x",
+      "text": "Three"
+    },
+    {
+      "state": ">",
+      "text": "Four",
+      "substeps": [
+        {
+          "state": "x",
+          "text": "Four a"
+        },
+        {
+          "state": "x",
+          "text": "Four b"
+        },
+        {
+          "state": "x",
+          "text": "Four c"
+        },
+        {
+          "state": ">",
+          "text": "Four d"
+        },
+        {
+          "state": "x",
+          "text": "Four e"
+        },
+        {
+          "state": "x",
+          "text": "Four f"
+        }
+      ]
+    },
+    {
+      "state": "x",
+      "text": "Five"
+    },
+    {
+      "state": " ",
+      "text": "Six"
+    },
+    {
+      "state": "x",
+      "text": "Seven"
+    },
+    {
+      "state": " ",
+      "text": "Eight",
+      "substeps": [
+        {
+          "state": "x",
+          "text": "Hidden, as Eight is not current"
+        }
+      ]
+    }
+  ],
+  "contradictions": [
+    "`Eight` is not [x] although all its substeps are [x]"
+  ],
+  "progress": "5/8 ◼ Four › Four d",
+  "lines": [
+    "    Ship the importer",
+    "    ",
+    "    ✓ 2 done: One · Two",
+    "@1  ✓ Three",
+    "@2  ▶ Four",
+    "       ✓ 2 done: Four a · Four b",
+    "@3     ✓ Four c",
+    "@4     ▶ Four d",
+    "@5     ✓ Four e",
+    "@6     ✓ Four f",
+    "@7  ✓ Five",
+    "@8  ○ Six",
+    "@9  ✓ Seven",
+    "@10 ! Eight"
+  ]
+}

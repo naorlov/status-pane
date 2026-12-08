@@ -1,0 +1,80 @@
+# The status file's format
+
+A session's status file is `<state dir>/<session id>.md`, the state dir being `$XDG_STATE_HOME/pitwall`, or `~/.local/state/pitwall` when that is unset. The agent writes it; pitwall reads it in three places: the pane draws it, the gate checks it at the end of each turn, and the plugins show its progress on each status write. All three read it as this document says, through one parser, `internal/status`.
+
+Each rule below is shown by an example in [`status-format/`](status-format): a status file, `<name>.md`, and how it reads, `<name>.json`. The parser's tests read every pair, so the document, the examples and the code agree.
+
+## Sections
+
+A line that starts with `#` is a heading, whatever its level, and starts a section. The section's name is the line with its leading `#`s and spaces taken off, in lower case: `## GOAL` and `#Goal` both start the Goal section. Closing hashes stay in the name, so `## Goal ##` names a section called `goal ##`, which isn't read. ([headings](status-format/headings.md))
+
+Three sections are read: `goal`, `waiting on you` and `steps`. Lines before the first heading, and in any other section, are ignored, steps and items there too. A section may come more than once; each adds to what came before.
+
+## Goal
+
+Each non-blank line of the Goal section, stripped, is part of the goal; the pane shows them joined with spaces, as one line in bold. ([working](status-format/working.md))
+
+## Waiting on you
+
+A line whose text, after any leading whitespace, starts with `- ` is an item. An item at the start of its line is a **question**; an indented one is an **option** of the question above it, however deep the indent. ([questions](status-format/questions.md))
+
+Any other non-blank line continues the item above it, joined with a space: a question wrapped onto two lines, or a line starting with `*`. Before the first item such a line is ignored.
+
+An option before any question becomes a question.
+
+### An item that says nothing waits
+
+A question that only says nothing waits is left out, with its options. Agents write one, though the rules say to leave the section empty. It is matched whole, in any case, by `NOTHING_WAITS_PATTERN`:
+
+- one of `nothing`, `none`, `n/a`, `na`, or `no` with `question`, `questions`, `blocker`, `blockers`, `input`, `decision`, `decisions` or `action`, then optionally `needed` or `required`;
+- then any number of `at the moment`, `right now`, `for now`, `yet`, `so far`, `currently`, `at this time`, `pending`, `needed`, `required`, `waiting`, `to do`, `from you`;
+- in brackets or not, with an optional `.` or `!` after it;
+- or a line of dashes alone: `-`, `—`, `–`.
+
+The gate names the first such item and asks for the section to be left empty. ([nothing-waits](status-format/nothing-waits.md))
+
+## Steps
+
+A step is a line matching `^(\s*)- \[([x>~ ])\] (.*)$`: a dash, a space, a mark in brackets, a space and the text. ([headings](status-format/headings.md)) Its mark is its state:
+
+| Mark | State | Drawn |
+|---|---|---|
+| `[x]` | done | `✓`, dim |
+| `[>]` | in progress | `▶`, bold blue |
+| `[~]` | paused: the current step while the session is idle | `▷`, blue |
+| `[ ]` | planned | `○` |
+
+Anything else is not a step and is ignored: `[X]`, an unknown mark, a missing space, `*` for `-`, and a step with no text, `- [x]` with no space after it.
+
+A step at the start of its line is a top-level step. An indented one, by any amount, is a substep of the top-level step above it; substeps go one level deep, so a deeper indent is still a substep of that step. A substep before any top-level step is read as a top-level step.
+
+### The current step
+
+The current step is the top-level step marked `[>]` or `[~]`. Only it shows its substeps; the substeps of any other step are kept, but not drawn or numbered. ([folds](status-format/folds.md))
+
+### What makes the steps contradict themselves
+
+The gate refuses a status whose steps contradict themselves, and the pane draws each such top-level step with `!` in red. There are three ways: ([contradictions](status-format/contradictions.md))
+
+- more than one top-level step is `[>]` or `[~]`: `<n> top-level steps are [>] or [~]: `<text>`; `<text>``;
+- a top-level step that isn't `[x]` has substeps, all `[x]`: `` `<text>` is not [x] although all its substeps are [x] ``;
+- a top-level step that is `[x]` has a substep `[>]` or `[~]`: `` `<text>` is [x] while a substep is still [>] or [~] ``.
+
+Each is one line of the gate's reason, in that order, the steps' own order within each.
+
+### Progress
+
+The progress line, which the plugins show beside each status write, is `<done>/<total> ◼ <current>`:
+
+- `<done>` counts the top-level steps marked `[x]`, `<total>` all the top-level steps;
+- `<current>` is each current top-level step's text, each followed by its own substeps marked `[>]` or `[~]`, joined with ` › `; `no step in progress` when there is none.
+
+### Folded runs
+
+A run of finished steps folds into one line, all but its last step: two or more `[x]` top-level steps in a row, or three or more `[x]` substeps of the current step. The line reads `✓ <n> done: <text> · <text> …`, cut with `…` to fit on one row. A click on it, or right in selection, opens the fold; the steps then show one by one, the first with `▼` in the right margin. ([folds](status-format/folds.md))
+
+## Numbers
+
+What a request names with `@N` is the N-th item as the pane shows it, counted from 1 in the order drawn: each question, then each of its options, then each step shown, the current step's substeps after it. A folded run's line has no number, nor does a step in it until the fold is opened. An option's text, for `@N`, is `<question> › <option>`.
+
+In the examples' `lines`, each line the pane draws is shown with its number in front, without wrapping; a blank line separates the goal, the questions with options and the steps.

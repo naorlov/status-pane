@@ -1,0 +1,24 @@
+{
+  "goal": "Ship the importer",
+  "questions": [],
+  "nothing_waits": [
+    "None.",
+    "(nothing yet)",
+    "No input needed at the moment",
+    "N/A",
+    "—"
+  ],
+  "steps": [
+    {
+      "state": "x",
+      "text": "Write the parser"
+    }
+  ],
+  "contradictions": [],
+  "progress": "1/1 ◼ no step in progress",
+  "lines": [
+    "    Ship the importer",
+    "    ",
+    "@1  ✓ Write the parser"
+  ]
+}
