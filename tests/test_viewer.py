@@ -2345,7 +2345,7 @@ def open_later_tab(pane: Pane) -> None:
     pane.wait_for(lambda text: "Ctrl+A to a plan draft" in text)
 
 
-def ideas_in(later: Path, *ideas: str) -> list[Path]:
+def write_ideas(later: Path, *ideas: str) -> list[Path]:
     """The ideas written as files of their own, a day apart, so they list in this order."""
     later.mkdir(parents=True, exist_ok=True)
     files = [later / f"2026-12-0{n}-100000.md" for n in range(1, len(ideas) + 1)]
@@ -2363,7 +2363,7 @@ def test_the_later_tab_shows_a_repos_ideas_from_any_of_its_worktrees_as_bullets_
     subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", str(home.resolve() / "worktree")], check=True)
     # Keyed by the main worktree, so a session in another worktree of the repo sees the same list.
     ideas_dir_of_session_in(home, home.resolve() / "worktree")
-    ideas_in(home / ".local" / "state" / "pitwall" / "later" / str(repo).replace("/", "-"), "# First idea\n\nWith its details\n", "Second idea\n")
+    write_ideas(home / ".local" / "state" / "pitwall" / "later" / str(repo).replace("/", "-"), "# First idea\n\nWith its details\n", "Second idea\n")
     pane = Pane(home)
     try:
         open_later_tab(pane)
@@ -2377,7 +2377,7 @@ def test_the_later_tab_shows_a_repos_ideas_from_any_of_its_worktrees_as_bullets_
 def test_typing_in_the_later_tab_adds_an_idea_and_an_edit_rewrites_only_its_own_file(home: Path) -> None:
     write_steps(home, 2)
     later = ideas_dir_of_session_in(home, home / "work")
-    first, second = ideas_in(later, "# First idea\n\nWith its details\n", "Second idea\n")
+    first, second = write_ideas(later, "# First idea\n\nWith its details\n", "Second idea\n")
     pane = Pane(home)
     try:
         open_later_tab(pane)
@@ -2395,7 +2395,7 @@ def test_typing_in_the_later_tab_adds_an_idea_and_an_edit_rewrites_only_its_own_
 def test_emptying_an_ideas_line_moves_it_to_dropped_and_one_an_agent_adds_shows_in_the_open_tab(home: Path) -> None:
     write_steps(home, 2)
     later = ideas_dir_of_session_in(home, home / "work")
-    first, second = ideas_in(later, "First idea\n", "Second idea\n")
+    first, second = write_ideas(later, "First idea\n", "Second idea\n")
     pane = Pane(home)
     try:
         open_later_tab(pane)
@@ -2405,20 +2405,29 @@ def test_emptying_an_ideas_line_moves_it_to_dropped_and_one_an_agent_adds_shows_
         assert (later / "dropped" / second.name).read_text() == "Second idea\n" and first.read_text() == "First idea\n"
         (later / "2026-12-09-100000.md").write_text("From the agent\n")
         pane.wait_for(lambda text: "• From the agent" in text)
-        # Typed and erased in one sitting, an idea leaves nothing behind.
-        pane.press("Down", "End", "Enter")
+    finally:
+        pane.close()
+
+
+def test_an_idea_typed_and_erased_leaves_no_file(home: Path) -> None:
+    write_steps(home, 2)
+    later = ideas_dir_of_session_in(home, home / "work")
+    [first] = write_ideas(later, "First idea\n")
+    pane = Pane(home)
+    try:
+        open_later_tab(pane)
         pane.type("x")
-        pane.wait_for(lambda text: len(list(later.glob("*.md"))) == 3)
-        pane.press("BSpace")
         pane.wait_for(lambda text: len(list(later.glob("*.md"))) == 2)
-        assert [file.name for file in (later / "dropped").iterdir()] == [second.name]
+        pane.press("BSpace")
+        pane.wait_for(lambda text: len(list(later.glob("*.md"))) == 1)
+        assert first.exists() and not (later / "dropped").exists()
     finally:
         pane.close()
 
 
 def test_ctrl_a_moves_the_idea_at_the_caret_into_a_new_draft_and_discard_puts_it_back(home: Path) -> None:
     write_steps(home, 2)
-    [idea] = ideas_in(ideas_dir_of_session_in(home, home / "work"), "# First idea\n\nWith its details\n")
+    [idea] = write_ideas(ideas_dir_of_session_in(home, home / "work"), "# First idea\n\nWith its details\n")
     draft = status_file(home).with_suffix(".plan.draft.1")
     pane = Pane(home)
     try:
@@ -2439,7 +2448,7 @@ def test_ctrl_a_moves_the_idea_at_the_caret_into_a_new_draft_and_discard_puts_it
 def test_drop_moves_the_idea_at_the_caret_out_of_the_list(home: Path) -> None:
     write_steps(home, 2)
     later = ideas_dir_of_session_in(home, home / "work")
-    first, second = ideas_in(later, "First idea\n", "Second idea\n")
+    first, second = write_ideas(later, "First idea\n", "Second idea\n")
     pane = Pane(home)
     try:
         open_later_tab(pane)
@@ -2473,7 +2482,7 @@ def test_drafts_in_the_old_plan_drafts_stash_move_into_the_later_list(home: Path
 def test_ctrl_r_in_the_later_tab_moves_to_the_input_line_where_a_line_is_a_request_and_back(home: Path) -> None:
     write_steps(home, 2)
     later = ideas_dir_of_session_in(home, home / "work")
-    [idea] = ideas_in(later, "First idea\n")
+    [idea] = write_ideas(later, "First idea\n")
     inbox = status_file(home).with_suffix(".inbox")
     pane = Pane(home)
     try:
@@ -2496,13 +2505,13 @@ def test_ctrl_r_in_the_later_tab_moves_to_the_input_line_where_a_line_is_a_reque
 def test_the_later_tab_follows_the_directory_the_session_works_in_now(home: Path) -> None:
     write_steps(home, 2)
     first = ideas_dir_of_session_in(home, home / "first")
-    ideas_in(first, "From the first directory\n")
+    write_ideas(first, "From the first directory\n")
     moved_to = home / "moved"
     moved_to.mkdir()
     transcript = home / ".claude" / "projects" / "p" / f"{SESSION}.jsonl"
     with transcript.open("a") as f:
         f.write(json.dumps({"cwd": str(moved_to), "timestamp": "2026-12-07T10:05:00Z"}) + "\n")
-    ideas_in(home / ".local" / "state" / "pitwall" / "later" / str(moved_to).replace("/", "-"), "From where it works now\n")
+    write_ideas(home / ".local" / "state" / "pitwall" / "later" / str(moved_to).replace("/", "-"), "From where it works now\n")
     pane = Pane(home)
     try:
         open_later_tab(pane)
@@ -2512,7 +2521,7 @@ def test_the_later_tab_follows_the_directory_the_session_works_in_now(home: Path
         pane.close()
 
 
-def test_a_line_saying_nothing_waits_is_neither_shown_nor_counted_but_an_option_saying_none_is(home: Path) -> None:
+def test_a_nothing_waits_item_is_hidden_and_not_counted_but_an_option_saying_none_is_kept(home: Path) -> None:
     status_file(home).write_text("# Goal\nG\n\n# Waiting on you\n- Nothing at the moment\n\n# Steps\n- [>] S\n")
     pane = Pane(home)
     try:

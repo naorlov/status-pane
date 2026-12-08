@@ -199,7 +199,7 @@ starts the next idea, and Tab makes a line a detail of the idea above, indented 
 idea is a plain-text file of its own in `~/.local/state/pitwall/later/<repo path>/`, the main worktree's
 path with each `/` as `-`, its first line the idea: an edit rewrites only that idea's file, so one the agent
 adds meanwhile, as the instructions tell it to when you put something off, is never overwritten, and shows
-as soon as it lands. Ctrl+R or Esc moves to the input line, where a line goes to the agent as a request
+as soon as it is written. Ctrl+R or Esc moves to the input line, where a line goes to the agent as a request
 or runs as a command, such as `/drop`, and Ctrl+R, or Enter on an empty line, goes back into the list.
 Emptying an idea's line, or `/drop`, moves its file to `dropped/`. Ctrl+A moves the
 idea at the caret into a new draft in the Plan tab, and `/discard` there puts it back. The first time the

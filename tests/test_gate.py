@@ -86,7 +86,7 @@ def test_a_current_step_with_nothing_under_waiting_on_you_blocks_the_turn(home: 
     assert "has a current step" in claude_block_reason(run_gate(home, {"transcript_path": str(transcript)}))
 
 
-def test_a_line_saying_nothing_waits_is_no_question_and_blocks_the_turn(home: Path) -> None:
+def test_a_nothing_waits_item_under_waiting_on_you_is_named_in_the_block_reason(home: Path) -> None:
     status_file(home).write_text("# Goal\nShip it\n\n# Waiting on you\n- Nothing at the moment\n\n# Steps\n- [>] Write the parser\n")
     mark_waiter_running(home)
     transcript = claude_transcript(home, ("Write", {"file_path": str(status_file(home))}))
@@ -94,7 +94,7 @@ def test_a_line_saying_nothing_waits_is_no_question_and_blocks_the_turn(home: Pa
     assert "has a current step" in reason and "says under Waiting on you that nothing waits (`Nothing at the moment`)" in reason
 
 
-def test_a_plan_numbered_as_a_decided_one_is_named_so_the_agent_moves_it_where_the_pane_shows_it(home: Path) -> None:
+def test_a_plan_saved_as_plan_n_blocks_the_turn_asking_to_rename_it_to_dot_plan(home: Path) -> None:
     status_file(home).write_text(FINISHED_STATUS)
     mark_waiter_running(home)
     misnamed = status_file(home).with_suffix(".plan.2")

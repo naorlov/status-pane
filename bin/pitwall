@@ -388,7 +388,7 @@ class SessionChanges:
     transcript_offset: int = 0
     cwd: Path | None = None
     # Where the session works now, which a Claude Code session can move from its first directory; the Later tab follows it.
-    current_cwd: Path | None = None
+    latest_cwd: Path | None = None
     started_at: str = ""
     first_touched: dict[Path, str] = field(default_factory=dict)
     root_of_directory: dict[Path, Path | None] = field(default_factory=dict)
@@ -434,7 +434,7 @@ class SessionChanges:
             state = read_json(session_dir / "state.json")
             if state.get("cwd"):
                 self.cwd, self.started_at = Path(state["cwd"]), kimi_time_to_iso(state.get("createdAt"))
-                self.current_cwd = self.cwd
+                self.latest_cwd = self.cwd
             self.transcript = session_dir / "agents" / "main" / "wire.jsonl"
         records, self.transcript_offset = read_new_records(self.transcript, self.transcript_offset)
         for record in records:
@@ -463,7 +463,7 @@ class SessionChanges:
         self.transcript_offset += len(complete)
         for line in complete.splitlines():
             if found := CWD_FIELD_PATTERN.search(line):
-                self.current_cwd = Path(json.loads(b'"' + found[1] + b'"'))
+                self.latest_cwd = Path(json.loads(b'"' + found[1] + b'"'))
             if b'"file_path"' not in line and self.cwd is not None:
                 continue
             try:
@@ -983,8 +983,8 @@ def idea_files(ideas_dir: Path) -> list[Path]:
     return sorted(ideas_dir.glob("*.md"))
 
 
-def ideas_listing(ideas_dir: Path) -> frozenset[tuple[str, int]]:
-    """Each idea's name and when it was last written, to see what others changed."""
+def idea_file_mtimes(ideas_dir: Path) -> frozenset[tuple[str, int]]:
+    """Each idea file's name and when it was last written, to tell what another writer changed."""
     listing = set()
     for file in idea_files(ideas_dir):
         try:
@@ -1411,16 +1411,21 @@ class IdeasEditor(DraftEditor):
     The Later tab: its ideas edited as one bullet list, each idea's details indented under it,
     while each stays a plain-text file of its own. An edit rewrites only its idea's file, a bullet
     gets a file once it has text, and an emptied or merged idea's file moves to dropped/; so an idea
-    an agent adds while the tab is open is never overwritten, and shows as soon as it lands.
+    an agent adds while the tab is open is never overwritten, and shows as soon as it is written.
     """
 
     empty_hint = EMPTY_LATER_TEXT
     # Each bullet's file, in their order, and its text as last read or written; None for a bullet with no text yet.
     ideas: list[tuple[Path | None, str]] = field(default_factory=list)
     # The ideas' names and times as last read or written, to tell when another writer changed them.
-    listing: frozenset[tuple[str, int]] = frozenset()
+    known_mtimes: frozenset[tuple[str, int]] = frozenset()
     # The files this editor made, which, emptied again, are deleted rather than kept in dropped/: a typo erased.
-    created: set[Path] = field(default_factory=set)
+    created_files: set[Path] = field(default_factory=set)
+
+    @property
+    def ideas_dir(self) -> Path:
+        """Where the ideas are, kept in ``file``, which DraftEditor names for a draft's file."""
+        return self.file
 
     @classmethod
     def open(cls, ideas_dir: Path, caret_file: Path | None = None) -> IdeasEditor:
@@ -1430,10 +1435,10 @@ class IdeasEditor(DraftEditor):
 
     def read(self, caret_file: Path | None, line_in_idea: int, column: int) -> None:
         """Reads the ideas, with the caret on ``caret_file``'s idea, else on the empty line after them, where typing adds one."""
-        self.listing = ideas_listing(self.file)
+        self.known_mtimes = idea_file_mtimes(self.ideas_dir)
         self.lines, self.ideas = [], []
         caret = None
-        for file in idea_files(self.file):
+        for file in idea_files(self.ideas_dir):
             try:
                 shown = idea_editor_lines(file.read_text())
             except OSError:
@@ -1450,7 +1455,7 @@ class IdeasEditor(DraftEditor):
 
     def read_if_changed(self) -> None:
         """Reads the ideas again if another writer added, moved or wrote one, keeping the caret on its idea."""
-        if ideas_listing(self.file) == self.listing:
+        if idea_file_mtimes(self.ideas_dir) == self.known_mtimes:
             return
         index = self.caret_idea_index()
         start = idea_blocks(self.lines)[index][0] if index is not None else 0
@@ -1467,7 +1472,7 @@ class IdeasEditor(DraftEditor):
 
     def save(self) -> None:
         texts = [idea_text(block) for _, block in idea_blocks(self.lines)]
-        unchanged_by_others = ideas_listing(self.file) == self.listing
+        unchanged_by_others = idea_file_mtimes(self.ideas_dir) == self.known_mtimes
         ideas: list[tuple[Path | None, str]] = []
         # The bullets matched to the ideas they were, so each edit goes to its own idea's file.
         for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, [text for _, text in self.ideas], texts, autojunk=False).get_opcodes():
@@ -1478,21 +1483,21 @@ class IdeasEditor(DraftEditor):
             for k, text in enumerate(texts[j1:j2]):
                 file = files[k] if k < len(files) else None
                 if not text and file:
-                    self.remove(file)
+                    self.delete_or_drop(file)
                     file = None
                 elif text and file:
                     file.write_text(text)
                 elif text:
-                    file = add_idea(self.file, text)
-                    self.created.add(file)
+                    file = add_idea(self.ideas_dir, text)
+                    self.created_files.add(file)
                 ideas.append((file, text))
             for file in files[j2 - j1 :]:
                 if file:
-                    self.remove(file)
+                    self.delete_or_drop(file)
         self.ideas = ideas
         # What another writer changed meanwhile is read in at the next look.
         if unchanged_by_others:
-            self.listing = ideas_listing(self.file)
+            self.known_mtimes = idea_file_mtimes(self.ideas_dir)
 
     def layout(self, width: int, title_prefix: str = "") -> EditorLayout:
         layout = super().layout(width, title_prefix)
@@ -1502,10 +1507,10 @@ class IdeasEditor(DraftEditor):
             layout.caret_line_runs[row] = [(column, "•" + text[1:], 0) if column == 2 and text.startswith("-") else (column, text, attr) for column, text, attr in layout.caret_line_runs[row]]
         return layout
 
-    def remove(self, file: Path) -> None:
-        if file in self.created:
+    def delete_or_drop(self, file: Path) -> None:
+        if file in self.created_files:
             file.unlink(missing_ok=True)
-            self.created.discard(file)
+            self.created_files.discard(file)
         else:
             drop_idea(file)
 
@@ -3183,7 +3188,7 @@ def main(screen: curses.window) -> None:
         plan_was_under_review = plan_under_review
         # The plan picked from the list, else the one under review, else the last one decided.
         project_dir = session_title.transcript.parent if session_title.transcript else None
-        ideas_dir = repo_ideas_dir(session_changes.current_cwd) if session_changes.current_cwd else None
+        ideas_dir = repo_ideas_dir(session_changes.latest_cwd) if session_changes.latest_cwd else None
         if ideas_dir and project_dir and project_dir != old_stash_moved_for:
             for stashed in sorted((project_dir / OLD_STASH_DIRECTORY).glob("*.md"), key=lambda file: file.stat().st_mtime):
                 move_to_unused_name(stashed, ideas_dir)
@@ -3202,7 +3207,7 @@ def main(screen: curses.window) -> None:
         has_thoughts = plan_shown and not changes_shown and shown_plan_file in plan_files and thoughts_file(shown_plan_file).exists()
         showing_thoughts = showing_thoughts if has_thoughts and showing_thoughts == shown_plan_file else None
         if later_shown and ideas_dir:
-            if not isinstance(draft_editor, IdeasEditor) or draft_editor.file != ideas_dir:
+            if not isinstance(draft_editor, IdeasEditor) or draft_editor.ideas_dir != ideas_dir:
                 draft_editor, idea_to_show = IdeasEditor.open(ideas_dir, idea_to_show), None
             else:
                 draft_editor.read_if_changed()
