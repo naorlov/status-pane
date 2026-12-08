@@ -87,6 +87,32 @@ func TestIdeasDirIsNamedByTheReposMainWorktree(t *testing.T) {
 	}
 }
 
+func TestIdeasDirIsUnknownWhileGitCantRunAndFoundOnceItCan(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := filepath.Join(home, "repo")
+	if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	cwd := filepath.Join(repo, "sub")
+	os.Mkdir(cwd, 0o755)
+	state := filepath.Join(home, "state")
+	path := os.Getenv("PATH")
+	t.Setenv("PATH", filepath.Join(home, "no-git-here"))
+	if got := IdeasDir(state, cwd); got != "" {
+		t.Errorf("IdeasDir while git can't run = %q", got)
+	}
+	t.Setenv("PATH", path)
+	if got, want := IdeasDir(state, cwd), filepath.Join(state, "later", strings.ReplaceAll(repo, "/", "-")); got != want {
+		t.Errorf("IdeasDir once git runs = %q, want %q", got, want)
+	}
+}
+
 func TestIdeaFilesAreTheMarkdownFilesInNameOrder(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"b.md", "a.md", ".typed-1", "notes.txt"} {

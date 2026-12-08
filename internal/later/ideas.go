@@ -37,31 +37,46 @@ var (
 
 // IdeasDir is where the ideas put off for later in cwd's repo are kept: under the state dir, named
 // by the path of the repo's main worktree, so its worktrees share them, with each / as -, as Claude
-// Code names its projects. Outside a repo, by cwd itself.
+// Code names its projects. Outside a repo, by cwd itself. "" while git can't say, as when it can't
+// run or times out; a later call asks it again.
 func IdeasDir(stateDir, cwd string) string {
 	root, ok := repoRootByCwd.Load(cwd)
 	if !ok {
-		root, _ = repoRootByCwd.LoadOrStore(cwd, repoRoot(cwd))
+		found, answered := repoRoot(cwd)
+		if !answered {
+			return ""
+		}
+		root, _ = repoRootByCwd.LoadOrStore(cwd, found)
 	}
 	return filepath.Join(stateDir, Directory, strings.ReplaceAll(root.(string), "/", "-"))
 }
 
-func repoRoot(cwd string) string {
-	if common := strings.TrimSpace(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")); strings.HasSuffix(common, "/.git") {
-		return filepath.Dir(common)
+func repoRoot(cwd string) (root string, answered bool) {
+	common, answered := git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if !answered {
+		return "", false
 	}
-	if top := strings.TrimSpace(git(cwd, "rev-parse", "--show-toplevel")); top != "" {
-		return filepath.Clean(top)
+	if common = strings.TrimSpace(common); strings.HasSuffix(common, "/.git") {
+		return filepath.Dir(common), true
 	}
-	return filepath.Clean(cwd)
+	top, answered := git(cwd, "rev-parse", "--show-toplevel")
+	if !answered {
+		return "", false
+	}
+	if top = strings.TrimSpace(top); top != "" {
+		return filepath.Clean(top), true
+	}
+	return filepath.Clean(cwd), true
 }
 
-// git is what git prints for args in root; empty when it fails.
-func git(root string, args ...string) string {
+// git is what git prints for args in root, empty when it fails; answered is false when it didn't
+// run to its end: it couldn't start, or was stopped, as after 5 seconds.
+func git(root string, args ...string) (output string, answered bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	out, _ := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...).Output()
-	return string(out)
+	out, err := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...).Output()
+	var exitError *exec.ExitError
+	return string(out), err == nil || errors.As(err, &exitError) && exitError.Exited()
 }
 
 // MoveLegacyPlanDrafts moves the drafts /stash kept in projectDir before the Later tab into the list, the
