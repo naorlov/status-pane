@@ -2409,6 +2409,25 @@ def test_emptying_an_ideas_line_moves_it_to_dropped_and_one_an_agent_adds_shows_
         pane.close()
 
 
+def test_the_wheel_scrolls_the_later_tab_until_the_caret_moves(home: Path) -> None:
+    write_steps(home, 2)
+    later = ideas_dir_of_session_in(home, home / "work")
+    later.mkdir(parents=True)
+    for n in range(1, 21):
+        (later / f"2026-12-01-1000{n:02}.md").write_text(f"Idea {n:02}\n")
+    pane = Pane(home)
+    try:
+        open_later_tab(pane)
+        pane.wait_for(lambda text: "• Idea 20" in text and "Idea 01" not in text)
+        for _ in range(8):
+            pane.type(WHEEL_UP)
+        pane.wait_for(lambda text: "• Idea 01" in text)
+        pane.type("x")
+        pane.wait_for(lambda text: "Idea 01" not in text and "• x" in text)
+    finally:
+        pane.close()
+
+
 def test_an_idea_typed_and_erased_leaves_no_file(home: Path) -> None:
     write_steps(home, 2)
     later = ideas_dir_of_session_in(home, home / "work")

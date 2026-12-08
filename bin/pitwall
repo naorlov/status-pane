@@ -3112,6 +3112,8 @@ def main(screen: curses.window) -> None:
     pending_hunk_index: int | None = None
     # Whether the selected line, a hunk just moved to, goes to the top, so the hunk below it shows.
     hunk_to_top = False
+    # Where the caret was when the view last followed it: the wheel may move the view off it until it moves.
+    followed_caret = None
     # Whether the list of plans beside the plan has the focus, as the file list beside a diff can.
     plan_list_focused = False
     # The commits opened in the graph to show their files, by full hash; and the graph last built.
@@ -3470,8 +3472,10 @@ def main(screen: curses.window) -> None:
                 scroll = max(scroll_to_centre(body, draft_at - 1, scroll, body_height), scroll_to_show(body, draft_at - 1, draft_at - 1 + len(comment_rows), 0, body_height))
         if hunk_to_top and draft_at is not None:
             scroll, hunk_to_top = max(0, min(draft_at - 1, scroll_limit(body, body_height))), False
-        if editor_layout and typing_in_draft:
+        caret = (draft_editor.file, draft_editor.caret_line, draft_editor.caret_column) if editor_layout and typing_in_draft else None
+        if caret and caret != followed_caret:
             scroll = scroll_to_show(body, editor_layout.caret_row, editor_layout.caret_row, scroll, body_height)
+        followed_caret = caret
         scroll_to_selection = False
         if plan_text is not None:
             footer = ""
