@@ -1,0 +1,93 @@
+package plans
+
+import "strings"
+
+// Style is how a plan line is drawn; a row takes one style, so bold and code spans are drawn
+// without their marks.
+type Style uint8
+
+const (
+	Bold Style = 1 << iota
+	Underline
+	Dim
+)
+
+// StyleLine is a plan line as drawn: a heading at the left edge without its #s, anything else two
+// columns in.
+func StyleLine(source string, inCode bool) (string, Style) {
+	if inCode {
+		return "  " + source, Dim
+	}
+	source = withoutInlineMarkup(source)
+	if heading := HeadingPattern.FindStringSubmatch(source); heading != nil {
+		if len(heading[1]) == 1 {
+			return heading[2], Bold | Underline
+		}
+		return heading[2], Bold
+	}
+	if item := ListItemPattern.FindStringSubmatchIndex(source); item != nil {
+		indent, text := source[item[2]:item[3]], source[item[6]:item[7]]
+		switch {
+		case item[4] < 0:
+			return "  " + indent + "• " + text, 0
+		case source[item[4]:item[5]] == " ":
+			return "  " + indent + "○ " + text, 0
+		default:
+			return "  " + indent + "✓ " + text, Dim
+		}
+	}
+	if ListItemStartPattern.MatchString(source) {
+		return "  " + rstrip(source), 0
+	}
+	if rest, quoted := strings.CutPrefix(source, ">"); quoted {
+		return "  │ " + strip(rest), Dim
+	}
+	if GraphRowPattern.MatchString(source) {
+		return "  " + rstrip(source), 0
+	}
+	return "  " + strip(source), 0
+}
+
+// withoutInlineMarkup takes the marks off **bold** and `code` spans, as Python's
+// \*\*(?=\S)(.+?)(?<=\S)\*\*|`([^`]+)` replaced by its group does, which Go's regexp can't say.
+func withoutInlineMarkup(source string) string {
+	text := []rune(source)
+	var shown []rune
+	for at := 0; at < len(text); {
+		if inner, end, ok := boldAt(text, at); ok {
+			shown, at = append(shown, inner...), end
+		} else if inner, end, ok := codeAt(text, at); ok {
+			shown, at = append(shown, inner...), end
+		} else {
+			shown, at = append(shown, text[at]), at+1
+		}
+	}
+	return string(shown)
+}
+
+func boldAt(text []rune, at int) ([]rune, int, bool) {
+	if at+2 >= len(text) || text[at] != '*' || text[at+1] != '*' || isSpace(text[at+2]) {
+		return nil, 0, false
+	}
+	for end := at + 3; end+1 < len(text); end++ {
+		if text[end-1] == '\n' {
+			break
+		}
+		if !isSpace(text[end-1]) && text[end] == '*' && text[end+1] == '*' {
+			return text[at+2 : end], end + 2, true
+		}
+	}
+	return nil, 0, false
+}
+
+func codeAt(text []rune, at int) ([]rune, int, bool) {
+	if text[at] != '`' {
+		return nil, 0, false
+	}
+	for end := at + 1; end < len(text); end++ {
+		if text[end] == '`' {
+			return text[at+1 : end], end + 1, end > at+1
+		}
+	}
+	return nil, 0, false
+}
