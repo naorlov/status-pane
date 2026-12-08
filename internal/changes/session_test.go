@@ -350,3 +350,41 @@ func TestGitStatusPathsListsEveryPathAndARenamedFileByItsNewPath(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+func TestARenamedFileIsDiffedAsTheOldFileRemovedAndTheNewOneAdded(t *testing.T) {
+	f := newFixture(t)
+	repo := newRepo(t, filepath.Join(f.home, "repo"), "main")
+	repo.write("old.txt", "one\n")
+	repo.write("kept.txt", "two\n")
+	start := repo.commit("Before the session")
+	repo.git("checkout", "-q", "-b", "feature")
+	repo.git("mv", "old.txt", "new.txt")
+	commit := repo.commit("Rename")
+	repo.git("mv", "kept.txt", "staged.txt")
+	f.writeStarts(t, map[string]string{repo.root: start})
+	f.writeTranscript(t, map[string]any{"cwd": repo.root, "timestamp": "2026-12-07T10:00:00Z"})
+	session := NewSession("test", false, f.dirs)
+	repos := session.Read(f.statusFile, time.Now())
+	committed := map[string]string{"new.txt": "+one", "old.txt": "-one"}
+	staged := map[string]string{"staged.txt": "+two", "kept.txt": "-two"}
+	for scope, diffs := range map[Scope][]map[string]string{
+		ScopeSinceReview: {committed, staged}, ScopeBranch: {committed, staged}, ScopeUncommitted: {staged},
+	} {
+		files := FilesInScope(repos, scope)
+		for _, want := range diffs {
+			for path, line := range want {
+				if diff := FileDiff(fileNamed(t, files, path), scope); !strings.Contains(diff, "\n"+line+"\n") {
+					t.Errorf("%s's diff in the %s scope = %q", path, scope, diff)
+				}
+			}
+		}
+	}
+	for opened, headings := range map[string][]string{commit: {"## new.txt", "## old.txt"}, "": {"## staged.txt", "## kept.txt"}} {
+		document := DiffDocument(repo.root, opened, session.ShownPath)
+		for _, heading := range headings {
+			if !strings.Contains(document.Text, "\n"+heading+"\n") {
+				t.Errorf("document lacks %q:\n%s", heading, document.Text)
+			}
+		}
+	}
+}

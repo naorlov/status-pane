@@ -211,7 +211,7 @@ func newScopedFile(root string, file ChangedFile, base string) *ScopedFile {
 // marked reviewed if it is as last reviewed.
 func readBranchFiles(root, mergeBase string, uncommitted []ChangedFile, reviewed map[string]string) []*ScopedFile {
 	var files, everReviewed []*ScopedFile
-	for _, file := range withNewFiles(numstatFiles(Git(root, "diff", "--numstat", mergeBase)), uncommitted) {
+	for _, file := range withNewFiles(numstatFiles(Git(root, "diff", "--numstat", "--no-renames", mergeBase)), uncommitted) {
 		files = append(files, newScopedFile(root, file, mergeBase))
 		if _, ok := reviewed[root+"\t"+file.Path]; ok {
 			everReviewed = append(everReviewed, files[len(files)-1])
@@ -230,7 +230,7 @@ func readBranchFiles(root, mergeBase string, uncommitted []ChangedFile, reviewed
 func readFilesSinceReview(root, start string, uncommitted []ChangedFile, reviewed map[string]string) []*ScopedFile {
 	var changed []ChangedFile
 	if start != "" {
-		changed = numstatFiles(Git(root, "diff", "--numstat", start))
+		changed = numstatFiles(Git(root, "diff", "--numstat", "--no-renames", start))
 	}
 	// Every file's review and its content on disk are looked up in one git call each, not one a file.
 	var reviewedBlobs []string
@@ -463,7 +463,7 @@ func (s *Session) Read(statusFile string, now time.Time) []RepoChanges {
 	var repos []RepoChanges
 	branchBases := map[string]BranchBase{}
 	for _, root := range slices.SortedFunc(maps.Keys(firstTouchByRoot), comparePaths) {
-		uncommitted := numstatFiles(Git(root, "diff", "--numstat", "HEAD"))
+		uncommitted := numstatFiles(Git(root, "diff", "--numstat", "--no-renames", "HEAD"))
 		// Of the untracked files, only the session's own: others are often build output or scratch files.
 		for _, path := range splitLines(Git(root, "ls-files", "--others", "--exclude-standard"), false) {
 			if _, ok := s.firstTouched[filepath.Join(root, path)]; ok {

@@ -108,11 +108,11 @@ func DiffDocument(root, commit string, shownPath func(string) string) Document {
 	if commit != "" {
 		title = "# " + commit + " " + strip(Git(root, "log", "-1", "--format=%s", commit))
 		body = splitLines(strip(Git(root, "log", "-1", "--format=%b", commit)), false)
-		diff = Git(root, "show", "--format=", commit)
+		diff = Git(root, "show", "--format=", "--no-renames", commit)
 		commitReference = "@commit " + commit
 	} else {
 		title, commitReference = "# "+filepath.Base(root)+": uncommitted", "@uncommitted "+where
-		diff = Git(root, "diff", "HEAD")
+		diff = Git(root, "diff", "--no-renames", "HEAD")
 		for _, path := range splitLines(Git(root, "ls-files", "--others", "--exclude-standard"), false) {
 			diff += Git(root, "diff", "--no-index", "/dev/null", path)
 		}
