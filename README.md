@@ -146,8 +146,8 @@ Ask the agent for a plan to review and it writes one, ADR-like, to
 questions that wait on you stay in the Status tab. ↑/↓ select a line, Shift+↑/↓ go to the previous
 or next section, Shift+←/→ fold and unfold the section the line is in, and Ctrl+O folds or opens
 them all. The session's plans are listed beside the plan from 120 columns, as the files are beside a
-diff: ← moves to the list, ↑/↓ there show another plan, and → or Enter go back; on a narrower pane ←
-shows the list in place of the plan. Start typing and you write a comment on the selected line, just
+diff: ← or Ctrl+F moves to the list, ↑/↓ there show another plan, and →, Enter or Ctrl+F go back; on a
+narrower pane ← shows the list in place of the plan. Start typing and you write a comment on the selected line, just
 under it. An `@N` of plan lines in the comment selects them all instead. Enter queues the comment like
 any request, with the line's text, and it stays under the line until the agent answers by revising the
 plan or asking you something. The agent can ask under Waiting on you or as `- [ ]` items in the plan's

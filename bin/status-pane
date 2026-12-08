@@ -1883,7 +1883,7 @@ SHORTCUTS_TEXT = [
     "Ctrl+T      the next tab: Status, Plan, Changes; or ↑ from the first line, then ←→",
     "Ctrl+R      switch the tab between selecting lines and typing requests",
     "Ctrl+↑↓     earlier requests, in either mode; ↑↓ too while typing; /history lists them",
-    "Ctrl+F      Changes: the file list, and back to the diff; ← and → too",
+    "Ctrl+F      the file list beside a diff, or the list of plans beside a plan, and back; ← and → too",
     "Ctrl+B      show or hide the list beside a diff or a plan; a click on ◀ or its divider too",
     "Ctrl+N/P    Changes: the next or previous file",
     "Shift+↑↓    Changes: the previous or next hunk, on into the next file",
@@ -3461,7 +3461,7 @@ def main(screen: curses.window) -> None:
                 # chosen_plan, not shown_plan_file, which the keys before this one in a burst may have changed.
                 index = plan_list_entries.index(chosen_plan if chosen_plan in plan_list_entries else shown_plan_file) + (1 if key == curses.KEY_DOWN else -1)
                 chosen_plan, selected, scroll, scroll_to_selection = plan_list_entries[min(max(index, 0), len(plan_list_entries) - 1)], 0, 0, True
-            elif (plan_list_focused or new_plan_shown) and not line.draft.strip() and key in (curses.KEY_RIGHT, "\r", "\n", curses.KEY_ENTER):
+            elif (plan_list_focused and key == "\x06") or ((plan_list_focused or new_plan_shown) and not line.draft.strip() and key in (curses.KEY_RIGHT, "\r", "\n", curses.KEY_ENTER)):
                 plan_list_focused = False
                 # A draft opens in its editor, the caret at the end of the text.
                 draft_editor = None
@@ -3481,7 +3481,7 @@ def main(screen: curses.window) -> None:
                 draft_editor.has_focus = True
                 line.draft, line.cursor = "", 0
                 line.save_draft()
-            elif plan_list_available and not plan_list_focused and not line.draft and not answer_box and key == curses.KEY_LEFT:
+            elif plan_list_available and not plan_list_focused and not answer_box and (key == "\x06" or not line.draft and key == curses.KEY_LEFT):
                 # The list of plans: beside the plan on a wide pane, else in its place.
                 plan_list_focused = True
             elif plan_shown and plan_items and not answer_box and key in (curses.KEY_SF, curses.KEY_SR):

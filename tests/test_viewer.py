@@ -1042,6 +1042,17 @@ def test_left_or_a_click_on_the_arrow_on_a_narrow_pane_shows_the_list_of_plans_i
         pane.close()
 
 
+def test_ctrl_f_moves_to_the_list_of_plans_and_back(home: Path) -> None:
+    pane = open_plan(home)
+    try:
+        pane.press("C-f")
+        pane.wait_for(lambda text: "● Plan" in text and "Keep the plan apart" not in text)
+        pane.press("C-f")
+        pane.wait_for(lambda text: "Keep the plan apart" in text)
+    finally:
+        pane.close()
+
+
 def test_right_or_a_click_on_a_plan_in_the_list_of_plans_opens_it(home: Path) -> None:
     pane = open_plan(home)
     try:
