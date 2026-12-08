@@ -215,9 +215,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		m.press(keyOf(msg))
 	case tea.PasteMsg:
-		for _, r := range msg.Content {
-			if r != '\n' && r != '\r' {
+		// In the text of a draft or the Later tab a pasted line break is Enter; in the input line,
+		// where Enter sends, it is a space.
+		for _, r := range strings.ReplaceAll(msg.Content, "\r\n", "\n") {
+			switch {
+			case r != '\n' && r != '\r':
 				m.press(Key{Name: string(r), Text: string(r)})
+			case m.frame.typingInDraft:
+				m.press(Key{Name: "enter"})
+			default:
+				m.press(Key{Name: " ", Text: " "})
 			}
 		}
 	case tea.MouseMsg:
