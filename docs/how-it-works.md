@@ -31,9 +31,9 @@ All are named after the Claude session id.
 ## Delivering a request
 
 1. You type a line in the pane and press Enter. The viewer replaces each `@N` with `@N ("item text")`, so the reference still means the same item after the plan changes, and appends the line to `<id>.inbox`.
-2. The `pitwall-inbox` plugin checks the inbox. Only when the session is idle does it rename the inbox to `<id>.inbox.taken`, submit its lines as a prompt, and append them to `<id>.delivered`. Renaming first means a line typed meanwhile goes into a fresh inbox instead of being lost.
+2. The `pitwall-inbox` plugin checks the inbox. Only between Claude's own turns, background agents running or not, does it rename the inbox to `<id>.inbox.taken`, submit its lines as a prompt, and append them to `<id>.delivered`. Renaming first means a line typed meanwhile goes into a fresh inbox instead of being lost.
 3. Without the plugin, `pitwall inbox-wait`, run in the background, does the same: it waits until the inbox has something in it, prints it, and exits, which wakes the session.
-4. Whenever a turn ends with requests in the inbox, `pitwall gate` hands them over itself, even with the plugin running. The plugin waits for an idle session, and a run of back-to-back turns, such as subagent reports arriving one after another, can put that off for long. The chat then shows them as a Stop hook message rather than as typed.
+4. Whenever a turn ends with requests in the inbox, `pitwall gate` hands them over itself, even with the plugin running. The plugin waits for Claude's turn to end, and a run of back-to-back turns, such as subagent reports arriving one after another, can put that off for long. The chat then shows them as a Stop hook message rather than as typed.
 
 5. While Claude works, the plugin's `tool.call` hook takes the inbox after every tool call and hands its requests to Claude as context on that call's result, which Claude reads on its next step. The plugin keeps them by the call's `tool_use_id` and draws them under that call's result in the chat. With nothing queued, it leaves the result alone.
 

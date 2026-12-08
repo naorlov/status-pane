@@ -107,7 +107,7 @@ func blockReasons(agent agents.Agent, input agents.HookInput, path string) []str
 			"(`%s`). Leave the section empty when nothing is needed: "+
 			"the pane counts each item there as a question for the user.", path, s.NothingWaitsLines[0]))
 	}
-	// Taken here even with a waiter running: the plugin delivers only once the session goes idle,
+	// Taken here even with a waiter running: the plugin delivers only between Claude's own turns,
 	// which a run of back-to-back turns can put off for long. The chat draws a Stop hook's reason
 	// as a hook message with the inbox header, not as typed, which is the price of not waiting.
 	waiterRunning := state.WaiterRunning(path)

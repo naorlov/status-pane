@@ -21,7 +21,12 @@ async function pitwallStateDir($: EngineInterface, home: string): Promise<string
   return `${(await $.env.get('XDG_STATE_HOME')) || `${home}/.local/state`}/pitwall`
 }
 
-async function deliverInbox($: EngineInterface, home: string, claudePidBySession: Map<string, string | undefined>): Promise<'delivered' | 'dropped' | 'skipped'> {
+async function deliverInbox(
+  $: EngineInterface,
+  home: string,
+  claudePidBySession: Map<string, string | undefined>,
+  isMainTurnRunning: () => boolean | undefined,
+): Promise<'delivered' | 'dropped' | 'skipped'> {
   const { transcriptPath } = await $.session.info()
   const sessionId = transcriptPath.split('/').pop()?.replace(/\.jsonl$/, '')
   if (!sessionId) return 'skipped'
@@ -33,7 +38,10 @@ async function deliverInbox($: EngineInterface, home: string, claudePidBySession
   // A resumed session finds the pid of the Claude that ran it before, now dead.
   if (pid && (await $.fs.read(pidFile).catch(() => '')).trim() !== pid) await $.fs.write(pidFile, pid)
   // Take requests only when Claude reads them at once; mid-turn, the Stop hook hands them over.
-  if ((await $.session.info()).state?.status !== 'idle') return 'skipped'
+  // A running background agent keeps the session busy after Claude's own turn ends, so go by
+  // Claude's turns, and by the session being idle only until a turn of Claude's has been heard.
+  const status = (await $.session.info()).state?.status
+  if (status === 'waiting' || (isMainTurnRunning() ?? status !== 'idle')) return 'skipped'
   const inbox = `${sessionFilePrefix}.inbox`
   const taken = `${inbox}.taken`
   const size = await $.fs.stat(inbox).then(s => s.size, () => 0)
@@ -212,9 +220,20 @@ export const register: Register = on => {
   // After Esc, the engine drops plugin prompts until the user's next turn starts, so don't retry before then.
   let promptsBlockedUntilNextTurn = false
   let turnsStarted = 0
+  // Unknown until this module hears a turn of Claude's start or end.
+  let isMainTurnRunning: boolean | undefined
+  // A subagent's turns, a background one's included, fire these too, with its agentId.
   on('turn.start', ($, e, next) => {
-    turnsStarted += 1
-    promptsBlockedUntilNextTurn = false
+    if (e.agentId === undefined) {
+      isMainTurnRunning = true
+      turnsStarted += 1
+      promptsBlockedUntilNextTurn = false
+    }
+    return next(e)
+  })
+  // It fires after the Stop hooks, so a turn they send back to work still counts as running.
+  on('turn.complete', ($, e, next) => {
+    if (e.agentId === undefined) isMainTurnRunning = false
     return next(e)
   })
   on('session.start', async ($, e, next) => {
@@ -227,7 +246,7 @@ export const register: Register = on => {
       if (isDelivering || promptsBlockedUntilNextTurn) return
       isDelivering = true
       const turnsStartedBeforeDelivery = turnsStarted
-      deliverInbox($, home, claudePidBySession)
+      deliverInbox($, home, claudePidBySession, () => isMainTurnRunning)
         .then(outcome => {
           // If a turn started during this delivery, prompts are accepted again, so a drop it reports is out of date.
           promptsBlockedUntilNextTurn = outcome === 'dropped' && turnsStarted === turnsStartedBeforeDelivery

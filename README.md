@@ -340,8 +340,8 @@ for the end-of-turn check and for waking an idle session with a request.
   end of a turn when:
   - the turn did more than read files and the status file wasn't rewritten after the turn's last non-reading tool call;
   - requests are waiting in the inbox: the hook hands them to the agent itself and moves them to
-    `<session id>.delivered`, even while the plugin runs, since the plugin delivers only once the
-    session goes idle and back-to-back turns can put that off. The chat shows these as a Stop hook
+    `<session id>.delivered`, even while the plugin runs, since the plugin delivers only between the
+    agent's turns and back-to-back turns can put that off. The chat shows these as a Stop hook
     message rather than as typed;
   - nothing will deliver requests (neither the plugin nor `pitwall inbox-wait` is running);
   - the steps contradict themselves: more than one top-level step is `[>]` or `[~]`, a step
@@ -349,7 +349,7 @@ for the end-of-turn check and for waking an idle session with a request.
     `[>]` or `[~]`. The viewer
     marks such steps with a red `!`.
 - `plugin/` is the `pitwall-inbox` plugin. It hands what you type in the pane to the session
-  as a prompt the moment the session is idle. It draws each write or edit of a status file in the chat as one line, `● Status
+  as a prompt the moment the agent's turn ends, even while a background agent runs. It draws each write or edit of a status file in the chat as one line, `● Status
   1/3 ◼ Build it › Write the code`: top-level steps done out of the total, then the current step
   with its parent steps, in place of the diff, which ctrl+o shows.
 - `request-view-plugin/` is the `pitwall-request-view` plugin. It draws a request the inbox
