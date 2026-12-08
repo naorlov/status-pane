@@ -33,9 +33,9 @@ type Row struct {
 	// ChangeBar draws a bar in the gutter, on every row the line wraps onto, where no label is: a line
 	// of the plan changed since the version the user read.
 	ChangeBar bool
-	// OldText has the words that changed drawn on red rather than green, where the row has no colour
+	// IsOldText has the words that changed drawn on red rather than green, where the row has no colour
 	// pair of its own: a line's text before a comment changed it.
-	OldText bool
+	IsOldText bool
 }
 
 func withoutSpanMarks(text string) string {
@@ -140,7 +140,7 @@ func Wrapped(lines []Row, width int, sources *[]int) []Row {
 				first.Text, first.Links, first.PrewrappedRows = part, links[0], nil
 				rows = append(rows, first)
 			} else {
-				rows = append(rows, Row{Text: part, Attr: line.Attr, Links: links[i], ChangeBar: line.ChangeBar, OldText: line.OldText})
+				rows = append(rows, Row{Text: part, Attr: line.Attr, Links: links[i], ChangeBar: line.ChangeBar, IsOldText: line.IsOldText})
 			}
 			if sources != nil {
 				*sources = append(*sources, index)

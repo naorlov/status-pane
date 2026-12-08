@@ -76,7 +76,7 @@ func TestRoundsAndAnsweredMarksAreReadFromTheirFiles(t *testing.T) {
 	os.WriteFile(AnsweredFile(statusFile), []byte("1\n#3\n\nnot a number\n"), 0o644)
 	answered := AnsweredNumbers(statusFile)
 	if !answered[1] || !answered[3] || len(answered) != 2 {
-		t.Fatalf("Answered = %v", answered)
+		t.Fatalf("AnsweredNumbers = %v", answered)
 	}
 	if round := (&Rounds{}).Queue("b", "B", "v1", answered, time.Now()); round.Number != 4 {
 		t.Fatalf("a new plan's first comment is numbered %d, which a mark left for an earlier plan answers", round.Number)

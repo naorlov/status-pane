@@ -8,7 +8,7 @@ import (
 func TestALineThatOnlyMovedIsNoChange(t *testing.T) {
 	got := CompareLines([]string{"# Plan", "## Context", "Why.", "## Decision", "What."}, []string{"# Plan", "## Decision", "What.", "## Context", "Why."})
 	if len(got.Changes) != 0 || got.Kept != 5 || got.IsRewrite() {
-		t.Fatalf("Compare = %+v", got)
+		t.Fatalf("CompareLines = %+v", got)
 	}
 }
 
@@ -34,14 +34,14 @@ func TestALineThatKeptLittleIsRemovedAndAnotherAdded(t *testing.T) {
 	got := CompareLines([]string{"# Plan", "Use a queue of comments."}, []string{"# Plan", "Hand every comment over at once."})
 	want := []LineChange{{Kind: Removed, Old: "Use a queue of comments.", NewIndex: 0, AfterLine: "# Plan"}, {Kind: Added, New: "Hand every comment over at once.", NewIndex: 1}}
 	if !reflect.DeepEqual(got.Changes, want) {
-		t.Fatalf("Compare = %+v", got.Changes)
+		t.Fatalf("CompareLines = %+v", got.Changes)
 	}
 }
 
 func TestTheSameTextTwiceIsMatchedOnceEach(t *testing.T) {
 	got := CompareLines([]string{"- [ ] TBD", "- [ ] TBD"}, []string{"- [ ] TBD"})
 	if want := []LineChange{{Kind: Removed, Old: "- [ ] TBD", NewIndex: 0, AfterLine: "- [ ] TBD"}}; !reflect.DeepEqual(got.Changes, want) {
-		t.Fatalf("Compare = %+v", got.Changes)
+		t.Fatalf("CompareLines = %+v", got.Changes)
 	}
 }
 

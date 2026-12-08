@@ -205,7 +205,7 @@ read with a bar in the margin, its changed words on green, and the lines removed
 `‹ 2 lines removed ›`, where they were: "Your 7 comments changed 9 lines". A line that only moved isn't a
 change. When the agent kept fewer than half of the lines it is a new plan rather than nearly every line
 changed: the plan shows unmarked under "Rewritten after your comment", and the view of what each comment
-changed folds the plan before under the comment, for → to open. The bars and changed words stay until your
+changed folds the plan as it was before the rewrite under the comment, for → to open. The bars and changed words stay until your
 next comment, and from it the version you read stays shown again. Approving while you read a version the
 agent has changed since shows the latest one first, its changes marked, for Enter to approve it.
 

@@ -128,7 +128,7 @@ func (l *InputLine) replaceImageFilePaths() {
 func (l *InputLine) Queue(typed string, numberedItems []string) {
 	sent := ExpandReferences(ExpandImages(typed, l.ImagesDir()), numberedItems, l.ShortQuotes)
 	if l.QueuePlanComment != nil && l.QueuePlanComment(sent) {
-		l.addToHistory(typed)
+		l.moveToHistory(typed)
 		return
 	}
 	l.Send(sent, typed)
@@ -146,11 +146,11 @@ func appendLine(path, text string) {
 // Send queues sent for the agent, keeps typed in the history and empties the line.
 func (l *InputLine) Send(sent, typed string) {
 	appendLine(l.Inbox, sent)
-	l.addToHistory(typed)
+	l.moveToHistory(typed)
 }
 
-// addToHistory adds typed to the history and empties the line.
-func (l *InputLine) addToHistory(typed string) {
+// moveToHistory adds typed to the history and empties the line.
+func (l *InputLine) moveToHistory(typed string) {
 	appendLine(strings.TrimSuffix(l.Inbox, ".inbox")+".history", typed)
 	l.History = append(l.History, typed)
 	l.HistoryIndex = len(l.History)

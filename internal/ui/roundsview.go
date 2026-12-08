@@ -142,7 +142,7 @@ func RenderRounds(all []rounds.Round, numberedItems []string, options RoundsRend
 		}
 		for _, change := range changed {
 			oldRow, newRow := lineRow(change.Old, "    ", Dim), lineRow(change.New, "    ", 0)
-			oldRow.OldText = true
+			oldRow.IsOldText = true
 			oldShown, _ := plans.StyleLine(change.Old, false)
 			newShown, _ := plans.StyleLine(change.New, false)
 			if oldSpans, newSpans, ok := plans.ChangedSpans(oldShown, newShown); ok {

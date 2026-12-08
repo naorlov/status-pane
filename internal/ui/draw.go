@@ -312,7 +312,7 @@ func changedWordsAttr(row Row) Attr {
 		return (row.Attr&^Dim | Bold) ^ Reverse
 	}
 	pair := AddedColor
-	if row.OldText {
+	if row.IsOldText {
 		pair = ContradictedColor
 	}
 	return row.Attr&^Dim | Bold | Reverse | Pair(pair)

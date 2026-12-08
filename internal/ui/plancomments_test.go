@@ -223,7 +223,7 @@ func TestTheWordsACommentChangedAreDrawnOnGreenOnTheSelectedLineToo(t *testing.T
 	}
 }
 
-func TestInWhatEachCommentChangedTheOldWordsAreOnRedAndTheNewOnGreen(t *testing.T) {
+func TestTheRoundsViewDrawsOldWordsOnRedAndNewOnGreen(t *testing.T) {
 	p := paneWithPlan(t)
 	p.Resize(testWidth, 40)
 	p.commentOn(2, "why apart?")
