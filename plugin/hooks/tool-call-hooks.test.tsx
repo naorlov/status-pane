@@ -1,14 +1,14 @@
 import { expect, test } from 'claude-code/testing'
 import type { On } from 'claude-code/testing'
 
-const PREFIX = '/home/.claude/status/abc'
+const PREFIX = '/home/.local/state/pitwall/abc'
 const REQUEST = '@3 ("Write the code") use a dataclass'
 
 const missing = (path: string) => new Error(`ENOENT: ${path}`)
 
 // The session abc's files, kept in `files`; each hook here stands for the engine.
 function sessionWithFiles(on: On, files: Map<string, string>): void {
-  on('env.get', () => ({ value: '/home' }))
+  on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home' : undefined }))
   on('session.info', () => ({ value: { transcriptPath: '/home/.claude/projects/p/abc.jsonl' } as never }))
   on('fs.stat', (_, e) => {
     const text = files.get(e.path)
@@ -47,7 +47,7 @@ test('a request queued while a tool runs reaches Claude with its result and coun
   expect(files.get(`${PREFIX}.delivered`)).toBe(`${REQUEST}\n`)
 
   const ui = await $.ui.mount({
-    plugin: 'status-pane-inbox',
+    plugin: 'pitwall-inbox',
     surface: 'terminal',
     component: 'ToolResult',
     props: { tool_use_id: 't1', tool: 'Bash', output: { stdout: 'ok', stderr: '', interrupted: false }, isErrored: false },

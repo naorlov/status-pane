@@ -1,8 +1,8 @@
 {
-  "name": "status-pane",
+  "name": "pitwall",
   "owner": { "name": "naorlov" },
   "plugins": [
-    { "name": "status-pane-inbox", "source": "./plugin" },
-    { "name": "status-pane-request-view", "source": "./request-view-plugin" }
+    { "name": "pitwall-inbox", "source": "./plugin" },
+    { "name": "pitwall-request-view", "source": "./request-view-plugin" }
   ]
 }

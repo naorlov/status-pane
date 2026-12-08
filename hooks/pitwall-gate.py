@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Stop hook: in a session with a live status file (~/.claude/status/<session id>.md), a turn
+Stop hook: in a session with a live status file (~/.local/state/pitwall/<session id>.md), a turn
 that did work beyond reading may not end until that file has been rewritten after the turn's
-last non-reading tool call, or without status-pane-inbox-wait or the status-pane-inbox plugin
+last non-reading tool call, or without pitwall-inbox-wait or the pitwall-inbox plugin
 running to deliver what the user queues in <session id>.inbox. It also hands over the requests
 already queued and empties the inbox. Sessions without the file are not gated.
 """
@@ -16,15 +16,15 @@ import os
 import sys
 from pathlib import Path
 
-STATUS_DIR = Path.home() / ".claude" / "status"
-WAITER = "status-pane-inbox-wait"
+PITWALL_STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "pitwall"
+WAITER = "pitwall-inbox-wait"
 READING_TOOLS = {"Read", "Grep", "Glob"}
 
 
 def load_viewer():
     """The viewer script, whose parser and consistency rules this hook shares."""
-    path = Path(__file__).resolve().parent.parent / "bin" / "status-pane"
-    loader = importlib.machinery.SourceFileLoader("status_pane", str(path))
+    path = Path(__file__).resolve().parent.parent / "bin" / "pitwall"
+    loader = importlib.machinery.SourceFileLoader("pitwall", str(path))
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
     # Dataclasses look their module up here to resolve postponed annotations.
     sys.modules[loader.name] = module
@@ -44,7 +44,7 @@ def typed_by_user(entry: dict) -> bool:
 
 
 def is_status_upkeep(tool_input: dict) -> bool:
-    return tool_input.get("file_path", "").startswith(str(STATUS_DIR)) or WAITER in tool_input.get(
+    return tool_input.get("file_path", "").startswith(str(PITWALL_STATE_DIR)) or WAITER in tool_input.get(
         "command", ""
     )
 
@@ -120,7 +120,7 @@ def block_reasons(hook_input: dict, path: Path) -> list[str]:
     waiter_is_running = waiter_running(path)
     if queued := take_inbox_requests(path.with_suffix(".inbox")):
         reasons.append(
-            "The user queued these requests in the status pane:\n"
+            "The user queued these requests in the pitwall pane:\n"
             f"{queued}\n"
             "Turn each into plan changes in the status file: steps added, changed or ticked, or a "
             "question under Waiting on you. Never quote the user or say who asked for a step."
@@ -129,7 +129,7 @@ def block_reasons(hook_input: dict, path: Path) -> list[str]:
         reasons.append(
             f"Nothing will wake this session when the user queues a request. Run "
             f"`~/.claude/bin/{WAITER} {hook_input.get('session_id')}` with Bash and "
-            "run_in_background, then finish. (Not needed once the status-pane-inbox plugin runs in this session.)"
+            "run_in_background, then finish. (Not needed once the pitwall-inbox plugin runs in this session.)"
         )
     return reasons
 
@@ -138,7 +138,7 @@ def main() -> None:
     hook_input = json.load(sys.stdin)
     if hook_input.get("stop_hook_active"):
         return
-    path = STATUS_DIR / f"{hook_input.get('session_id')}.md"
+    path = PITWALL_STATE_DIR / f"{hook_input.get('session_id')}.md"
     if not path.exists():
         return
     if reasons := block_reasons(hook_input, path):

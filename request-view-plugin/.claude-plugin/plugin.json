@@ -1,1 +1,1 @@
-{ "name": "status-pane-request-view", "version": "0.2.0", "description": "Draws a request the status-pane-inbox plugin delivers as the user typed it in the pane, with the text of each item it names dimmed under it" }
+{ "name": "pitwall-request-view", "version": "0.2.0", "description": "Draws a request the pitwall-inbox plugin delivers as the user typed it in the pane, with the text of each item it names dimmed under it" }

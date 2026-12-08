@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-VIEWER = Path(__file__).resolve().parent.parent / "bin" / "status-pane"
+VIEWER = Path(__file__).resolve().parent.parent / "bin" / "pitwall"
 SESSION = "test"
 WIDTH, HEIGHT = 60, 17
 
@@ -34,10 +34,10 @@ DRAG = "\x1b[<32;11;5M\x1b[<32;12;6M"
 
 class Pane:
     def __init__(self, home: Path, session: str = SESSION, extra_env: str = "REX_BLOCK=", viewer: Path = VIEWER) -> None:
-        self.socket = f"status-pane-test-{uuid.uuid4().hex[:8]}"
+        self.socket = f"pitwall-test-{uuid.uuid4().hex[:8]}"
         # Commands in the test's $HOME/bin, such as a fake osascript, come before the real ones.
-        # STATUS_PANE_NOTIFY=off keeps the tests' questions and plans from reaching the real notification centre.
-        command = f"env HOME={shlex.quote(str(home))} PATH={shlex.quote(str(home / 'bin'))}:\"$PATH\" TERM=xterm-256color STATUS_PANE_NOTIFY=off {extra_env} {shlex.quote(sys.executable)} {shlex.quote(str(viewer))} {session}"
+        # PITWALL_NOTIFY=off keeps the tests' questions and plans from reaching the real notification centre.
+        command = f"env -u XDG_STATE_HOME HOME={shlex.quote(str(home))} PATH={shlex.quote(str(home / 'bin'))}:\"$PATH\" TERM=xterm-256color PITWALL_NOTIFY=off {extra_env} {shlex.quote(sys.executable)} {shlex.quote(str(viewer))} {session}"
         self.tmux("new-session", "-d", "-x", str(WIDTH), "-y", str(HEIGHT), command)
         self.wait_for(lambda text: "updated" in text)
 
@@ -89,12 +89,13 @@ class Pane:
 
 @pytest.fixture
 def home(tmp_path: Path) -> Path:
-    (tmp_path / ".claude" / "status").mkdir(parents=True)
+    (tmp_path / ".local" / "state" / "pitwall").mkdir(parents=True)
+    (tmp_path / ".claude").mkdir()
     return tmp_path
 
 
 def status_file(home: Path) -> Path:
-    return home / ".claude" / "status" / f"{SESSION}.md"
+    return home / ".local" / "state" / "pitwall" / f"{SESSION}.md"
 
 
 def write_steps(home: Path, count: int, waiting: str = "") -> None:
@@ -355,7 +356,7 @@ def test_the_pane_and_its_inbox_switch_to_the_new_session_after_clear(home: Path
     try:
         record.write_text('{"pid":123,"sessionId":"cleared"}')
         pane.wait_for(lambda text: "waiting for" in text)
-        cleared = home / ".claude" / "status" / "cleared.md"
+        cleared = home / ".local" / "state" / "pitwall" / "cleared.md"
         cleared.write_text("# Goal\nAfter clear\n\n# Steps\n- [>] Only step\n")
         pane.wait_for(lambda text: "After clear" in text)
         pane.type("to the new session")
@@ -713,9 +714,9 @@ def test_ctrl_v_without_an_image_on_the_clipboard_types_nothing(home: Path) -> N
 
 
 def load_viewer():
-    spec = importlib.util.spec_from_loader("status_pane", importlib.machinery.SourceFileLoader("status_pane", str(VIEWER)))
+    spec = importlib.util.spec_from_loader("pitwall", importlib.machinery.SourceFileLoader("pitwall", str(VIEWER)))
     viewer = importlib.util.module_from_spec(spec)
-    sys.modules["status_pane"] = viewer
+    sys.modules["pitwall"] = viewer
     spec.loader.exec_module(viewer)
     return viewer
 
@@ -762,9 +763,9 @@ def test_without_a_session_id_inside_rex_it_follows_the_claude_in_its_tab(home: 
     (home / "bin" / "rex").chmod(0o755)
     (home / ".claude" / "sessions").mkdir()
     (home / ".claude" / "sessions" / "4242.json").write_text('{"sessionId": "same-tab", "pid": 4242}')
-    (home / ".claude" / "status" / "same-tab.md").write_text("# Goal\nThe session in the same tab\n\n# Steps\n- [>] S\n")
+    (home / ".local" / "state" / "pitwall" / "same-tab.md").write_text("# Goal\nThe session in the same tab\n\n# Steps\n- [>] S\n")
     time.sleep(0.05)
-    (home / ".claude" / "status" / "elsewhere.md").write_text("# Goal\nA newer session elsewhere\n\n# Steps\n- [>] S\n")
+    (home / ".local" / "state" / "pitwall" / "elsewhere.md").write_text("# Goal\nA newer session elsewhere\n\n# Steps\n- [>] S\n")
     pane = Pane(home, session="", extra_env="REX_BLOCK=block:pane")
     try:
         assert "elsewhere" not in pane.wait_for(lambda text: "The session in the same tab" in text)
@@ -1011,7 +1012,7 @@ def test_shift_arrows_in_a_plan_go_from_section_to_section(home: Path) -> None:
 
 def test_left_focuses_the_list_of_plans_beside_a_plan(home: Path) -> None:
     write_steps(home, 2)
-    pane = Pane(home, extra_env="STATUS_PANE_DIFF=wide")
+    pane = Pane(home, extra_env="PITWALL_DIFF=wide")
     status_file(home).with_suffix(".plan.1.approved").write_text("# Earlier plan\n\nDone before.\n")
     status_file(home).with_suffix(".plan").write_text(PLAN)
     try:
@@ -1367,7 +1368,7 @@ def highlighted_rows(pane: Pane) -> list[str]:
 
 def selecting_pane(home: Path) -> Pane:
     status_file(home).write_text(SELECTION_STATUS)
-    return Pane(home, extra_env="REX_BLOCK= STATUS_PANE_SELECTION=on")
+    return Pane(home, extra_env="REX_BLOCK= PITWALL_SELECTION=on")
 
 
 def test_with_selection_on_the_current_step_is_selected_and_a_comment_goes_under_it(home: Path) -> None:
@@ -1473,7 +1474,8 @@ def test_the_viewer_exits_when_its_terminal_closes_even_with_hangups_ignored(hom
     try:
         pid, terminal = pty.fork()
         if pid == 0:
-            os.environ.update(HOME=str(home), TERM="xterm-256color", REX_BLOCK="", STATUS_PANE_NOTIFY="off")
+            os.environ.update(HOME=str(home), TERM="xterm-256color", REX_BLOCK="", PITWALL_NOTIFY="off")
+            os.environ.pop("XDG_STATE_HOME", None)
             os.execvp(sys.executable, [sys.executable, str(VIEWER), status_file(home).stem])
     finally:
         signal.signal(signal.SIGHUP, previous)
@@ -1494,7 +1496,7 @@ def test_a_new_question_or_plan_is_notified_and_slash_notify_turns_it_off(home: 
     write_steps(home, 2)
     notified = home / "notified"
     fake_command(home, "osascript", f'echo "$2" >> {shlex.quote(str(notified))}')
-    pane = Pane(home, extra_env="REX_BLOCK= STATUS_PANE_NOTIFY=questions")
+    pane = Pane(home, extra_env="REX_BLOCK= PITWALL_NOTIFY=questions")
     try:
         assert not notified.exists()
         write_steps(home, 2, "Which colour?")
@@ -1515,7 +1517,7 @@ def test_a_new_question_or_plan_is_notified_and_slash_notify_turns_it_off(home: 
 
 def test_with_centred_scrolling_the_selected_plan_line_stays_in_the_middle_until_the_end(home: Path) -> None:
     write_steps(home, 2)
-    pane = Pane(home, extra_env="REX_BLOCK= STATUS_PANE_SCROLL=centre")
+    pane = Pane(home, extra_env="REX_BLOCK= PITWALL_SCROLL=centre")
     long_plan = "# Plan\n\n" + "".join(f"Line {n}\n\n" for n in range(1, 41))
     status_file(home).with_suffix(".plan").write_text(long_plan)
     try:
@@ -1565,7 +1567,7 @@ def test_page_down_moves_the_selection_a_page_and_the_arrows_go_on_from_there(ho
 
 
 def test_dev_update_restarts_the_viewer_on_new_code_and_keeps_what_it_showed(home: Path) -> None:
-    viewer = home / "status-pane"
+    viewer = home / "pitwall"
     viewer.write_text(VIEWER.read_text())
     write_steps(home, 2)
     pane = Pane(home, viewer=viewer)
@@ -1876,7 +1878,7 @@ def test_ctrl_s_shows_the_uncommitted_changes_then_the_commits(home: Path) -> No
 def test_the_file_list_shows_beside_the_diff_on_a_wide_pane_and_a_click_on_the_arrow_shows_it_in_place_on_a_narrow_one(home: Path) -> None:
     write_steps(home, 2)
     session_with_changes(home)
-    pane = Pane(home, extra_env="STATUS_PANE_DIFF=wide")
+    pane = Pane(home, extra_env="PITWALL_DIFF=wide")
     try:
         pane.press("C-t", "C-t")
         rows = pane.wait_for(lambda text: "notes.md · new" in text and "+three" in text).split("\n")
@@ -2194,7 +2196,7 @@ def test_side_by_side_puts_removed_lines_beside_the_ones_that_replaced_them(home
     write_steps(home, 2)
     repo, _ = session_with_changes(home)
     (repo / "parser.py").write_text("one\nTWO\nthree\n")
-    pane = Pane(home, extra_env="STATUS_PANE_DIFF=narrow")
+    pane = Pane(home, extra_env="PITWALL_DIFF=narrow")
     inbox = status_file(home).with_suffix(".inbox")
     try:
         pane.press("C-t", "C-t")
@@ -2220,7 +2222,7 @@ def test_update_pulls_the_clone_the_viewer_runs_from_and_installs_it(tmp_path: P
 
     upstream, clone = tmp_path / "upstream", tmp_path / "clone"
     (upstream / "bin").mkdir(parents=True)
-    for name in ("bin/status-pane", "bin/status-pane-inbox-wait", "hooks/status-gate.py", "install.sh", "instructions.md"):
+    for name in ("bin/pitwall", "bin/pitwall-inbox-wait", "hooks/pitwall-gate.py", "install.sh", "instructions.md"):
         (upstream / name).parent.mkdir(exist_ok=True)
         (upstream / name).write_bytes((VIEWER.parent.parent / name).read_bytes())
     git(upstream, "init", "-q")
@@ -2232,7 +2234,7 @@ def test_update_pulls_the_clone_the_viewer_runs_from_and_installs_it(tmp_path: P
     git(upstream, "add", "NEWS")
     git(upstream, "commit", "-q", "-m", "Second")
     env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}
-    updated = subprocess.run([sys.executable, str(clone / "bin" / "status-pane"), "update"], env=env, capture_output=True, text=True)
+    updated = subprocess.run([sys.executable, str(clone / "bin" / "pitwall"), "update"], env=env, capture_output=True, text=True)
     assert updated.returncode == 0, updated.stderr
     assert (clone / "NEWS").exists()
-    assert (tmp_path / ".claude" / "bin" / "status-pane").resolve() == (clone / "bin" / "status-pane").resolve()
+    assert (tmp_path / ".claude" / "bin" / "pitwall").resolve() == (clone / "bin" / "pitwall").resolve()

@@ -2,8 +2,8 @@ import type { Register } from 'claude-code'
 
 // Claude Code skips a plugin's own hooks on the events its actions raise, so the plugin that
 // submits a pane request cannot redraw its row; this one does it from outside.
-const INBOX_PLUGIN_NAME = 'status-pane-inbox'
-const INBOX_PROMPT_HEADER = 'The user queued these requests in the status pane:'
+const INBOX_PLUGIN_NAME = 'pitwall-inbox'
+const INBOX_PROMPT_HEADER = 'The user queued these requests in the pitwall pane:'
 
 // What the viewer appends to a request for Claude: the text of each @N item and the path of each pasted image.
 const ITEM_TEXT = /(@\d+) \("(.*?)"\)/g

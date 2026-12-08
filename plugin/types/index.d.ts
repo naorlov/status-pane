@@ -1,6 +1,6 @@
 declare module 'claude-code' {
   interface PluginState {
-    'status-pane-inbox': { requestsByCall: Shaped<RequestsByCall> }
+    'pitwall-inbox': { requestsByCall: Shaped<RequestsByCall> }
   }
 }
 

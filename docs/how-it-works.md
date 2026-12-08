@@ -1,11 +1,11 @@
-# How status-pane works
+# How pitwall works
 
-status-pane has four parts that share one set of files under `~/.claude/status/`:
+pitwall has four parts that share one set of files under `~/.local/state/pitwall/` (`$XDG_STATE_HOME/pitwall/` when that is set):
 
-- `bin/status-pane` is the viewer, a curses program that draws the status and takes what you type.
-- `hooks/status-gate.py` is a Stop hook that keeps the status file current.
-- `plugin/` (`status-pane-inbox`) and `bin/status-pane-inbox-wait` hand what you type to Claude.
-- `request-view-plugin/` (`status-pane-request-view`) draws a delivered request in the chat as you typed it.
+- `bin/pitwall` is the viewer, a curses program that draws the status and takes what you type.
+- `hooks/pitwall-gate.py` is a Stop hook that keeps the status file current.
+- `plugin/` (`pitwall-inbox`) and `bin/pitwall-inbox-wait` hand what you type to Claude.
+- `request-view-plugin/` (`pitwall-request-view`) draws a delivered request in the chat as you typed it.
 
 ## The files
 
@@ -29,9 +29,9 @@ All are named after the Claude session id.
 ## Delivering a request
 
 1. You type a line in the pane and press Enter. The viewer replaces each `@N` with `@N ("item text")`, so the reference still means the same item after the plan changes, and appends the line to `<id>.inbox`.
-2. The `status-pane-inbox` plugin checks the inbox. Only when the session is idle does it rename the inbox to `<id>.inbox.taken`, submit its lines as a prompt, and append them to `<id>.delivered`. Renaming first means a line typed meanwhile goes into a fresh inbox instead of being lost.
-3. Without the plugin, `status-pane-inbox-wait`, run in the background, does the same: it waits until the inbox has something in it, prints it, and exits, which wakes the session.
-4. Whenever a turn ends with requests in the inbox, `status-gate.py` hands them over itself, even with the plugin running. The plugin waits for an idle session, and a run of back-to-back turns, such as subagent reports arriving one after another, can put that off for long. The chat then shows them as a Stop hook message rather than as typed.
+2. The `pitwall-inbox` plugin checks the inbox. Only when the session is idle does it rename the inbox to `<id>.inbox.taken`, submit its lines as a prompt, and append them to `<id>.delivered`. Renaming first means a line typed meanwhile goes into a fresh inbox instead of being lost.
+3. Without the plugin, `pitwall-inbox-wait`, run in the background, does the same: it waits until the inbox has something in it, prints it, and exits, which wakes the session.
+4. Whenever a turn ends with requests in the inbox, `pitwall-gate.py` hands them over itself, even with the plugin running. The plugin waits for an idle session, and a run of back-to-back turns, such as subagent reports arriving one after another, can put that off for long. The chat then shows them as a Stop hook message rather than as typed.
 
 5. While Claude works, the plugin's `tool.call` hook takes the inbox after every tool call and hands its requests to Claude as context on that call's result, which Claude reads on its next step. The plugin keeps them by the call's `tool_use_id` and draws them under that call's result in the chat. With nothing queued, it leaves the result alone.
 
@@ -39,7 +39,7 @@ Each way moves the requests to `<id>.delivered`, so the pane can tell what Claud
 
 ## The Stop hook
 
-`status-gate.py` blocks the end of a turn, and says why, when the turn did more than read files and any of these is true:
+`pitwall-gate.py` blocks the end of a turn, and says why, when the turn did more than read files and any of these is true:
 
 - The status file wasn't rewritten with Write or Edit after the turn's last tool call that did more than read.
 - Nothing will deliver the inbox.
@@ -136,7 +136,7 @@ The rest goes to `InputLine.press()`: editing keys, ↑/↓ through history, Ctr
 
 ### Selection in the status view
 
-With selection on (Ctrl+R, `/select`, or `STATUS_PANE_SELECTION=on`), `main()` keeps `selected_key`, the text of the selected item, or `FOLD_SELECTION_PREFIX` and a fold key for a fold line, so the selection stays on its item when the status is rewritten; an item that is gone gives way to its question, if it was an option, or to the current step. `render()` takes it as `selected`, draws that line in reverse video and leaves the comment placeholder under it, and returns the keys that can be selected in screen order, which ↑/↓ walk. The placeholder and the comment typed in its place work as in plan mode, below.
+With selection on (Ctrl+R, `/select`, or `PITWALL_SELECTION=on`), `main()` keeps `selected_key`, the text of the selected item, or `FOLD_SELECTION_PREFIX` and a fold key for a fold line, so the selection stays on its item when the status is rewritten; an item that is gone gives way to its question, if it was an option, or to the current step. `render()` takes it as `selected`, draws that line in reverse video and leaves the comment placeholder under it, and returns the keys that can be selected in screen order, which ↑/↓ walk. The placeholder and the comment typed in its place work as in plan mode, below.
 
 ### Tabs
 
@@ -144,7 +144,7 @@ With selection on (Ctrl+R, `/select`, or `STATUS_PANE_SELECTION=on`), `main()` k
 
 ### Changes tab
 
-`SessionChanges.read()` runs in a background thread at most once a second. Its repos are the working directory's, touched from the transcript's first record since Claude often edits through Bash, and those of the files `Write` and `Edit` touched outside `STATUS_DIR`; a repo with nothing changed is left out. For each repo it finds the uncommitted files, the session's commits since the base kept in `<id>.repos`, and `read_files_since_review()`: every file changed since that base, each a `ChangesTabFile` whose `base` is the blob recorded in `<id>.reviewed` by Ctrl+Y (`mark_reviewed()`, with `git hash-object -w`) or else the base commit. `file_diff()` diffs one file from its base, or against HEAD in the uncommitted scope, and `file_diff_document()` turns it into Markdown for `render_plan()`, with `add_hunks()` shared with `diff_document()` for a whole commit. Ctrl+Y on a hunk applies just that hunk to the file's base (`base_content()`, `with_hunk_applied()`) and records the result as the file's reviewed blob, so the diff from it shows the hunks left; `reviewed_at` keeps when each file was reviewed in this pane, and the main loop leaves a reviewed file out of Since review `REVIEWED_FILE_LINGER_SECONDS` after. Shift+↑↓ move between `### ` hunk headings, setting `pending_hunk_index` when they cross into another file. `file_list_rows()` draws the file list as the tree `directory_tree()` makes of each repo's files, which the main loop sorts by path so Ctrl+N follows the tree; `draw()` takes a `left` offset so the diff can sit beside it when `wide_changes_layout()` says so. With `diff_colours`, `render_plan()` gives each added or removed line its colour in the row's attributes, so the rows `wrapped()` breaks it into keep it, and `changed_spans_by_line()` pairs each run of removed lines with as many added ones after it: `changed_spans()` diffs a pair's `WORD_PATTERN` words with `difflib` for the spans that differ, each of which goes in the row's text between `CHANGED_SPAN_START` and `CHANGED_SPAN_END`, which `wrapped()` closes and reopens at a row break and `draw()` turns into bright reversed text on the dimmed line. The Commits scope is `commit_graph_document()`: per repo, from the start commit kept in `SessionChanges.start_commits`, the rows `jj_graph_rows()` reads from `jj log` with a template that splits each id at its `shortest()` prefix, or in a repo without `.jj` the rows `git_graph_rows()` reads from `git log --graph --boundary` with `--abbrev=4` for the shortest unique hash, its characters mapped to jj's. `draw()` bolds each id's prefix from the `unique_prefix_lengths` it returns; `opened_commits` holds the commits → has opened to list their files, and the graph is rebuilt only when it or the read changes. Below `NARROWEST_SPLIT_WIDTH` columns no list sits beside the diff or the plan, whatever `/split` says. The pane turns off the terminal's XON/XOFF so Ctrl+S reaches it.
+`SessionChanges.read()` runs in a background thread at most once a second. Its repos are the working directory's, touched from the transcript's first record since Claude often edits through Bash, and those of the files `Write` and `Edit` touched outside `PITWALL_STATE_DIR`; a repo with nothing changed is left out. For each repo it finds the uncommitted files, the session's commits since the base kept in `<id>.repos`, and `read_files_since_review()`: every file changed since that base, each a `ChangesTabFile` whose `base` is the blob recorded in `<id>.reviewed` by Ctrl+Y (`mark_reviewed()`, with `git hash-object -w`) or else the base commit. `file_diff()` diffs one file from its base, or against HEAD in the uncommitted scope, and `file_diff_document()` turns it into Markdown for `render_plan()`, with `add_hunks()` shared with `diff_document()` for a whole commit. Ctrl+Y on a hunk applies just that hunk to the file's base (`base_content()`, `with_hunk_applied()`) and records the result as the file's reviewed blob, so the diff from it shows the hunks left; `reviewed_at` keeps when each file was reviewed in this pane, and the main loop leaves a reviewed file out of Since review `REVIEWED_FILE_LINGER_SECONDS` after. Shift+↑↓ move between `### ` hunk headings, setting `pending_hunk_index` when they cross into another file. `file_list_rows()` draws the file list as the tree `directory_tree()` makes of each repo's files, which the main loop sorts by path so Ctrl+N follows the tree; `draw()` takes a `left` offset so the diff can sit beside it when `wide_changes_layout()` says so. With `diff_colours`, `render_plan()` gives each added or removed line its colour in the row's attributes, so the rows `wrapped()` breaks it into keep it, and `changed_spans_by_line()` pairs each run of removed lines with as many added ones after it: `changed_spans()` diffs a pair's `WORD_PATTERN` words with `difflib` for the spans that differ, each of which goes in the row's text between `CHANGED_SPAN_START` and `CHANGED_SPAN_END`, which `wrapped()` closes and reopens at a row break and `draw()` turns into bright reversed text on the dimmed line. The Commits scope is `commit_graph_document()`: per repo, from the start commit kept in `SessionChanges.start_commits`, the rows `jj_graph_rows()` reads from `jj log` with a template that splits each id at its `shortest()` prefix, or in a repo without `.jj` the rows `git_graph_rows()` reads from `git log --graph --boundary` with `--abbrev=4` for the shortest unique hash, its characters mapped to jj's. `draw()` bolds each id's prefix from the `unique_prefix_lengths` it returns; `opened_commits` holds the commits → has opened to list their files, and the graph is rebuilt only when it or the read changes. Below `NARROWEST_SPLIT_WIDTH` columns no list sits beside the diff or the plan, whatever `/split` says. The pane turns off the terminal's XON/XOFF so Ctrl+S reaches it.
 
 ### Plan mode
 

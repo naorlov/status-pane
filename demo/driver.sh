@@ -1,7 +1,7 @@
 #!/bin/sh
 # Plays Claude's side of demo.tape: rewrites a status file step by step and takes the
-# request typed into the pane, as the status-pane-inbox plugin would.
-f=~/.claude/status/demo.md
+# request typed into the pane, as the pitwall-inbox plugin would.
+f=~/.local/state/pitwall/demo.md
 status() { cat > "$f"; }
 status <<'S'
 # Goal
@@ -42,9 +42,9 @@ Fix the login redirect
   - [ ] Cover the expired-session case
 - [ ] Run the full test suite
 S
-until [ -s ~/.claude/status/demo.inbox ]; do sleep 0.2; done
+until [ -s ~/.local/state/pitwall/demo.inbox ]; do sleep 0.2; done
 sleep 1.5
-mv ~/.claude/status/demo.inbox ~/.claude/status/demo.delivered
+mv ~/.local/state/pitwall/demo.inbox ~/.local/state/pitwall/demo.delivered
 sleep 3
 status <<'S'
 # Goal

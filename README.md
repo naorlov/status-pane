@@ -1,17 +1,17 @@
-# status-pane
+# pitwall
 
 A coding agent works for minutes at a time, and its plan lives only in a scrolling
 transcript. You can't see at a glance where it is, what it's waiting on you for, or what
 comes next, and steering it means interrupting.
 
-status-pane gives an agent session a live plan you can see and talk to. The agent keeps a
+pitwall gives an agent session a live plan you can see and talk to. The agent keeps a
 short Markdown file with the goal, what waits on you, and a checklist of steps. A terminal
 pane beside the session redraws it whenever it changes. Type a request into the pane and it
 is queued for the agent: picked up at the end of the current turn, or at once if the session
 is idle. A hook keeps the agent honest: a turn can't end while the plan is stale or
 contradicts itself.
 
-![The status pane: a request typed into it, answering a question with @3 and pasting a screenshot, is delivered to the agent and becomes a step in the plan](demo/demo.gif)
+![The pitwall pane: a request typed into it, answering a question with @3 and pasting a screenshot, is delivered to the agent and becomes a step in the plan](demo/demo.gif)
 
 <sub>The recording replays a scripted session; run `vhs demo/demo.tape` ([vhs](https://github.com/charmbracelet/vhs)) to regenerate it.</sub>
 
@@ -24,19 +24,20 @@ window). Needs Python 3.8 or newer, so the `python3` that ships with macOS is en
 curl -fsSL https://raw.githubusercontent.com/naorlov/status-pane/main/install.sh | sh
 ```
 
-The script clones the repo to `~/.local/share/status-pane` (set `STATUS_PANE_DIR` to change
+The script clones the repo to `~/.local/share/pitwall` (set `PITWALL_CLONE_DIR` to change
 that), links the viewer and hook into `~/.claude` and the viewer into the first writable one of
 `/usr/local/bin`, `~/.local/bin` and `~/bin` on your PATH (never with sudo), registers the hooks in
 `~/.claude/settings.json`, imports [`instructions.md`](instructions.md) into
 `~/.claude/CLAUDE.md` with an `@` line, so updating the clone updates the instructions
-without reinstalling, and installs the `status-pane-inbox` and `status-pane-request-view` plugins. Running it again updates
+without reinstalling, and installs the `pitwall-inbox` and `pitwall-request-view` plugins. Running it again updates
 the clone and skips what's already in place. The `## Live session status` section an earlier
 install copied into `~/.claude/CLAUDE.md` is left alone; delete it and rerun to get the import.
-`status-pane update` does the same from the clone the viewer runs from; panes already open pick up
-the new code with `/dev-update`.
+`pitwall update` does the same from the clone the viewer runs from; panes already open pick up
+the new code with `/dev-update`. The pane and the agent keep each session's files in
+`~/.local/state/pitwall`, or in `$XDG_STATE_HOME/pitwall` when that is set.
 
 Then ask the agent to "watch the status" and open the pane beside it, for example
-`tmux split-window -h status-pane <session id>`. With no session ID, inside Rex the viewer follows
+`tmux split-window -h pitwall <session id>`. With no session ID, inside Rex the viewer follows
 the Claude running in another pane of its tab, or else of its Rex session (of several, the one whose
 status was written last); otherwise it follows the most recently updated status file.
 
@@ -47,7 +48,7 @@ options, steps and folded runs of finished steps, and typing writes a comment ri
 item, sent as its `@N`. A line of only `@N` moves the selection to that item and leaves the line
 empty for the comment. Enter with nothing typed picks a selected option, or opens the answer box on a
 question; → opens a folded run and ← folds it again. Esc or Ctrl+R turns selection off, and ↑/↓ recall
-earlier requests again. Set `STATUS_PANE_SELECTION=on` in the environment to start every pane with
+earlier requests again. Set `PITWALL_SELECTION=on` in the environment to start every pane with
 selection on.
 
 Every tab has the same two modes, and Ctrl+R switches the one shown: selecting, where ↑/↓ move over
@@ -61,13 +62,13 @@ for the rest.
 
 ## Reloading the pane's code
 
-`/dev-update` restarts the pane on the current code of `bin/status-pane`, keeping the view, the
+`/dev-update` restarts the pane on the current code of `bin/pitwall`, keeping the view, the
 selection, folds and the line being typed. Code that fails to load leaves the pane running and
 shows the error.
 
 ## Centred scrolling
 
-`/centre`, or `STATUS_PANE_SCROLL=centre`, keeps the selected line in the middle of the pane: it moves
+`/centre`, or `PITWALL_SCROLL=centre`, keeps the selected line in the middle of the pane: it moves
 down to the middle, the text then scrolls under it, and once the end of the text is shown the line
 moves on to the bottom. Without it, the text scrolls only when the selected line reaches an edge.
 
@@ -75,7 +76,7 @@ moves on to the bottom. Without it, the text scrolls only when the selected line
 
 The pane rings the terminal's bell, and on macOS shows a notification, when Claude asks a new
 question under Waiting on you or writes a plan for review. `/notify` steps through: questions only,
-then also when Claude stops with steps left, then off. `STATUS_PANE_NOTIFY` sets where a new pane
+then also when Claude stops with steps left, then off. `PITWALL_NOTIFY` sets where a new pane
 starts: `questions` (the default), `all` or `off`.
 
 A pane exits when its terminal closes, even where the hangup signal is ignored.
@@ -90,7 +91,7 @@ the item has now.
 
 The Changes tab, reached with Ctrl+T, a click on it or `/changes`, shows what the session changed in
 the repo of its working directory and every repo it wrote or edited a file in (but not
-`~/.claude/status`, where the pane's own files live), one file's diff at a time, added lines green and removed ones
+`~/.local/state/pitwall`, where the pane's own files live), one file's diff at a time, added lines green and removed ones
 red, and where a removed line is followed by the added line that replaced it, the line dimmed and each word that changed
 bright and reversed. It opens on **since review**: each file changed since the session first touched its repo, diffed
 from the version you last reviewed, or from where the session started if you haven't, commits and
@@ -101,7 +102,7 @@ uncommitted work together. It shows the first file you haven't reviewed.
 - Ctrl+F switches to the file list and back. The list is a directory tree, a chain of directories
   with nothing else in them on one row, and Ctrl+N goes through it in order. ↑↓ pick a file, Enter shows its diff, typing comments on
   the file. ← goes to the list too, and → back to the diff. From 120 columns the list stays on the left beside the diff, and Ctrl+F moves the focus
-  between them; `STATUS_PANE_DIFF=wide`, `narrow` or a width overrides where that starts, and `/split`, Ctrl+B or a
+  between them; `PITWALL_DIFF=wide`, `narrow` or a width overrides where that starts, and `/split`, Ctrl+B or a
   click on the ◀ or the list's divider turns the list beside the diff, or the plan, on or off in a
   running pane.
 - In Since review, Ctrl+Y in a file's diff marks the hunk under the selection reviewed: it leaves the
@@ -114,7 +115,7 @@ uncommitted work together. It shows the first file you haven't reviewed.
   the list reviewed.
 - A reviewed file leaves Since review 15 seconds after its review, unless it is the one shown, and
   comes back with ● if it changes again.
-- `/side-by-side`, or `STATUS_PANE_SIDE_BY_SIDE=on`, shows the old lines on the left and the new on the
+- `/side-by-side`, or `PITWALL_SIDE_BY_SIDE=on`, shows the old lines on the left and the new on the
   right, each run of removed lines beside the added lines after it; a comment on a row names its new
   line, or its old one when it has none.
 - Ctrl+S, or `/scope since_review`, `/scope uncommitted`, `/scope commits`, shows instead the uncommitted
@@ -136,13 +137,13 @@ a commit to the commits, then to the status.
 In the plan and the changes, a click selects a line; a click on a selected commit opens it.
 
 Comments on the changes show only in the Changes tab. `/review-in-status`, or
-`STATUS_PANE_REVIEW_IN_STATUS=on`, shows them in the status too, under a Review heading after the
+`PITWALL_REVIEW_IN_STATUS=on`, shows them in the status too, under a Review heading after the
 steps, grouped by the file or commit they are on, until Claude has them.
 
 ## Plan mode
 
 Ask the agent for a plan to review and it writes one, ADR-like, to
-`~/.claude/status/<session id>.plan`. The pane shows it as Markdown in place of the status; the
+`~/.local/state/pitwall/<session id>.plan`. The pane shows it as Markdown in place of the status; the
 questions that wait on you stay in the Status tab. ↑/↓ select a line, Shift+↑/↓ go to the previous
 or next section, Shift+←/→ fold and unfold the section the line is in, and Ctrl+O folds or opens
 them all. The session's plans are listed beside the plan from 120 columns, as the files are beside a
@@ -195,7 +196,7 @@ that any key closes.
 
 ## Requests during a turn, and a pause
 
-With the `status-pane-inbox` plugin, a request typed while the agent works reaches it with the result
+With the `pitwall-inbox` plugin, a request typed while the agent works reaches it with the result
 of its next tool call, not only when the turn ends, and the chat shows it under that tool call's
 result. A long tool call, such as a test suite, still holds it until the call ends.
 
@@ -205,19 +206,19 @@ carry on with the current step. Before it has stopped, `/resume` cancels the pau
 
 ## Usage with Rex
 
-In [Rex](https://www.superlogical.com/rex), `rex/claude-with-status.lua` defines an action
-that starts Claude Code in the focused pane and opens its status pane to the right. If the
-pane already runs a session, for example after you closed its status pane, it only reopens
-the status pane. Load it in `~/.config/rex/init.lua`, bind a key, and run
+In [Rex](https://www.superlogical.com/rex), `rex/claude-with-pitwall.lua` defines an action
+that starts Claude Code in the focused pane and opens its pitwall pane to the right. If the
+pane already runs a session, for example after you closed its pitwall pane, it only reopens
+the pitwall pane. Load it in `~/.config/rex/init.lua`, bind a key, and run
 `rex config reload`:
 
 ```lua
-dofile(os.getenv("HOME") .. "/.local/share/status-pane/rex/claude-with-status.lua")
+dofile(os.getenv("HOME") .. "/.local/share/pitwall/rex/claude-with-pitwall.lua")
 
-rex.bind("cmd+u", "claude_with_status")
+rex.bind("cmd+u", "claude_with_pitwall")
 ```
 
-![Cmd+U in Rex starts Claude Code with its status pane; a request typed into the pane becomes a step](demo/rex.gif)
+![Cmd+U in Rex starts Claude Code with its pitwall pane; a request typed into the pane becomes a step](demo/rex.gif)
 
 <sub>A real Claude Code session in Rex, played at 3× speed.</sub>
 
@@ -228,15 +229,15 @@ for the end-of-turn check and for waking an idle session with a request.
 
 | Agent | Status | End-of-turn check | Wakes an idle session |
 | --- | --- | --- | --- |
-| Claude Code | works | Stop hook | `status-pane-inbox` plugin |
+| Claude Code | works | Stop hook | `pitwall-inbox` plugin |
 | [pi](https://github.com/earendil-works/pi) | next | extension on `agent_before_settle` | the extension sends the request as a message |
 | [opencode](https://github.com/anomalyco/opencode) | after pi | no hook can stop a turn ending; the plugin re-prompts the agent on `session.idle` | plugin on `session.idle` |
 | Codex | after opencode | Stop hook | no way yet |
 
 ## Files
 
-- `bin/status-pane <session id>` is the viewer, written with Python's curses. It shows
-  `~/.claude/status/<session id>.md` and folds finished steps into one line, and three or more finished substeps in a row too; click
+- `bin/pitwall <session id>` is the viewer, written with Python's curses. It shows
+  `~/.local/state/pitwall/<session id>.md` and folds finished steps into one line, and three or more finished substeps in a row too; click
   a fold line to open it and any of its steps to fold it again, or press Ctrl+O for all of them.
   The right margin marks a fold line with ▶ and an opened fold with ▼, and shows beside each step
   how long it took or has run so far, such as `3m`. The status file has no times, so the viewer
@@ -270,32 +271,32 @@ for the end-of-turn check and for waking an idle session with a request.
   option's. When something waits on you, the footer
   also says `Tab to answer`: Tab types `@N` of the first question, and Tab or Shift+Tab right
   after it moves to the next or previous one.
-- `hooks/status-start.sh` is a SessionStart hook. It gives every new interactive session (not
+- `hooks/pitwall-start.sh` is a SessionStart hook. It gives every new interactive session (not
   `claude -p`, not a resumed one) a starter status file and tells the agent to keep it updated, so you can
   type requests into the pane before the agent's first reply.
-- `hooks/status-gate.py` is a Stop hook. Once a session has a status file, the hook blocks the
+- `hooks/pitwall-gate.py` is a Stop hook. Once a session has a status file, the hook blocks the
   end of a turn when:
   - the turn did more than read files and the status file wasn't rewritten after the turn's last non-reading tool call;
   - requests are waiting in the inbox: the hook hands them to the agent itself and moves them to
     `<session id>.delivered`, even while the plugin runs, since the plugin delivers only once the
     session goes idle and back-to-back turns can put that off. The chat shows these as a Stop hook
     message rather than as typed;
-  - nothing will deliver requests (neither the plugin nor `status-pane-inbox-wait` is running);
+  - nothing will deliver requests (neither the plugin nor `pitwall-inbox-wait` is running);
   - the steps contradict themselves: more than one top-level step is `[>]` or `[~]`, a step
     isn't `[x]` although all its substeps are, or a step is `[x]` while a substep is still
     `[>]` or `[~]`. The viewer
     marks such steps with a red `!`.
-- `plugin/` is the `status-pane-inbox` plugin. It hands what you type in the pane to the session
+- `plugin/` is the `pitwall-inbox` plugin. It hands what you type in the pane to the session
   as a prompt the moment the session is idle. It draws each write or edit of a status file in the chat as one line, `● Status
   1/3 ◼ Build it › Write the code`: top-level steps done out of the total, then the current step
   with its parent steps, in place of the diff, which ctrl+o shows.
-- `request-view-plugin/` is the `status-pane-request-view` plugin. It draws a request the inbox
-  plugin delivers as you typed it, without the line `The user queued these requests in the status
+- `request-view-plugin/` is the `pitwall-request-view` plugin. It draws a request the inbox
+  plugin delivers as you typed it, without the line `The user queued these requests in the pitwall
   pane:` and the image paths it carries to Claude. Under it, dimmed, each `@N` in the request is
   followed by the item text Claude received for it, so you can see what Claude took the `@N` to
   mean, in ctrl+o too. It is a plugin of its own
   because Claude Code doesn't run a plugin's hooks on the rows of the prompts that plugin submits.
-- `bin/status-pane-inbox-wait <session id>` does the same without the plugin: it exits as soon as the
+- `bin/pitwall-inbox-wait <session id>` does the same without the plugin: it exits as soon as the
   inbox has something in it, printing the requests. Run as a background command, its exit
   wakes the session.
 

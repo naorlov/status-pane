@@ -7,12 +7,12 @@ test("a request from the pane shows as typed, with each @N item's text dimmed un
     return next(e)
   })
   const ui = await $.ui.mount({
-    plugin: 'status-pane-inbox',
+    plugin: 'pitwall-inbox',
     surface: 'terminal',
     component: 'UserMessage',
     props: {
-      text: 'The user queued these requests in the status pane:\n@2 ("Pick (a) or (b)") a; see [Image #1] (/h/.claude/status/s.images/1.png)',
-      origin: { kind: 'plugin', name: 'status-pane-inbox' },
+      text: 'The user queued these requests in the pitwall pane:\n@2 ("Pick (a) or (b)") a; see [Image #1] (/h/.local/state/pitwall/s.images/1.png)',
+      origin: { kind: 'plugin', name: 'pitwall-inbox' },
       isExpanded: true,
     },
   })
@@ -23,12 +23,12 @@ test("a request from the pane shows as typed, with each @N item's text dimmed un
 
 test("an item's **bold** loses its markers, but a ** inside backticks stays", async $ => {
   const ui = await $.ui.mount({
-    plugin: 'status-pane-inbox',
+    plugin: 'pitwall-inbox',
     surface: 'terminal',
     component: 'UserMessage',
     props: {
-      text: 'The user queued these requests in the status pane:\n@1 ("**Push?** after the `**` fix, see `**`") ok',
-      origin: { kind: 'plugin', name: 'status-pane-inbox' },
+      text: 'The user queued these requests in the pitwall pane:\n@1 ("**Push?** after the `**` fix, see `**`") ok',
+      origin: { kind: 'plugin', name: 'pitwall-inbox' },
       isExpanded: true,
     },
   })

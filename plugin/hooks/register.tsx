@@ -4,8 +4,8 @@ import type { EngineInterface, Register } from 'claude-code'
 const exists = ($: EngineInterface, path: string) => $.fs.stat(path).then(() => true, () => false)
 
 // Claude Code records each running process's session in ~/.claude/sessions/<pid>.json
-// (undocumented). The status-gate hook takes a live pid in <session>.waiter.pid to mean
-// something will deliver the inbox, so the pid of the Claude running this session stands in for status-pane-inbox-wait.
+// (undocumented). The pitwall-gate hook takes a live pid in <session>.waiter.pid to mean
+// something will deliver the inbox, so the pid of the Claude running this session stands in for pitwall-inbox-wait.
 async function claudePidForSession($: EngineInterface, home: string, sessionId: string): Promise<string | undefined> {
   const dir = `${home}/.claude/sessions`
   for (const entry of await $.fs.list(dir)) {
@@ -16,11 +16,16 @@ async function claudePidForSession($: EngineInterface, home: string, sessionId: 
   return undefined
 }
 
+// Where the pane keeps each session's files: $XDG_STATE_HOME/pitwall, by default ~/.local/state/pitwall.
+async function pitwallStateDir($: EngineInterface, home: string): Promise<string> {
+  return `${(await $.env.get('XDG_STATE_HOME')) || `${home}/.local/state`}/pitwall`
+}
+
 async function deliverInbox($: EngineInterface, home: string, claudePidBySession: Map<string, string | undefined>): Promise<'delivered' | 'dropped' | 'skipped'> {
   const { transcriptPath } = await $.session.info()
   const sessionId = transcriptPath.split('/').pop()?.replace(/\.jsonl$/, '')
   if (!sessionId) return 'skipped'
-  const sessionFilePrefix = `${home}/.claude/status/${sessionId}`
+  const sessionFilePrefix = `${await pitwallStateDir($, home)}/${sessionId}`
   if (!(await exists($, `${sessionFilePrefix}.md`))) return 'skipped'
   if (!claudePidBySession.has(sessionId)) claudePidBySession.set(sessionId, await claudePidForSession($, home, sessionId))
   const pid = claudePidBySession.get(sessionId)
@@ -57,11 +62,12 @@ async function deliverInbox($: EngineInterface, home: string, claudePidBySession
   return 'delivered'
 }
 
-const STATUS_FILE = /\/\.claude\/status\/[^/]+\.md$/
+// A session's status file, named by its id, in the state dir wherever $XDG_STATE_HOME puts it.
+const STATUS_FILE = /\/pitwall\/[0-9a-f-]{36}\.md$/
 const STEP = /^(\s*)- \[([x>~ ])\] (.*)$/
 
-// The status-pane-request-view plugin strips this line when it draws the request.
-const INBOX_PROMPT_HEADER = 'The user queued these requests in the status pane:'
+// The pitwall-request-view plugin strips this line when it draws the request.
+const INBOX_PROMPT_HEADER = 'The user queued these requests in the pitwall pane:'
 
 // Top-level steps done out of the total, and the current step with its parent steps.
 function progressLine(status: string): string {
@@ -96,14 +102,14 @@ const IMAGE_PATH = /(\[Image #\d+\]) \([^)]*\)/g
 const MAX_CALLS_WITH_DRAWN_REQUESTS = 50
 
 // The requests handed to Claude with each tool call's result, by the call's tool_use_id.
-const requestsByCall = atom({ plugin: 'status-pane-inbox', key: 'requestsByCall' } as const, {}, { shape: 'requests-by-call-1' })
+const requestsByCall = atom({ plugin: 'pitwall-inbox', key: 'requestsByCall' } as const, {}, { shape: 'requests-by-call-1' })
 
-// Where this session's status files are, as ~/.claude/status/<session id>; none without a status file.
+// Where this session's status files are, as <state dir>/<session id>; none without a status file.
 async function statusFilePrefix($: EngineInterface): Promise<string | undefined> {
   const home = await $.env.get('HOME')
   const sessionId = (await $.session.info()).transcriptPath.split('/').pop()?.replace(/\.jsonl$/, '')
   if (!home || !sessionId) return undefined
-  const prefix = `${home}/.claude/status/${sessionId}`
+  const prefix = `${await pitwallStateDir($, home)}/${sessionId}`
   return (await exists($, `${prefix}.md`)) ? prefix : undefined
 }
 

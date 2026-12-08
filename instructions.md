@@ -1,25 +1,26 @@
 ## Live session status
 
 When the user asks to watch the session's status, write
-`~/.claude/status/$CLAUDE_CODE_SESSION_ID.md`: a `# Goal` line, a `# Waiting on you` list,
+`~/.local/state/pitwall/$CLAUDE_CODE_SESSION_ID.md` (under `$XDG_STATE_HOME/pitwall/` when that is
+set): a `# Goal` line, a `# Waiting on you` list,
 and a `# Steps` checklist of `- [x]` done, `- [>]` in progress, `- [~]` paused (the
 current step while the session is idle) and `- [ ]` planned items, one short line each,
 with substeps indented under the current step. Keep finished steps in the file; the viewer
-folds them. Show it in a pane beside yours with `~/.claude/bin/status-pane <session id>`;
-in Rex, `rex split -b "$REX_BLOCK" --split=right -- ~/.claude/bin/status-pane <session id>`, then
+folds them. Show it in a pane beside yours with `~/.claude/bin/pitwall <session id>`;
+in Rex, `rex split -b "$REX_BLOCK" --split=right -- ~/.claude/bin/pitwall <session id>`, then
 give it two thirds of the width with `rex api call session.resize_pane` (`direction` horizontal,
 `before_block_id` your block, `after_block_id` the one split returned, `ratio` 0.33, and the
 `session_id` from `rex whoami --json`); split's `--ratio` is ignored.
 
-Once the file exists, the `status-gate` Stop hook won't let a turn that used tools end until
+Once the file exists, the `pitwall-gate` Stop hook won't let a turn that used tools end until
 the file is rewritten after the turn's last tool call (reading files doesn't count). What the
-user types in the pane is queued in `<session id>.inbox`; the status-pane-inbox plugin,
-status-pane-inbox-wait or the status-gate hook hands it to you and empties the inbox, so turn each
+user types in the pane is queued in `<session id>.inbox`; the pitwall-inbox plugin,
+pitwall-inbox-wait or the pitwall-gate hook hands it to you and empties the inbox, so turn each
 item into plan changes (steps added, changed or ticked, or a question under Waiting on you),
 never quoting the user or saying who asked for a step. An `@N` in a request is followed by the
 quoted text of the item it named in the pane, which may show an older plan than the file's; go
 by that text, not by what item N is now, even if the item has since changed or gone.
-Without the plugin, keep `~/.claude/bin/status-pane-inbox-wait <session id>` running with Bash
+Without the plugin, keep `~/.claude/bin/pitwall-inbox-wait <session id>` running with Bash
 `run_in_background` to be woken by a request queued after your turn ends; the hook asks for
 it when it's needed. The inbox is for what the user types in the pane; to ask another session
 for something, use SendMessage, never its inbox file.
@@ -33,7 +34,7 @@ watches it live. Keep the status file consistent, not only up to date:
 - Don't end a turn with work left just because a request from the pane was handled: go back to
   the current step. End it only when you need something from the user, and then ask it under
   Waiting on you, or when the step waits on background work, which its substep then says. Keep
-  Waiting on you empty when nothing is needed; never write there that nothing is. The status-gate
+  Waiting on you empty when nothing is needed; never write there that nothing is. The pitwall-gate
   hook blocks, once, a turn that ends with a current step and nothing under Waiting on you.
 - Don't number steps.
 - When a step finishes, read the whole file and rewrite it, rather than patching one line.
@@ -45,7 +46,7 @@ A handoff or summary written for a later session ends with the status file copie
 word, so the agreed steps survive a restart.
 
 When the user asks for a plan to review, or a design should be agreed before you build it, write
-it as markdown, ADR-like (context, decision, consequences), to `~/.claude/status/<session id>.plan`
+it as markdown, ADR-like (context, decision, consequences), to `~/.local/state/pitwall/<session id>.plan`
 and keep the status file current as usual. The pane shows the plan in place of the status, and the
 user comments on its lines: a comment arrives as a request whose `@N` is followed by the plan line
 it is about, cut to its first sentence when it is long. Answer it by editing the plan, or with a question. Ask either under Waiting on you, or

@@ -1,16 +1,17 @@
-local STATUS_PROMPT = "The user watches this session in a live status pane from its first turn. "
+local STATUS_PROMPT = "The user watches this session's live status in a pitwall pane from its first turn. "
   .. "The pane is already open beside yours; do not open another. "
-  .. "Keep the status file updated and status-pane-inbox-wait running as the Live session status section of "
+  .. "Keep the status file updated and pitwall-inbox-wait running as the Live session status section of "
   .. "~/.claude/CLAUDE.md describes, starting with your first reply."
 
 local STARTER_STATUS = "# Goal\n"
-  .. "The status pane is already open beside this session; do not open another. "
+  .. "The pitwall pane is already open beside this session; do not open another. "
   .. "Replace this file with the session's status.\n"
 
 local TERMINAL = "com.superlogical.terminal"
 local HOME = os.getenv("HOME")
+local PITWALL_STATE_DIR = (os.getenv("XDG_STATE_HOME") or HOME .. "/.local/state") .. "/pitwall"
 
-local function open_status_pane(block_id, session_id)
+local function open_pitwall_pane(block_id, session_id)
   local _, err = rex.session.new_split{
     anchor_id = block_id,
     direction = "horizontal",
@@ -18,7 +19,7 @@ local function open_status_pane(block_id, session_id)
     ratio     = 0.65,
     layout    = rex.layout.block{
       flavor  = TERMINAL .. ".shell",
-      options = { command = { HOME .. "/.claude/bin/status-pane", session_id } },
+      options = { command = { HOME .. "/.claude/bin/pitwall", session_id } },
     },
   }
   if err ~= nil then error(err, 0) end
@@ -39,12 +40,12 @@ local function running_claude_session_id(block_id)
 end
 
 rex.action{
-  name  = "claude_with_status",
-  title = "Start Claude with a Status Pane",
+  name  = "claude_with_pitwall",
+  title = "Start Claude with a Pitwall Pane",
   run   = function(ctx, args)
     local running_session_id = running_claude_session_id(ctx.block_id)
     if running_session_id then
-      local path = HOME .. "/.claude/status/" .. running_session_id .. ".md"
+      local path = PITWALL_STATE_DIR .. "/" .. running_session_id .. ".md"
       local existing = io.open(path)
       if existing then
         existing:close()
@@ -53,7 +54,7 @@ rex.action{
         file:write(STARTER_STATUS)
         file:close()
       end
-      open_status_pane(ctx.block_id, running_session_id)
+      open_pitwall_pane(ctx.block_id, running_session_id)
       return
     end
 
@@ -67,6 +68,6 @@ rex.action{
         .. " --append-system-prompt '" .. STATUS_PROMPT .. "'\r",
     })
     if err ~= nil then error(err, 0) end
-    open_status_pane(ctx.block_id, session_id)
+    open_pitwall_pane(ctx.block_id, session_id)
   end,
 }

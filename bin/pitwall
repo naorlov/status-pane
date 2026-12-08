@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Show a Claude session's live status (~/.claude/status/<session id>.md), redrawn whenever
+Show a Claude session's live status (~/.local/state/pitwall/<session id>.md), redrawn whenever
 Claude rewrites it. Without a session id, inside Rex it follows the Claude running in another pane
 of its tab, or else of its Rex session; otherwise the most recently updated status.
 When /clear or /resume moves the Claude process to another session, the pane switches to
@@ -51,10 +51,10 @@ and a command is typed at the bottom. Typing / lists the commands.
 
 Ctrl+R or /select turns on selection in the status view, as in a plan: up and down select an item,
 typing comments on it under it, Enter on an option picks it, and right and left open and fold a run
-of finished steps. STATUS_PANE_SELECTION=on in the environment starts the pane with it on.
+of finished steps. PITWALL_SELECTION=on in the environment starts the pane with it on.
 
 A new question or a plan written for review rings the bell and, on macOS, shows a notification;
-/notify or STATUS_PANE_NOTIFY (questions, all, off) sets when.
+/notify or PITWALL_NOTIFY (questions, all, off) sets when.
 """
 
 from __future__ import annotations
@@ -79,7 +79,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Collection, NamedTuple
 
-STATUS_DIR = Path.home() / ".claude" / "status"
+PITWALL_STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "pitwall"
 PROJECTS_DIR = Path.home() / ".claude" / "projects"
 SESSIONS_DIR = Path.home() / ".claude" / "sessions"
 CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
@@ -422,7 +422,7 @@ class SessionChanges:
                 if isinstance(part, dict) and part.get("type") == "tool_use" and part.get("name") in EDITING_TOOLS:
                     file_path = (part.get("input") or {}).get("file_path")
                     # The viewer's own files are no change of the session's, though ~/.claude is often a repo.
-                    if file_path and not Path(file_path).is_relative_to(STATUS_DIR):
+                    if file_path and not Path(file_path).is_relative_to(PITWALL_STATE_DIR):
                         self.first_touched.setdefault(Path(file_path), record.get("timestamp", ""))
 
     def root_of(self, directory: Path) -> Path | None:
@@ -542,16 +542,16 @@ def rex_claude_session_id() -> str | None:
             if foreground.get("argv0") == "claude" and (session_id := read_process_record(SESSIONS_DIR / f"{foreground['pid']}.json").get("sessionId")):
                 session_ids.append(session_id)
         if session_ids:
-            return max(session_ids, key=lambda session_id: (STATUS_DIR / f"{session_id}.md").stat().st_mtime if (STATUS_DIR / f"{session_id}.md").exists() else 0)
+            return max(session_ids, key=lambda session_id: (PITWALL_STATE_DIR / f"{session_id}.md").stat().st_mtime if (PITWALL_STATE_DIR / f"{session_id}.md").exists() else 0)
     return None
 
 
 def status_path() -> Path:
     if len(sys.argv) > 1:
-        return STATUS_DIR / f"{sys.argv[1]}.md"
+        return PITWALL_STATE_DIR / f"{sys.argv[1]}.md"
     if session_id := rex_claude_session_id():
-        return STATUS_DIR / f"{session_id}.md"
-    return max(STATUS_DIR.glob("*.md"), key=lambda p: p.stat().st_mtime)
+        return PITWALL_STATE_DIR / f"{session_id}.md"
+    return max(PITWALL_STATE_DIR.glob("*.md"), key=lambda p: p.stat().st_mtime)
 
 
 def parse(text: str) -> Status:
@@ -1754,8 +1754,8 @@ def changes_list_width(width: int, split_view: bool | None) -> int:
 
 
 def wide_changes_layout(width: int) -> bool:
-    """Whether the Changes tab shows the file list beside the diff: from 120 columns, or as STATUS_PANE_DIFF says."""
-    setting = os.environ.get("STATUS_PANE_DIFF", "")
+    """Whether the Changes tab shows the file list beside the diff: from 120 columns, or as PITWALL_DIFF says."""
+    setting = os.environ.get("PITWALL_DIFF", "")
     if setting in ("wide", "narrow"):
         return setting == "wide"
     return width >= (int(setting) if setting.isdigit() else 120)
@@ -2553,7 +2553,7 @@ def tab_bar(current: str, waiting: dict[str, int], focused: bool = False) -> tup
     return segments, spans
 
 
-RELOAD_STATE_VARIABLE = "STATUS_PANE_RELOAD_STATE"
+RELOAD_STATE_VARIABLE = "PITWALL_RELOAD_STATE"
 
 
 class Reload(Exception):
@@ -2602,11 +2602,11 @@ def main(screen: curses.window) -> None:
     # Selection in the status view: whether it is on, and the key of the selected line, kept by its text.
     # Per tab: select mode, where ↑↓ move a selection and typing comments on it, or input mode, where
     # the line at the bottom has the cursor; Ctrl+R switches the tab shown.
-    selecting_in = {"Status": os.environ.get("STATUS_PANE_SELECTION") == "on", "Plan": True, "Changes": True}
+    selecting_in = {"Status": os.environ.get("PITWALL_SELECTION") == "on", "Plan": True, "Changes": True}
     # Keeps the selected line in the middle while the text scrolls under it, rather than at the edge.
-    centred_scrolling = os.environ.get("STATUS_PANE_SCROLL") == "centre"
-    review_in_status = os.environ.get("STATUS_PANE_REVIEW_IN_STATUS") == "on"
-    notify_level = os.environ.get("STATUS_PANE_NOTIFY", "questions")
+    centred_scrolling = os.environ.get("PITWALL_SCROLL") == "centre"
+    review_in_status = os.environ.get("PITWALL_REVIEW_IN_STATUS") == "on"
+    notify_level = os.environ.get("PITWALL_NOTIFY", "questions")
     notify_level = notify_level if notify_level in NOTIFY_LEVELS else "questions"
     notified_status: Status | None = None
     notified_state = ""
@@ -2638,9 +2638,9 @@ def main(screen: curses.window) -> None:
     changes_scope, current_file, list_focused = "since_review", None, False
     # A directory picked in the file list, which Ctrl+Y reviews whole; the diff shows its first file.
     current_directory: tuple[Path, str] | None = None
-    # The file list beside the diff, as /split last set it; None leaves it to the width and STATUS_PANE_DIFF.
+    # The file list beside the diff, as /split last set it; None leaves it to the width and PITWALL_DIFF.
     split_view: bool | None = None
-    side_by_side = os.environ.get("STATUS_PANE_SIDE_BY_SIDE") == "on"
+    side_by_side = os.environ.get("PITWALL_SIDE_BY_SIDE") == "on"
     file_diffs: dict[tuple, tuple[str, ChangeLines]] = {}
     # A line to select once the document it is in is drawn: the file a commit was opened at.
     select_line: str | None = None
@@ -2691,7 +2691,7 @@ def main(screen: curses.window) -> None:
             return
         claude.read()
         if claude.session_id != path.stem:
-            path = STATUS_DIR / f"{claude.session_id}.md"
+            path = PITWALL_STATE_DIR / f"{claude.session_id}.md"
             line, session_title, step_times = InputLine.for_status_file(path), SessionTitle(path.stem), StepTimes.for_status_file(path)
             scroll, status, answer_box = 0, None, None
             plan_text, plan_shown, plan_was_under_review, selected = None, False, False, 0
@@ -3687,7 +3687,7 @@ def main(screen: curses.window) -> None:
 if __name__ == "__main__":
     if sys.argv[1:] == ["update"]:
         clone = Path(__file__).resolve().parent.parent
-        installed = subprocess.run(["sh", str(clone / "install.sh")], env={**os.environ, "STATUS_PANE_DIR": str(clone)})
+        installed = subprocess.run(["sh", str(clone / "install.sh")], env={**os.environ, "PITWALL_CLONE_DIR": str(clone)})
         if installed.returncode == 0:
             print("Panes already open run the new code after /dev-update.")
         sys.exit(installed.returncode)
