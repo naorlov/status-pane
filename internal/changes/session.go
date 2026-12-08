@@ -1,0 +1,400 @@
+package changes
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"pitwall/internal/agents"
+)
+
+// A transcript record's working directory, found without parsing the record.
+var cwdFieldPattern = regexp.MustCompile(`"cwd":\s*"((?:[^"\\]|\\.)*)"`)
+
+// BranchBase is what the Branch scope compares a repo with: a ref, and the commit HEAD forked from
+// it at, "" when the repo lacks the ref.
+type BranchBase struct {
+	Ref       string
+	MergeBase string
+}
+
+// Snapshot is what a Session's last read found.
+type Snapshot struct {
+	Repos []RepoChanges
+	// Each repo's starting commit, by its root, as kept in <session id>.repos.
+	StartCommits map[string]string
+	// Each repo's base for the Branch scope, by its root.
+	BranchBases map[string]BranchBase
+	// The ref /base set, kept in <session id>.base; "" for each repo's main branch.
+	BaseRef  string
+	FirstCwd string
+	// Where the session works now, which a Claude Code session can move from its first directory; the Later tab follows it.
+	LatestCwd string
+	// Whether a read has finished, so an empty Repos means no changes rather than none read yet.
+	HasRead bool
+	// Counts the reads, so what is drawn from them is redone only after a new one.
+	Generation int
+}
+
+// Session follows which files the session wrote or edited, from its transcript, and what changed
+// in their repos since it first touched each: the uncommitted files and the commits made since.
+// Each repo's starting commit is kept in <session id>.repos, so it holds as history moves on.
+type Session struct {
+	ID     string
+	IsKimi bool
+	Dirs   Dirs
+
+	// Held through a read; what only a read touches needs no other lock.
+	readMu           sync.Mutex
+	transcript       string
+	transcriptOffset int64
+	startedAt        string
+	firstTouched     map[string]string
+	rootOfDirectory  map[string]string
+
+	mu            sync.Mutex
+	readAt        time.Time
+	readerRunning bool
+	snapshot      Snapshot
+}
+
+func NewSession(id string, isKimi bool, dirs Dirs) *Session {
+	return &Session{ID: id, IsKimi: isKimi, Dirs: dirs, firstTouched: map[string]string{}, rootOfDirectory: map[string]string{}}
+}
+
+func (s *Session) Snapshot() Snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.snapshot
+}
+
+func (s *Session) update(change func(*Snapshot)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	change(&s.snapshot)
+}
+
+// Refresh starts reading the changes again in the background, at most once a second; State holds
+// the last read.
+func (s *Session) Refresh(statusFile string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.readerRunning || time.Since(s.readAt) < time.Second {
+		return
+	}
+	s.readerRunning = true
+	go func() {
+		s.Read(statusFile, time.Now())
+		s.mu.Lock()
+		s.readerRunning = false
+		s.mu.Unlock()
+	}()
+}
+
+// MarkStale lets the next Refresh read again however recent the last read.
+func (s *Session) MarkStale() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.readAt = time.Time{}
+}
+
+func branchBaseOf(root, baseRef string) BranchBase {
+	candidates := []string{baseRef}
+	if baseRef == "" {
+		remoteDefault := strings.TrimSpace(Git(root, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"))
+		candidates = append(slices.Clone(DefaultBaseBranches), remoteDefault)
+	}
+	for _, ref := range candidates {
+		if ref == "" {
+			continue
+		}
+		if mergeBase := strings.TrimSpace(Git(root, "merge-base", ref, "HEAD")); mergeBase != "" {
+			return BranchBase{ref, mergeBase}
+		}
+	}
+	return BranchBase{Ref: candidates[0]}
+}
+
+// withNewFiles is changed and the new files of uncommitted it lacks.
+func withNewFiles(changed, uncommitted []ChangedFile) []ChangedFile {
+	known := map[string]bool{}
+	for _, file := range changed {
+		known[file.Path] = true
+	}
+	for _, file := range uncommitted {
+		if file.Added == "new" && !known[file.Path] {
+			changed = append(changed, file)
+		}
+	}
+	return changed
+}
+
+func newScopedFile(root string, file ChangedFile, base string) *ScopedFile {
+	if file.Added == "new" {
+		base = ""
+	}
+	return &ScopedFile{Root: root, Path: file.Path, Added: file.Added, Removed: file.Removed, Base: base}
+}
+
+// readBranchFiles is the repo's files that differ from the merge base, uncommitted ones too, each
+// marked reviewed if it is as last reviewed.
+func readBranchFiles(root, mergeBase string, uncommitted []ChangedFile, reviewed map[string]string) []*ScopedFile {
+	var files, everReviewed []*ScopedFile
+	for _, file := range withNewFiles(numstatFiles(Git(root, "diff", "--numstat", mergeBase)), uncommitted) {
+		files = append(files, newScopedFile(root, file, mergeBase))
+		if _, ok := reviewed[root+"\t"+file.Path]; ok {
+			everReviewed = append(everReviewed, files[len(files)-1])
+		}
+	}
+	onDisk := StoreFileBlobs(everReviewed)
+	for _, file := range everReviewed {
+		blob, ok := onDisk[file.Key()]
+		file.EverReviewed, file.Reviewed = true, ok && blob == reviewed[root+"\t"+file.Path]
+	}
+	return files
+}
+
+// readFilesSinceReview is the repo's files changed since the session's start, each diffed from its
+// last reviewed version if it has one.
+func readFilesSinceReview(root, start string, uncommitted []ChangedFile, reviewed map[string]string) []*ScopedFile {
+	var changed []ChangedFile
+	if start != "" {
+		changed = numstatFiles(Git(root, "diff", "--numstat", start))
+	}
+	var files []*ScopedFile
+	for _, file := range withNewFiles(changed, uncommitted) {
+		blob, ok := reviewed[root+"\t"+file.Path]
+		if !ok || !isBlob(root, blob) {
+			files = append(files, newScopedFile(root, file, start))
+			continue
+		}
+		current := StoreFileBlob(root, file.Path)
+		if current == blob {
+			files = append(files, &ScopedFile{Root: root, Path: file.Path, Added: "0", Removed: "0", Base: blob, Reviewed: true, EverReviewed: true})
+			continue
+		}
+		numstat := []string{"0", "?"}
+		if current != "" {
+			numstat = strings.Split(Git(root, "diff", "--numstat", blob, current), "\t")
+		}
+		removed := "0"
+		if len(numstat) > 1 {
+			removed = numstat[1]
+		}
+		files = append(files, &ScopedFile{Root: root, Path: file.Path, Added: numstat[0], Removed: removed, Base: blob, EverReviewed: true})
+	}
+	return files
+}
+
+func (s *Session) recordFirstTouch(path, timestamp string) {
+	path = filepath.Clean(path)
+	if _, ok := s.firstTouched[path]; !ok {
+		s.firstTouched[path] = timestamp
+	}
+}
+
+func (s *Session) readKimiTranscript() {
+	if s.transcript == "" {
+		sessionDir, ok := kimiSessionDir(s.Dirs.KimiHome, s.ID)
+		if !ok {
+			return
+		}
+		state := readJSON(filepath.Join(sessionDir, "state.json"))
+		if cwd, _ := state["cwd"].(string); cwd != "" {
+			s.startedAt = kimiTimeToISO(state["createdAt"])
+			s.update(func(snapshot *Snapshot) {
+				snapshot.FirstCwd, snapshot.LatestCwd = filepath.Clean(cwd), filepath.Clean(cwd)
+			})
+		}
+		s.transcript = filepath.Join(sessionDir, "agents", "main", "wire.jsonl")
+	}
+	var records []map[string]any
+	records, s.transcriptOffset = readNewRecords(s.transcript, s.transcriptOffset)
+	for _, record := range records {
+		call := kimiToolCall(record)
+		name, _ := call["name"].(string)
+		// display.path is the path resolved, where args.path is as the model passed it.
+		display, _ := call["display"].(map[string]any)
+		filePath, _ := display["path"].(string)
+		if (agents.Kimi{}).EditingTools()[name] && filePath != "" && !isWithin(filePath, s.Dirs.State) {
+			s.recordFirstTouch(filePath, kimiTimeToISO(record["time"]))
+		}
+	}
+}
+
+func (s *Session) readTranscript() {
+	if s.IsKimi {
+		s.readKimiTranscript()
+		return
+	}
+	if s.transcript == "" {
+		found, _ := filepath.Glob(filepath.Join(s.Dirs.ClaudeProjects, "*", s.ID+".jsonl"))
+		if len(found) == 0 {
+			return
+		}
+		s.transcript = found[0]
+	}
+	complete, end, err := readCompleteLines(s.transcript, s.transcriptOffset)
+	if errors.Is(err, fs.ErrNotExist) {
+		s.transcript, s.transcriptOffset = "", 0
+		return
+	} else if err != nil {
+		return
+	}
+	s.transcriptOffset = end
+	for _, line := range splitByteLines(complete) {
+		var latestCwd string
+		if found := cwdFieldPattern.FindSubmatch(line); found != nil && json.Unmarshal(slices.Concat([]byte(`"`), found[1], []byte(`"`)), &latestCwd) == nil {
+			s.update(func(snapshot *Snapshot) { snapshot.LatestCwd = filepath.Clean(latestCwd) })
+		}
+		if !bytes.Contains(line, []byte(`"file_path"`)) && s.snapshot.FirstCwd != "" {
+			continue
+		}
+		var record map[string]any
+		if json.Unmarshal(line, &record) != nil {
+			continue
+		}
+		timestamp, _ := record["timestamp"].(string)
+		if cwd, _ := record["cwd"].(string); s.snapshot.FirstCwd == "" && cwd != "" {
+			s.startedAt = timestamp
+			s.update(func(snapshot *Snapshot) { snapshot.FirstCwd = filepath.Clean(cwd) })
+		}
+		message, _ := record["message"].(map[string]any)
+		content, _ := message["content"].([]any)
+		for _, part := range content {
+			part, _ := part.(map[string]any)
+			name, _ := part["name"].(string)
+			if part["type"] != "tool_use" || !(agents.Claude{}).EditingTools()[name] {
+				continue
+			}
+			input, _ := part["input"].(map[string]any)
+			// The viewer's own files are no change of the session's, though ~/.claude is often a repo.
+			if filePath, _ := input["file_path"].(string); filePath != "" && !isWithin(filePath, s.Dirs.State) {
+				s.recordFirstTouch(filePath, timestamp)
+			}
+		}
+	}
+}
+
+func (s *Session) rootOf(directory string) string {
+	for !exists(directory) && directory != filepath.Dir(directory) {
+		directory = filepath.Dir(directory)
+	}
+	root, ok := s.rootOfDirectory[directory]
+	if !ok {
+		root = strings.TrimSpace(Git(directory, "rev-parse", "--show-toplevel"))
+		s.rootOfDirectory[directory] = root
+	}
+	return root
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// Read reads the changes again, at most once a second, and returns them.
+func (s *Session) Read(statusFile string, now time.Time) []RepoChanges {
+	s.readMu.Lock()
+	defer s.readMu.Unlock()
+	s.mu.Lock()
+	if now.Sub(s.readAt) < time.Second {
+		defer s.mu.Unlock()
+		return s.snapshot.Repos
+	}
+	s.readAt = now
+	s.mu.Unlock()
+	s.readTranscript()
+	firstTouchByRoot := map[string]string{}
+	for file, timestamp := range s.firstTouched {
+		if root := s.rootOf(filepath.Dir(file)); root != "" {
+			if earlier, ok := firstTouchByRoot[root]; !ok || timestamp < earlier {
+				firstTouchByRoot[root] = timestamp
+			}
+		}
+	}
+	// Claude often edits through Bash, which the transcript names no file for, so the working
+	// directory's repo counts as touched from the session's start.
+	if s.snapshot.FirstCwd != "" && s.startedAt != "" {
+		if root := s.rootOf(s.snapshot.FirstCwd); root != "" {
+			firstTouchByRoot[root] = s.startedAt
+		}
+	}
+	reposFile := withSuffix(statusFile, ".repos")
+	starts := map[string]string{}
+	if text, err := os.ReadFile(reposFile); err != nil || json.Unmarshal(text, &starts) != nil || starts == nil {
+		starts = map[string]string{}
+	}
+	added := false
+	for root, timestamp := range firstTouchByRoot {
+		if _, ok := starts[root]; ok {
+			continue
+		}
+		// HEAD as it was when the session first touched the repo, from the reflog.
+		start := strings.TrimSpace(Git(root, "rev-parse", "--verify", "-q", "HEAD@{"+reflogTime(timestamp)+"}"))
+		if start == "" {
+			start = strings.TrimSpace(Git(root, "rev-parse", "HEAD"))
+		}
+		starts[root], added = start, true
+	}
+	if added {
+		writeJSON(reposFile, starts)
+	}
+	baseRef := ""
+	if text, err := os.ReadFile(withSuffix(statusFile, ".base")); err == nil {
+		baseRef = strip(string(text))
+	}
+	var repos []RepoChanges
+	branchBases := map[string]BranchBase{}
+	for _, root := range slices.SortedFunc(maps.Keys(firstTouchByRoot), comparePaths) {
+		uncommitted := numstatFiles(Git(root, "diff", "--numstat", "HEAD"))
+		// Of the untracked files, only the session's own: others are often build output or scratch files.
+		for _, path := range splitLines(Git(root, "ls-files", "--others", "--exclude-standard"), false) {
+			if _, ok := s.firstTouched[filepath.Join(root, path)]; ok {
+				uncommitted = append(uncommitted, ChangedFile{Path: path, Added: "new"})
+			}
+		}
+		var commits []Commit
+		start := starts[root]
+		if start != "" {
+			for _, entry := range strings.Split(Git(root, "log", "--numstat", "--format=%x1e%h%x09%s", start+"..HEAD"), "\x1e")[1:] {
+				header, files, _ := strings.Cut(entry, "\n")
+				hash, subject, _ := strings.Cut(header, "\t")
+				commits = append(commits, Commit{hash, subject, numstatFiles(files)})
+			}
+		}
+		reviewed := ReviewedVersions(statusFile)
+		branchBases[root] = branchBaseOf(root, baseRef)
+		var branchFiles []*ScopedFile
+		if mergeBase := branchBases[root].MergeBase; mergeBase != "" {
+			branchFiles = readBranchFiles(root, mergeBase, uncommitted, reviewed)
+		}
+		if len(uncommitted) > 0 || len(commits) > 0 || len(branchFiles) > 0 {
+			repos = append(repos, RepoChanges{root, uncommitted, commits, readFilesSinceReview(root, start, uncommitted, reviewed), branchFiles})
+		}
+	}
+	s.update(func(snapshot *Snapshot) {
+		snapshot.Repos, snapshot.BranchBases, snapshot.StartCommits, snapshot.BaseRef, snapshot.HasRead = repos, branchBases, starts, baseRef, true
+		snapshot.Generation++
+	})
+	return repos
+}
+
+// ShownPath is path as the agent reads it best: from the session's directory if inside it, else
+// from ~.
+func (s *Session) ShownPath(path string) string {
+	if cwd := s.Snapshot().FirstCwd; cwd != "" && isWithin(path, cwd) {
+		relative, _ := filepath.Rel(cwd, path)
+		return relative
+	}
+	return tildePath(path)
+}
