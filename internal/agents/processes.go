@@ -1,0 +1,156 @@
+package agents
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"slices"
+
+	"pitwall/internal/state"
+)
+
+// The states of an agent's process; Claude Code's record may hold others, which have no StateWords.
+const (
+	StateBusy    = "busy"
+	StateWaiting = "waiting"
+	StateIdle    = "idle"
+)
+
+// StateWords say a state in the pane's footer, after the agent's name: "Claude is working".
+var StateWords = map[string]string{StateBusy: "working", StateWaiting: "waiting for your answer", StateIdle: "idle"}
+
+// Process follows the agent process a session runs in, read again on each poll.
+type Process interface {
+	Read()
+	// SessionID is the session the process is in now: /clear, /resume or Kimi Code's /new move it to another.
+	SessionID() string
+	// State is StateBusy, StateWaiting or StateIdle, or "" while no running process is known to have the session.
+	State() string
+	// AgentName is how the pane's text names the agent.
+	AgentName() string
+}
+
+func NewProcess(sessionID string) Process {
+	if IsKimiSession(sessionID) {
+		return &KimiProcess{sessionID: sessionID}
+	}
+	return &ClaudeProcess{sessionID: sessionID}
+}
+
+// ClaudeProcess tracks which session a Claude Code process is on, which /clear and /resume switch,
+// and whether it is busy, waiting on a dialog, or idle. Claude Code keeps each running process's
+// record in ~/.claude/sessions/<pid>.json (undocumented) and deletes the file on exit.
+type ClaudeProcess struct {
+	sessionID  string
+	recordPath string
+	state      string
+}
+
+type claudeProcessRecord struct {
+	SessionID string `json:"sessionId"`
+	Status    string `json:"status"`
+}
+
+func claudeProcessRecordPath(sessionID string) string {
+	for _, path := range globIn(ClaudeSessionsDir(), "*.json") {
+		var record claudeProcessRecord
+		readJSON(path, &record)
+		if record.SessionID == sessionID {
+			return path
+		}
+	}
+	return ""
+}
+
+func (p *ClaudeProcess) Read() {
+	switch {
+	case p.recordPath == "":
+		p.recordPath = claudeProcessRecordPath(p.sessionID)
+	case !state.Exists(p.recordPath):
+		p.recordPath, p.state = "", ""
+	default:
+		// A file caught mid-write reads as empty.
+		var record claudeProcessRecord
+		readJSON(p.recordPath, &record)
+		if record.SessionID != "" {
+			p.sessionID = record.SessionID
+		}
+		if record.Status != "" {
+			p.state = record.Status
+		}
+	}
+}
+
+func (p *ClaudeProcess) SessionID() string { return p.sessionID }
+func (p *ClaudeProcess) State() string     { return p.state }
+func (p *ClaudeProcess) AgentName() string { return "Claude" }
+
+// KimiProcess tracks which session a Kimi Code process is on, which /new and resuming switch, and
+// whether it is busy, waiting on a dialog, or idle: the process by its presence file, the rest from
+// the session's transcript, wire.jsonl.
+type KimiProcess struct {
+	sessionID        string
+	pid              int
+	sessionDir       string
+	transcriptOffset int64
+	turnOpen         bool
+	// The dialogs asked and not yet answered, by their id as wire.jsonl writes it.
+	openDialogs map[string]bool
+	state       string
+}
+
+func (p *KimiProcess) Read() {
+	if p.sessionDir == "" {
+		p.sessionDir = KimiSessionDir(p.sessionID)
+		if p.sessionDir == "" {
+			return
+		}
+	}
+	pids := KimiPIDsWithSessionOpen(p.sessionDir)
+	if !slices.Contains(pids, p.pid) {
+		if movedTo := KimiSessionOfPID(p.pid); movedTo != "" {
+			*p = KimiProcess{sessionID: movedTo, pid: p.pid, state: p.state}
+			return
+		}
+		p.pid = 0
+		if len(pids) > 0 {
+			p.pid = pids[0]
+		}
+	}
+	if p.pid == 0 {
+		p.state = ""
+		return
+	}
+	type wireRecord struct {
+		Type string          `json:"type"`
+		ID   json.RawMessage `json:"id"`
+	}
+	var records []wireRecord
+	records, p.transcriptOffset = readNewRecords[wireRecord](filepath.Join(p.sessionDir, "agents", "main", "wire.jsonl"), p.transcriptOffset)
+	for _, record := range records {
+		switch record.Type {
+		case "turn.prompt":
+			p.turnOpen = true
+		case "turn.ended":
+			p.turnOpen = false
+		case "interaction.request":
+			if p.openDialogs == nil {
+				p.openDialogs = map[string]bool{}
+			}
+			p.openDialogs[string(record.ID)] = true
+		case "interaction.resolved":
+			delete(p.openDialogs, string(record.ID))
+		}
+	}
+	switch {
+	case len(p.openDialogs) > 0:
+		p.state = StateWaiting
+	case p.turnOpen:
+		p.state = StateBusy
+	default:
+		p.state = StateIdle
+	}
+}
+
+func (p *KimiProcess) SessionID() string { return p.sessionID }
+func (p *KimiProcess) State() string     { return p.state }
+func (p *KimiProcess) AgentName() string { return "Kimi" }
