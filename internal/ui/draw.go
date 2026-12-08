@@ -22,8 +22,9 @@ const (
 // RequestMarks are a request's marks: ▶ while queued, ▷ once delivered.
 var RequestMarks = [2]string{"▶", "▷"}
 
-// The +/− counts at the end of a line of the changes view, drawn green and red.
-var changeCountsPattern = regexp.MustCompile(`·\s(\+\d+)\s(−\d+)$`)
+// The +/− counts at the end of a line of the changes view, drawn green and red; glued to it with a
+// no-break space, which Go's \s leaves out.
+var changeCountsPattern = regexp.MustCompile(`·[\s\x{a0}](\+\d+)[\s\x{a0}](−\d+)$`)
 
 var shortHashPattern = regexp.MustCompile(`\b[0-9a-z]{8}\b`)
 

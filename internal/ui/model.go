@@ -101,7 +101,51 @@ type Model struct {
 	legacyDraftsMovedFor string
 	changes              *changes.Session
 
+	// The Changes tab: which changes it shows, the file whose diff is shown, and whether its file list has the focus.
+	changesScope changes.Scope
+	currentFile  *changes.FileKey
+	listFocused  bool
+	// A directory picked in the file list, which Ctrl+Y reviews whole; the diff shows its first file.
+	currentDirectory *changes.FileKey
+	// The commit opened from the changes, Commit "" for the uncommitted changes; and the line of the list to go back to.
+	openedChange *changes.OpenedChange
+	listSelected int
+	sideBySide   bool
+	// A hunk to select once the next file's diff is drawn: 0 its first, -1 its last.
+	pendingHunkIndex *int
+	// The commits opened in the graph to show their files.
+	openedCommits map[string]bool
+	// When each file was reviewed in this pane, so it leaves Since review a while after.
+	reviewedAt map[changes.FileKey]time.Time
+	// The last diffs read: the shown file's, the graph, and each opened commit's with when it was read.
+	fileDiff    *cachedFileDiff
+	graphKey    *commitGraphKey
+	graph       changes.CommitGraph
+	openedDiffs map[changes.OpenedChange]openedDiff
+
 	frame frame
+}
+
+type cachedFileDiff struct {
+	key      fileDiffKey
+	document changes.Document
+}
+
+type fileDiffKey struct {
+	scope      changes.Scope
+	file       changes.FileKey
+	generation int
+	halfWidth  int
+}
+
+type commitGraphKey struct {
+	generation int
+	opened     string
+}
+
+type openedDiff struct {
+	readAt   time.Time
+	document changes.Document
 }
 
 type editorCaret struct {
@@ -127,6 +171,11 @@ func New(path string) *Model {
 		openedFolds:      map[string]bool{},
 		foldedSections:   map[string]bool{},
 		queuedDrafts:     map[string]bool{},
+		changesScope:     changes.ScopeSinceReview,
+		sideBySide:       os.Getenv("PITWALL_SIDE_BY_SIDE") == "on",
+		openedCommits:    map[string]bool{},
+		reviewedAt:       map[changes.FileKey]time.Time{},
+		openedDiffs:      map[changes.OpenedChange]openedDiff{},
 		selectingIn:      map[string]bool{"Status": os.Getenv("PITWALL_SELECTION") == "on", "Plan": true, "Changes": true, "Later": true},
 		centredScrolling: os.Getenv("PITWALL_SCROLL") == "centre",
 		reviewInStatus:   os.Getenv("PITWALL_REVIEW_IN_STATUS") == "on",
@@ -240,6 +289,6 @@ func (m *Model) pauseState() string {
 }
 
 func (m *Model) setTab(tab string) {
-	m.tab = tab
+	m.tab, m.openedChange = tab, nil
 	m.selected, m.scroll, m.scrollToSelection = 0, 0, true
 }

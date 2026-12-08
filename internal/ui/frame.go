@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -89,6 +91,18 @@ type frame struct {
 	editorWidth   int
 	ideasDir      string
 	caretIdeaFile string
+
+	// The Changes tab: what each line of its text is, the files its scope lists and the one shown.
+	changeLines  changes.ChangeLines
+	filesInScope []*changes.ScopedFile
+	fileKeys     []changes.FileKey
+	shownFile    *changes.ScopedFile
+	allReviewed  bool
+	// The rows of the graph that start a commit.
+	commitRows     map[string]bool
+	listCoversBody bool
+	// What each row of the file list drawn stands for, from its first shown; nil for a repo's heading.
+	shownRowKeys []*changes.FileKey
 }
 
 type shownLink struct {
@@ -240,6 +254,15 @@ func (m *Model) render() {
 	// Read again while the session's directory isn't known, which /stash needs, and while the Later tab follows it.
 	if m.tab == "Changes" || m.tab == "Later" || !sessionChanges.HasRead || sessionChanges.FirstCwd == "" {
 		m.changes.Refresh(m.path)
+		sessionChanges = m.changes.Snapshot()
+	}
+	m.readChangesFiles(&f, sessionChanges)
+	if m.tab == "Changes" {
+		document := m.changesDocument(&f, sessionChanges, width)
+		f.document, f.changeLines = &document.Text, document.Lines
+		if m.changesScope == changes.ScopeCommits && m.openedChange == nil {
+			f.commitRows = m.graph.CommitRows
+		}
 	}
 	if m.tab == "Later" {
 		text := IdeasDirUnknownText
@@ -268,11 +291,21 @@ func (m *Model) render() {
 	}
 	requestLinesByItem := map[string][]RequestLine{}
 	pickedOptions := map[string]PickedOption{}
-	changeComments := 0
+	itemsByReference := map[string]string{}
+	if m.tab == "Changes" {
+		itemsByReference = f.changeLines.ItemsByReference()
+	}
+	changeRequests, changeComments := 0, 0
 	for _, r := range requests {
 		if changeReferencePattern.MatchString(r.text) {
 			// A comment on the changes is drawn under the line it names, and only with the changes.
-			changeComments++
+			changeRequests++
+			if reference, ok := changes.ChangeReferenceOf(r.text, maps.Keys(itemsByReference)); ok {
+				words := cmp.Or(strings.TrimSpace(r.text[len(reference):]), r.text)
+				item := itemsByReference[reference]
+				requestLinesByItem[item] = append(requestLinesByItem[item], RequestLine{r.mark + " " + words, r.attr, r.marginNote})
+				changeComments++
+			}
 			continue
 		}
 		if question, option, ok := OptionPickedBy(r.text, f.openQuestions); ok {
@@ -298,14 +331,17 @@ func (m *Model) render() {
 	}
 
 	tab := m.tab
+	m.listFocused = m.listFocused && tab == "Changes" && f.shownFile != nil && m.openedChange == nil
 	f.planListAvailable = tab == "Plan"
-	if f.planListAvailable {
+	// The file list beside the diff on a wide pane; on a narrow one it takes the place of the diff while it has the focus.
+	if tab == "Changes" && m.changesScope != changes.ScopeCommits && m.openedChange == nil || f.planListAvailable {
 		f.left = changes.ChangesListWidth(width, m.splitView)
 	}
+	f.listCoversBody = m.listFocused && f.left == 0
 	m.planListFocused = m.planListFocused && f.planListAvailable
 	// Without room beside the plan, the list of plans takes its place while it has the focus.
 	f.planListCoversBody = m.planListFocused && f.left == 0
-	f.selecting = m.selectingIn[tab] && !m.planListFocused && !f.editorShown
+	f.selecting = m.selectingIn[tab] && !m.listFocused && !m.planListFocused && !f.editorShown
 	// In the status view, an @N in the line being typed selects its item.
 	if reference := referencePattern.FindStringSubmatch(m.line.Draft); f.selecting && f.document == nil && reference != nil {
 		if n, _ := strconv.Atoi(reference[1]); n > 0 && n <= len(last.numberedItems) {
@@ -334,10 +370,27 @@ func (m *Model) render() {
 			}
 			return RenderPlan(*f.document, slices.Clone(f.render.NumberedItems), PlanRenderOptions{
 				Numbered: f.numbered, RequestLinesByItem: requestLinesByItem, Selected: selected, Mentioned: mentioned, FoldedSections: folded,
-				PlainSubheadings: tab == "Changes", IsDiff: tab == "Changes",
+				PlainSubheadings: tab == "Changes" && m.openedChange == nil, IsDiff: tab == "Changes",
 			})
 		}
 		f.plan = renderPlan()
+		if m.pendingHunkIndex != nil && tab == "Changes" {
+			var hunks []int
+			for i, item := range f.plan.SelectableLines {
+				if strings.HasPrefix(item, "### ") {
+					hunks = append(hunks, i)
+				}
+			}
+			m.selectLine = ""
+			if len(hunks) > 0 {
+				index := min(*m.pendingHunkIndex, len(hunks)-1)
+				if index < 0 {
+					index = max(len(hunks)+index, 0)
+				}
+				m.selectLine = f.plan.SelectableLines[hunks[index]]
+			}
+			m.pendingHunkIndex = nil
+		}
 		if m.selectLine != "" && slices.Contains(f.plan.SelectableLines, m.selectLine) {
 			m.selected, m.selectLine, selectedPlanLine, m.scrollToSelection = indexOf(f.plan.SelectableLines, m.selectLine), "", "", true
 			f.selecting, m.selectingIn[tab] = true, true
@@ -468,7 +521,14 @@ func (m *Model) render() {
 	}
 	var unplaced []request
 	for _, r := range requests {
-		if tab == "Changes" || changeReferencePattern.MatchString(r.text) {
+		isChange := changeReferencePattern.MatchString(r.text)
+		if tab == "Changes" {
+			if _, placed := changes.ChangeReferenceOf(r.text, maps.Keys(itemsByReference)); isChange && !placed {
+				unplaced = append(unplaced, request{WithoutExpansions(r.text, shownItems), r.mark, r.attr, r.marginNote})
+			}
+			continue
+		}
+		if isChange {
 			continue
 		}
 		namesShown, namesPlanLine := false, false
@@ -511,7 +571,7 @@ func (m *Model) render() {
 		os.Rename(m.pauseFile(), state.WithSuffix(m.path, ".paused"))
 	}
 	pauseState := m.pauseState()
-	waitingIn := map[string]int{"Status": len(f.openQuestions), "Changes": changeComments}
+	waitingIn := map[string]int{"Status": len(f.openQuestions), "Changes": changeRequests}
 	if f.planUnderReview {
 		// The plan may have been decided since it was found, so read it only if it is still there.
 		if text, err := os.ReadFile(f.planFile); err == nil {
@@ -520,9 +580,12 @@ func (m *Model) render() {
 	}
 	tabs, spans := tabBar(tab, waitingIn, m.tabsFocused)
 	f.tabSpans = spans
-	// The tabs, then the pause's line and the plan's, under one rule.
+	// The tabs, then the pause's line and the plan's or the changes', under one rule.
 	var viewRows []HeaderRow
-	if f.document != nil && tab != "Changes" {
+	switch {
+	case tab == "Changes":
+		viewRows = m.changesViewRow(&f, sessionChanges, changeComments)
+	case f.document != nil:
 		viewRows = m.planViewRow(&f, *f.document, requests)
 		viewRows = viewRows[:min(len(viewRows), 1)]
 	}
@@ -614,23 +677,35 @@ func (m *Model) render() {
 	screen := f.screen
 	var pieces []LinkPiece
 	drawnBody := body
-	if f.planListCoversBody {
+	if f.listCoversBody {
+		m.scroll = 0
+	}
+	if f.listCoversBody || f.planListCoversBody {
 		drawnBody = nil
 	}
-	f.shown = Draw(screen, drawnBody, bottom, m.scroll, headerRows, DrawOptions{ColourCounts: tab == "Changes", ListWidth: f.left, LinkPieces: &pieces})
+	options := DrawOptions{ColourCounts: tab == "Changes", ListWidth: f.left, LinkPieces: &pieces}
+	if tab == "Changes" && m.changesScope == changes.ScopeCommits && m.openedChange == nil {
+		options.UniquePrefixLengths = m.graph.UniquePrefixLengths
+	}
+	f.shown = Draw(screen, drawnBody, bottom, m.scroll, headerRows, options)
 	f.body = body
-	f.listArrowShown = f.planListAvailable && f.left == 0 && !f.planListCoversBody
+	listHidden := f.left == 0 && !f.listCoversBody && !f.planListCoversBody
+	f.listArrowShown = (tab == "Changes" && f.shownFile != nil && m.openedChange == nil || f.planListAvailable) && listHidden
 	if f.listArrowShown {
-		// The list of plans is out of sight: an arrow in the corner says ← brings it.
+		// The file list, or the list of plans, is out of sight: an arrow in the corner says ← brings it.
 		screen.AddStr(len(headerRows), 0, "◀", Dim)
 	}
-	if (f.left > 0 || f.planListCoversBody) && f.planListAvailable {
+	if f.left > 0 || f.listCoversBody || f.planListCoversBody {
 		listWidth := width - 1
 		if f.left > 0 {
 			listWidth = f.left - 1
 		}
 		listHeight := height - len(bottom) - len(headerRows)
-		m.drawPlanList(&f, len(headerRows), listWidth, listHeight)
+		if f.planListAvailable {
+			m.drawPlanList(&f, len(headerRows), listWidth, listHeight)
+		} else {
+			m.drawFileList(&f, len(headerRows), listWidth, listHeight)
+		}
 		if f.left > 0 {
 			for y := len(headerRows); y < len(headerRows)+listHeight; y++ {
 				screen.AddStr(y, f.left-1, "│", Dim)
@@ -696,8 +771,20 @@ func (m *Model) footerKeys(f *frame) []string {
 	switch {
 	case m.tabsFocused:
 		keys = []string{"←→ tab", "↓ back to the tab"}
+	case m.listFocused:
+		keys = []string{"↑↓ file or folder", "→ diff", "Ctrl+Y reviewed", "Ctrl+B hide list"}
 	case m.planListFocused:
 		keys = []string{"↑↓ plan", "→ open plan", "Ctrl+B hide list"}
+	case m.tab == "Changes" && m.openedChange != nil:
+		keys = []string{"↑↓ pick", "type to comment", "Ctrl+Y reviewed", "Esc back"}
+	case m.tab == "Changes" && m.changesScope == changes.ScopeCommits:
+		keys = []string{"↑↓ pick", "Enter opens", "Ctrl+Y reviewed", "Ctrl+S scope"}
+	case m.tab == "Changes":
+		review := "Ctrl+Y reviewed"
+		if m.changesScope == changes.ScopeSinceReview {
+			review = "Ctrl+Y hunk reviewed"
+		}
+		keys = []string{"Shift+↑↓ hunk", review, "← files", "Ctrl+S scope"}
 	case f.newPlanShown:
 		keys = []string{"Enter or → opens a draft", "← plans"}
 	case m.tab == "Later" && f.editorShown && f.typingInDraft:
