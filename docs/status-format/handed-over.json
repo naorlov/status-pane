@@ -20,12 +20,12 @@
     {
       "state": ">",
       "text": "Port the Status tests → status-tests",
-      "agent": "status-tests"
+      "subagent": "status-tests"
     },
     {
       "state": " ",
       "text": "Port the Changes tests → changes-tests",
-      "agent": "changes-tests"
+      "subagent": "changes-tests"
     },
     {
       "state": " ",

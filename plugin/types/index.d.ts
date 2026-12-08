@@ -1,6 +1,6 @@
 declare module 'claude-code' {
   interface PluginState {
-    'pitwall-inbox': { requestsByCall: Shaped<RequestsByCall>; handedOverFiles: Shaped<HandedOverFiles> }
+    'pitwall-inbox': { requestsByCall: Shaped<RequestsByCall>; subagentFileTracking: Shaped<SubagentFileTracking> }
   }
 }
 
@@ -8,5 +8,5 @@ declare module 'claude-code' {
 export type RequestsByCall = Record<string, string>
 
 // By subagent id, the file a subagent handed a step keeps its steps in, and which of its tool calls, counted
-// from 1, last did work and last wrote that file.
-export type HandedOverFiles = Record<string, { file: string; lastWorkCall?: number; lastWriteCall?: number }>
+// from 1, last did more than read and last wrote that file.
+export type SubagentFileTracking = Record<string, { file: string; lastNonReadCall?: number; lastOwnFileWriteCall?: number }>

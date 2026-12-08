@@ -13,7 +13,7 @@ import (
 type expectedStep struct {
 	State    string         `json:"state"`
 	Text     string         `json:"text"`
-	Agent    string         `json:"agent,omitempty"`
+	Subagent string         `json:"subagent,omitempty"`
 	Substeps []expectedStep `json:"substeps,omitempty"`
 }
 
@@ -37,7 +37,7 @@ func readingOf(s Status) expectedReading {
 	steps = func(from []Step) []expectedStep {
 		found := []expectedStep{}
 		for _, step := range from {
-			found = append(found, expectedStep{step.State, step.Text, step.Agent, nil})
+			found = append(found, expectedStep{step.State, step.Text, step.Subagent, nil})
 			if len(step.Substeps) > 0 {
 				found[len(found)-1].Substeps = steps(step.Substeps)
 			}

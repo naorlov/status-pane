@@ -7,7 +7,7 @@ const IN_PROGRESS = '`Port` is still [>]: tick it [x] if it is done, or mark it 
 
 const missing = (path: string) => new Error(`ENOENT: ${path}`)
 
-// Files kept in `files`, agents spawned as agent-1, agent-2…, and `pitwall status --subagent-stop` printing
+// Files kept in `files`, agents spawned as agent-1, agent-2…, and `pitwall status --stop-reasons` printing
 // the in-progress reason for a file with a [>] step; each hook here stands for the engine.
 function engineWithFiles(on: On, files: Map<string, string>): void {
   let spawned = 0
@@ -20,7 +20,7 @@ function engineWithFiles(on: On, files: Map<string, string>): void {
   on('agent.spawn', () => ({ model: 'haiku', agentId: `agent-${++spawned}` }))
   on('tool.call', () => ({ result: { stdout: 'ok', stderr: '', interrupted: false } as never }))
   on('process.run', (_, e) => ({
-    value: { exitCode: 0, stdout: e.argv.includes('--subagent-stop') && (e.init?.stdin ?? '').includes('- [>]') ? `${IN_PROGRESS}\n` : '', stderr: '' } as never,
+    value: { exitCode: 0, stdout: e.argv.includes('--stop-reasons') && (e.init?.stdin ?? '').includes('- [>]') ? `${IN_PROGRESS}\n` : '', stderr: '' } as never,
   }))
   on('classic.SubagentStop', () => ({}))
 }

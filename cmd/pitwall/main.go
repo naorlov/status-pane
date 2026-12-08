@@ -25,7 +25,7 @@ const usage = `usage: pitwall [<session id>]
        pitwall gate [--agent claude|kimi]
        pitwall start [--agent claude|kimi]
        pitwall inbox-wait <session id>
-       pitwall status --progress|--subagent-stop
+       pitwall status --progress|--stop-reasons
 
 Shows an agent session's live status, plans, changes and ideas put off for later, and takes
 requests for it. With no session id, inside Rex it follows the Claude Code or Kimi Code session
@@ -38,7 +38,7 @@ written last.
   start         the SessionStart hook
   inbox-wait    wait for requests queued in the pane, and print them
   status        print the progress line of the status on stdin, with --progress; with
-                --subagent-stop, why a subagent may not stop with that file, a reason a line
+                --stop-reasons, why a subagent may not stop with that file, a reason a line
   -h, --help    show this`
 
 func main() {
@@ -76,7 +76,7 @@ func run(args []string) int {
 			fmt.Println(status.Parse(string(text)).Progress())
 			return 0
 		}
-		if slices.Contains(args, "--subagent-stop") {
+		if slices.Contains(args, "--stop-reasons") {
 			text, _ := io.ReadAll(os.Stdin)
 			for _, reason := range status.Parse(string(text)).SubagentStopReasons() {
 				fmt.Println(reason)

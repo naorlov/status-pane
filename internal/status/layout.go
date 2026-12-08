@@ -18,7 +18,7 @@ const (
 	StepLine
 	FoldLine
 	// Under a step handed over to a subagent, not yet done: the subagent's name.
-	AgentLine
+	SubagentLine
 )
 
 var Marks = map[string]string{"x": "✓", ">": "▶", "~": "▷", " ": "○"}
@@ -36,9 +36,9 @@ type Line struct {
 	// Of a step line: its state, and whether it is drawn as contradicting itself.
 	State        string
 	Contradicted bool
-	// Of an agent line: the subagent's name, and when it last wrote its file, zero if it hasn't.
-	Agent      string
-	AgentWrote time.Time
+	// Of a subagent line: the subagent's name, and when it last wrote its file, zero if it hasn't.
+	Subagent          string
+	SubagentFileMtime time.Time
 }
 
 func (l Line) IsItem() bool { return l.Item != "" }
@@ -62,7 +62,7 @@ func FoldSelectionKey(foldKey string) string { return foldSelectionPrefix + fold
 
 // Layout is the status as the pane lays it out: the goal, the questions with their options, and the
 // steps, finished runs folded unless opened, only the current step's substeps shown. A step handed
-// over to a subagent has an agent line under it until it is done, and shows the subagent's steps as
+// over to a subagent has a subagent line under it until it is done, and shows the subagent's steps as
 // its substeps while it is current, each checked by the subagent's own rules.
 func Layout(s Status, options LayoutOptions) []Line {
 	var lines []Line
@@ -89,9 +89,9 @@ func Layout(s Status, options LayoutOptions) []Line {
 		}
 		lines = append(lines, Line{Kind: Blank})
 	}
-	// contradictedAmong is whether a step contradicts its substeps or is one of several current steps
-	// that one agent owns among steps.
-	contradictedAmong := func(steps []Step) func(Step) bool {
+	// contradictionCheckFor(steps) tells whether a step of steps contradicts its substeps or is one of
+	// several current steps that one agent owns.
+	contradictionCheckFor := func(steps []Step) func(Step) bool {
 		current := 0
 		for _, step := range steps {
 			if step.IsCurrent() && !step.IsHandedOver() {
@@ -144,17 +144,17 @@ func Layout(s Status, options LayoutOptions) []Line {
 			}
 			lines = append(lines, stepLine(step, indent, contradicted(step)))
 			if step.IsHandedOver() && step.State != "x" {
-				lines = append(lines, Line{Kind: AgentLine, Text: indent + "   " + step.Agent, Agent: step.Agent, AgentWrote: step.AgentWrote})
+				lines = append(lines, Line{Kind: SubagentLine, Text: indent + "   " + step.Subagent, Subagent: step.Subagent, SubagentFileMtime: step.SubagentFileMtime})
 			}
 			switch {
 			case step.IsCurrent() && step.IsHandedOver():
-				addSteps(step.Substeps, indent+"   ", 3, contradictedAmong(step.Substeps))
+				addSteps(step.Substeps, indent+"   ", 3, contradictionCheckFor(step.Substeps))
 			case step.IsCurrent():
 				addSteps(step.Substeps, indent+"   ", 3, nil)
 			}
 		}
 	}
-	addSteps(s.Steps, "", 2, contradictedAmong(s.Steps))
+	addSteps(s.Steps, "", 2, contradictionCheckFor(s.Steps))
 	return lines
 }
 

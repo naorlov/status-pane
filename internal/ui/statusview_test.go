@@ -836,25 +836,25 @@ func TestAStepHandedOverToASubagentShowsItsStepsLiveAndWhenItLastWrote(t *testin
 	p.Write(p.StatusFile(), "# Goal\nTest\n\n# Steps\n- [>] My own step\n- [>] Port the tests → porter\n- [ ] Review → reviewer\n")
 	p.Open()
 	p.WaitFor(contains("▶ My own step", "▶ Port the tests → porter", "porter · no file yet", "reviewer · no file yet"))
-	agentFile := status.AgentFile(p.StatusFile(), "porter")
-	p.Write(agentFile, "# Steps\n- [x] Harness\n- [>] Status tests\n  - [>] The clock\n- [ ] Changes tests\n")
+	subagentFile := status.SubagentFile(p.StatusFile(), "porter")
+	p.Write(subagentFile, "# Steps\n- [x] Harness\n- [>] Status tests\n  - [>] The clock\n- [ ] Changes tests\n")
 	p.WaitFor(contains("porter · wrote 0s ago", "✓ Harness", "▶ Status tests", "▶ The clock", "○ Changes tests"))
 	if strings.Contains(p.Text(), "!") {
 		t.Fatalf("a handed-over step current beside the main agent's own is drawn as a contradiction:\n%s", p.Text())
 	}
 	p.Advance(90 * time.Second)
 	p.WaitFor(contains("porter · wrote 1m ago"))
-	p.Write(agentFile, "# Steps\n- [x] Harness\n- [x] Status tests\n- [x] Changes tests\n")
+	p.Write(subagentFile, "# Steps\n- [x] Harness\n- [x] Status tests\n- [x] Changes tests\n")
 	text := p.WaitFor(contains("✓ Port the tests → porter"))
 	if strings.Contains(text, "porter · wrote") || strings.Contains(text, "Changes tests") {
-		t.Fatalf("a done handed-over step still shows its agent line or steps:\n%s", text)
+		t.Fatalf("a done handed-over step still shows its subagent line or steps:\n%s", text)
 	}
 }
 
 func TestASubagentsStepsContradictingThemselvesAreMarkedUnderItsStep(t *testing.T) {
 	p := newParallelTestPane(t)
 	p.Write(p.StatusFile(), "# Goal\nTest\n\n# Steps\n- [>] Port the tests → porter\n")
-	p.Write(status.AgentFile(p.StatusFile(), "porter"), "# Steps\n- [>] Status tests\n- [~] Changes tests\n")
+	p.Write(status.SubagentFile(p.StatusFile(), "porter"), "# Steps\n- [>] Status tests\n- [~] Changes tests\n")
 	p.Open()
 	p.WaitFor(contains("▶ Port the tests → porter", "! Status tests", "! Changes tests"))
 }

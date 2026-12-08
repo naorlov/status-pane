@@ -14,15 +14,15 @@ type Step struct {
 	Text     string
 	Substeps []Step
 	// Of a top-level step handed over to a subagent, its line ending ` → <name>`: the subagent's name.
-	Agent string
-	// When the subagent last wrote its file, once ReadAgentFiles found it; zero before.
-	AgentWrote time.Time
+	Subagent string
+	// When the subagent last wrote its file, once ReadSubagentFiles found it; zero before.
+	SubagentFileMtime time.Time
 }
 
 func (s Step) IsCurrent() bool { return s.State == ">" || s.State == "~" }
 
 // IsHandedOver is whether the step belongs to a subagent, which keeps its state and substeps in a file of its own.
-func (s Step) IsHandedOver() bool { return s.Agent != "" }
+func (s Step) IsHandedOver() bool { return s.Subagent != "" }
 
 type Question struct {
 	Text    string
@@ -64,7 +64,7 @@ func Parse(text string) Status {
 				last.Substeps = append(last.Substeps, added)
 			} else {
 				if handedOver := handedOverPattern.FindStringSubmatch(added.Text); handedOver != nil {
-					added.Agent = handedOver[1]
+					added.Subagent = handedOver[1]
 				}
 				status.Steps = append(status.Steps, added)
 			}

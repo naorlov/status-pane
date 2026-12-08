@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ToolCallInput } from 'claude-code'
-import type { HandedOverFiles } from '../types'
+import type { SubagentFileTracking } from '../types'
 
 const exists = ($: EngineInterface, path: string) => $.fs.stat(path).then(() => true, () => false)
 
@@ -121,41 +121,41 @@ const requestsByCall = atom({ plugin: 'pitwall-inbox', key: 'requestsByCall' } a
 
 // A subagent's own status file, <state dir>/<session id>.agents/<name>.md, as its brief names it.
 const HANDED_OVER_FILE = /(?:~|\/)[^\s'"`]*\/pitwall\/[0-9a-f-]{36}\.agents\/[A-Za-z0-9][A-Za-z0-9._-]*\.md/
-// Tools that only read, so a call of one leaves a subagent's file as current as it was.
-const READING_TOOLS = new Set(['Read', 'Grep', 'Glob'])
+// Tools that only read, so a call of one leaves a subagent's file as up to date as it was.
+const READ_ONLY_TOOLS = new Set(['Read', 'Grep', 'Glob'])
 // The most recent subagents handed a step, kept to check their files when they stop.
 const MAX_HANDED_OVER_FILES = 50
 
-const handedOverFiles = atom({ plugin: 'pitwall-inbox', key: 'handedOverFiles' } as const, {}, { shape: 'handed-over-files-1' })
+const subagentFileTracking = atom({ plugin: 'pitwall-inbox', key: 'subagentFileTracking' } as const, {}, { shape: 'subagent-file-tracking-1' })
 
 // Records when a subagent handed a step last worked, or last wrote its file, so its stop can tell
 // whether the file is behind.
 async function noteHandedOverWork($: EngineInterface, agentId: string, call: ToolCallInput, failed: boolean): Promise<void> {
-  const handedOver = (await read($, handedOverFiles))[agentId]
+  const handedOver = (await read($, subagentFileTracking))[agentId]
   if (!handedOver) return
   const path = call.tool === 'Write' || call.tool === 'Edit' ? call.file_path : undefined
   const wroteItsFile = path === handedOver.file && !failed
-  if (!wroteItsFile && READING_TOOLS.has(call.tool)) return
-  await update($, handedOverFiles, files => {
+  if (!wroteItsFile && READ_ONLY_TOOLS.has(call.tool)) return
+  await update($, subagentFileTracking, files => {
     const noted = files[agentId] ?? handedOver
-    const call = Math.max(noted.lastWorkCall ?? 0, noted.lastWriteCall ?? 0) + 1
-    return { ...files, [agentId]: wroteItsFile ? { ...noted, lastWriteCall: call } : { ...noted, lastWorkCall: call } }
+    const call = Math.max(noted.lastNonReadCall ?? 0, noted.lastOwnFileWriteCall ?? 0) + 1
+    return { ...files, [agentId]: wroteItsFile ? { ...noted, lastOwnFileWriteCall: call } : { ...noted, lastNonReadCall: call } }
   })
 }
 
 // Why a subagent may not stop yet: its file is missing or behind its work, or reads as `pitwall status
-// --subagent-stop` says it may not.
+// --stop-reasons` says it may not.
 async function subagentStopReasons(
   $: EngineInterface,
   home: string,
-  { file, lastWorkCall, lastWriteCall }: HandedOverFiles[string],
+  { file, lastNonReadCall, lastOwnFileWriteCall }: SubagentFileTracking[string],
 ): Promise<string[]> {
   const text = await $.fs.read(file).catch(() => undefined)
   if (text === undefined) return [`${file} doesn't exist: write your steps there, in the status file's format.`]
   const reasons: string[] = []
-  if ((lastWorkCall ?? 0) > (lastWriteCall ?? 0)) reasons.push(`${file} is behind your work: rewrite it with Write or Edit so its steps match where things stand.`)
+  if ((lastNonReadCall ?? 0) > (lastOwnFileWriteCall ?? 0)) reasons.push(`${file} is behind your work: rewrite it with Write or Edit so its steps match where things stand.`)
   const ran = await $.process
-    .run([`${home}/.claude/bin/pitwall`, 'status', '--subagent-stop'], { stdin: text, timeoutMs: 5000 })
+    .run([`${home}/.claude/bin/pitwall`, 'status', '--stop-reasons'], { stdin: text, timeoutMs: 5000 })
     .catch(() => undefined)
   if (ran?.exitCode === 0) reasons.push(...ran.stdout.split('\n').filter(line => line.trim() !== ''))
   return reasons
@@ -192,13 +192,13 @@ export const register: Register = on => {
     if (spawned.deny !== undefined || !spawned.agentId || !named || !home) return spawned
     const file = named.replace(/^~/, home)
     const agentId = spawned.agentId
-    await update($, handedOverFiles, files => Object.fromEntries([...Object.entries(files), [agentId, { file }]].slice(-MAX_HANDED_OVER_FILES)))
+    await update($, subagentFileTracking, files => Object.fromEntries([...Object.entries(files), [agentId, { file }]].slice(-MAX_HANDED_OVER_FILES)))
     return spawned
   })
-  // A subagent handed a step stops only with its file current and agreeing with itself, as the Stop hook holds Claude to the status file.
+  // A subagent handed a step stops only with its file up to date and agreeing with itself, as the Stop hook holds Claude to the status file.
   on('classic.SubagentStop', async ($, e, next) => {
     const stopped = await next(e)
-    const handedOver = (await read($, handedOverFiles))[e.agent_id]
+    const handedOver = (await read($, subagentFileTracking))[e.agent_id]
     const home = await $.env.get('HOME')
     if (stopped.block !== undefined || e.stop_hook_active || !handedOver || !home) return stopped
     const reasons = await subagentStopReasons($, home, handedOver)

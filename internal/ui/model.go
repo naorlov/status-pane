@@ -327,7 +327,7 @@ func (m *Model) readStatus(numbered bool) {
 		return
 	}
 	parsed := status.Parse(string(text))
-	parsed.ReadAgentFiles(m.path)
+	parsed.ReadSubagentFiles(m.path)
 	m.status, m.statusMtime = &parsed, info.ModTime()
 	m.stepTimes.Record(parsed, m.now())
 }
