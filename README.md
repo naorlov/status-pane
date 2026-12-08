@@ -372,11 +372,11 @@ keys, wheel turns, clicks and drags, and checks the screen. It builds the binary
 tmux:
 
 ```sh
-uv run --no-project --with pytest --with pytest-xdist pytest tests -n 8
+uv run --no-project --with pytest --with pytest-xdist pytest tests -n auto
 ```
 
 Each test drives a real pane in its own tmux server and waits for the screen, so a run one test at a
-time is slow; spread over eight workers it takes about forty seconds.
+time is slow; spread over a worker a core it takes about thirty seconds.
 
 The Go packages in `internal/` have unit tests of their own:
 

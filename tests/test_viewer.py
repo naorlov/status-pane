@@ -67,12 +67,26 @@ class Pane:
         raise AssertionError(f"screen never matched:\n{self.text()}")
 
     def type(self, text: str) -> None:
+        before = self.text()
         self.tmux("send-keys", "-l", text)
-        time.sleep(0.4)
+        self.settle(before)
 
     def press(self, *keys: str) -> None:
+        before = self.text()
         self.tmux("send-keys", *keys)
-        time.sleep(0.4)
+        self.settle(before)
+
+    def settle(self, before: str) -> None:
+        """Waits for keys just sent to show: until the screen differs from before and holds still for one
+        capture, or 0.4 s for keys that change nothing on it."""
+        deadline = time.time() + 0.4
+        last = before
+        while time.time() < deadline:
+            time.sleep(0.03)
+            now = self.text()
+            if now != before and now == last:
+                return
+            last = now
 
     def input_line(self) -> str:
         return next(row for row in self.rows() if row.startswith("❯")).rstrip()
@@ -173,16 +187,16 @@ def test_scrolling_stops_at_the_last_step(pane: Pane) -> None:
     assert "Test" in pane.rows()[2]
 
 
-def without_footer_age(text: str) -> str:
-    """The screen less the footer's age, which can tick on while a test acts."""
-    return re.sub(r"updated \d+s ago", "updated", text)
+def without_ages(text: str) -> str:
+    """The screen less the footer's age and the current step's time in the margin, which tick on while a test acts."""
+    return re.sub(r" \d+s$", "", re.sub(r"updated \d+s ago", "updated", text), flags=re.MULTILINE)
 
 
 def test_scrolling_above_the_top_stays_at_the_top(pane: Pane) -> None:
     before = pane.text()
     pane.type(WHEEL_UP * 3)
     pane.press("PageUp")
-    assert without_footer_age(pane.text()) == without_footer_age(before)
+    assert without_ages(pane.text()) == without_ages(before)
 
 
 def test_wheel_does_not_recall_input_history(home: Path) -> None:
@@ -201,7 +215,7 @@ def test_wheel_does_not_recall_input_history(home: Path) -> None:
 def test_clicks_and_drags_neither_scroll_nor_type(pane: Pane) -> None:
     before = pane.text()
     pane.type(CLICK_ON_DIVIDER + DRAG)
-    assert without_footer_age(pane.text()) == without_footer_age(before)
+    assert without_ages(pane.text()) == without_ages(before)
     assert pane.input_line() == "❯"
 
 
