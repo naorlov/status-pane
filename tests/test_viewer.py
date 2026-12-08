@@ -2401,6 +2401,13 @@ def test_emptying_an_ideas_line_moves_it_to_dropped_and_one_an_agent_adds_shows_
         assert (later / "dropped" / second.name).read_text() == "Second idea\n" and first.read_text() == "First idea\n"
         (later / "2026-12-09-100000.md").write_text("From the agent\n")
         pane.wait_for(lambda text: "• From the agent" in text)
+        # Typed and erased in one sitting, an idea leaves nothing behind.
+        pane.press("Down", "End", "Enter")
+        pane.type("x")
+        pane.wait_for(lambda text: len(list(later.glob("*.md"))) == 3)
+        pane.press("BSpace")
+        pane.wait_for(lambda text: len(list(later.glob("*.md"))) == 2)
+        assert [file.name for file in (later / "dropped").iterdir()] == [second.name]
     finally:
         pane.close()
 
@@ -2478,5 +2485,24 @@ def test_ctrl_r_in_the_later_tab_moves_to_the_input_line_where_a_line_is_a_reque
         pane.type("Second idea")
         pane.wait_for(lambda text: len(list(later.glob("*.md"))) == 2)
         assert idea.read_text() == "First idea\n"
+    finally:
+        pane.close()
+
+
+def test_the_later_tab_follows_the_directory_the_session_works_in_now(home: Path) -> None:
+    write_steps(home, 2)
+    first = ideas_dir_of_session_in(home, home / "first")
+    ideas_in(first, "From the first directory\n")
+    moved_to = home / "moved"
+    moved_to.mkdir()
+    transcript = home / ".claude" / "projects" / "p" / f"{SESSION}.jsonl"
+    with transcript.open("a") as f:
+        f.write(json.dumps({"cwd": str(moved_to), "timestamp": "2026-12-07T10:05:00Z"}) + "\n")
+    ideas_in(home / ".local" / "state" / "pitwall" / "later" / str(moved_to).replace("/", "-"), "From where it works now\n")
+    pane = Pane(home)
+    try:
+        open_later_tab(pane)
+        text = pane.wait_for(lambda text: "From where it works now" in text)
+        assert "From the first directory" not in text
     finally:
         pane.close()

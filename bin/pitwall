@@ -368,6 +368,10 @@ def numstat_files(output: str) -> list[ChangedFile]:
     return found
 
 
+# A transcript record's working directory, found without parsing the record.
+CWD_FIELD_PATTERN = re.compile(rb'"cwd":\s*"((?:[^"\\]|\\.)*)"')
+
+
 @dataclass
 class SessionChanges:
     """
@@ -381,6 +385,8 @@ class SessionChanges:
     transcript: Path | None = None
     transcript_offset: int = 0
     cwd: Path | None = None
+    # Where the session works now, which a Claude Code session can move from its first directory; the Later tab follows it.
+    current_cwd: Path | None = None
     started_at: str = ""
     first_touched: dict[Path, str] = field(default_factory=dict)
     root_of_directory: dict[Path, Path | None] = field(default_factory=dict)
@@ -426,6 +432,7 @@ class SessionChanges:
             state = read_json(session_dir / "state.json")
             if state.get("cwd"):
                 self.cwd, self.started_at = Path(state["cwd"]), kimi_time_to_iso(state.get("createdAt"))
+                self.current_cwd = self.cwd
             self.transcript = session_dir / "agents" / "main" / "wire.jsonl"
         records, self.transcript_offset = read_new_records(self.transcript, self.transcript_offset)
         for record in records:
@@ -453,6 +460,8 @@ class SessionChanges:
         complete = chunk[: chunk.rfind(b"\n") + 1]
         self.transcript_offset += len(complete)
         for line in complete.splitlines():
+            if found := CWD_FIELD_PATTERN.search(line):
+                self.current_cwd = Path(json.loads(b'"' + found[1] + b'"'))
             if b'"file_path"' not in line and self.cwd is not None:
                 continue
             try:
@@ -1391,6 +1400,8 @@ class IdeasEditor(DraftEditor):
     ideas: list[tuple[Path | None, str]] = field(default_factory=list)
     # The ideas' names and times as last read or written, to tell when another writer changed them.
     listing: frozenset[tuple[str, int]] = frozenset()
+    # The files this editor made, which, emptied again, are deleted rather than kept in dropped/: a typo erased.
+    created: set[Path] = field(default_factory=set)
 
     @classmethod
     def open(cls, ideas_dir: Path, caret_file: Path | None = None) -> IdeasEditor:
@@ -1448,16 +1459,17 @@ class IdeasEditor(DraftEditor):
             for k, text in enumerate(texts[j1:j2]):
                 file = files[k] if k < len(files) else None
                 if not text and file:
-                    drop_idea(file)
+                    self.remove(file)
                     file = None
                 elif text and file:
                     file.write_text(text)
                 elif text:
                     file = add_idea(self.file, text)
+                    self.created.add(file)
                 ideas.append((file, text))
             for file in files[j2 - j1 :]:
                 if file:
-                    drop_idea(file)
+                    self.remove(file)
         self.ideas = ideas
         # What another writer changed meanwhile is read in at the next look.
         if unchanged_by_others:
@@ -1470,6 +1482,13 @@ class IdeasEditor(DraftEditor):
             row = layout.line_of_row.index(self.caret_line)
             layout.caret_line_runs[row] = [(column, "•" + text[1:], 0) if column == 2 and text.startswith("-") else (column, text, attr) for column, text, attr in layout.caret_line_runs[row]]
         return layout
+
+    def remove(self, file: Path) -> None:
+        if file in self.created:
+            file.unlink(missing_ok=True)
+            self.created.discard(file)
+        else:
+            drop_idea(file)
 
     def insert(self, text: str) -> None:
         # Typed on an empty line at the margin, it starts an idea, a bullet like the rest.
@@ -3145,7 +3164,7 @@ def main(screen: curses.window) -> None:
         plan_was_under_review = plan_under_review
         # The plan picked from the list, else the one under review, else the last one decided.
         project_dir = session_title.transcript.parent if session_title.transcript else None
-        ideas_dir = repo_ideas_dir(session_changes.cwd) if session_changes.cwd else None
+        ideas_dir = repo_ideas_dir(session_changes.current_cwd) if session_changes.current_cwd else None
         if ideas_dir and project_dir and project_dir != old_stash_moved_for:
             for stashed in sorted((project_dir / OLD_STASH_DIRECTORY).glob("*.md"), key=lambda file: file.stat().st_mtime):
                 move_to_unused_name(stashed, ideas_dir)
@@ -3184,8 +3203,8 @@ def main(screen: curses.window) -> None:
             plan_text = shown_text_file.read_text() if plan_exists else "" if plan_draft_shown else NEW_PLAN_PROMPT
             plan_text = plan_text if plan_text.strip() or not plan_draft_shown else EMPTY_DRAFT_HINT
         # Read in the background, so a slow git never holds up a key; the first read starts with the pane.
-        # Read again while the session's directory isn't known, which the Later tab and /stash need.
-        if changes_shown or not session_changes.has_read or session_changes.cwd is None:
+        # Read again while the session's directory isn't known, which /stash needs, and while the Later tab follows it.
+        if changes_shown or later_shown or not session_changes.has_read or session_changes.cwd is None:
             session_changes.refresh(path)
         repos = session_changes.repos
         files_in_scope: list[ChangesTabFile] = []
