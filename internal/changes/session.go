@@ -70,6 +70,7 @@ type Session struct {
 	mu            sync.Mutex
 	readAt        time.Time
 	readerRunning bool
+	readsInFlight sync.WaitGroup
 	// Set by MarkStale, for the next read to be a full one.
 	stale    bool
 	snapshot Snapshot
@@ -100,13 +101,18 @@ func (s *Session) Refresh(statusFile string) {
 		return
 	}
 	s.readerRunning = true
+	s.readsInFlight.Add(1)
 	go func() {
+		defer s.readsInFlight.Done()
 		s.Read(statusFile, s.Now())
 		s.mu.Lock()
 		s.readerRunning = false
 		s.mu.Unlock()
 	}()
 }
+
+// WaitForRead waits for the read started by Refresh to finish.
+func (s *Session) WaitForRead() { s.readsInFlight.Wait() }
 
 // MarkStale lets the next Refresh read again however recent the last read, and read everything.
 func (s *Session) MarkStale() {

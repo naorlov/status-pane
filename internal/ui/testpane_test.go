@@ -172,6 +172,10 @@ func (p *testPane) Open() *testPane { return p.OpenSession(p.session) }
 
 func (p *testPane) OpenSession(id string) *testPane {
 	p.model = New(state.StatusFile(id))
+	// A read of the changes still running in the background writes git objects into the test's
+	// repo, so the repo's temporary directory can't be removed until it ends.
+	model := p.model
+	p.t.Cleanup(func() { model.changes.WaitForRead() })
 	p.model.now = func() time.Time { return time.Now().Add(time.Duration(p.clockOffset.Load())) }
 	p.send(tea.WindowSizeMsg{Width: testWidth, Height: testHeight})
 	return p
