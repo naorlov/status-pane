@@ -9,6 +9,13 @@ else
     git clone -q https://github.com/naorlov/status-pane "$dir"
 fi
 
+# The hooks run pitwall's Go binary, built from the clone.
+if ! command -v go >/dev/null; then
+    echo "pitwall needs Go 1.26 or newer to build; install it from https://go.dev/dl, then run this again."
+    exit 1
+fi
+(cd "$dir" && go build -o build/pitwall ./cmd/pitwall)
+
 # Symlinks each file into the directory, unless what is there already resolves to that file, so a
 # relative link, such as one a dotfiles repo tracks, isn't rewritten as absolute.
 link_into() {

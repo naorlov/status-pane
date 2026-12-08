@@ -1,12 +1,11 @@
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+from pitwall_binary import pitwall_binary
 
-GATE = Path(__file__).resolve().parent.parent / "hooks" / "pitwall-gate.py"
 SESSION = "11111111-2222-3333-4444-555555555555"
 # Recorded from a real Kimi Code session, with its directories as {state}, {work} and {home}.
 KIMI_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "kimi-code-2.9.1"
@@ -39,7 +38,7 @@ def claude_transcript(home: Path, *calls: tuple[str, dict]) -> Path:
 
 def run_gate(home: Path, hook_input: dict, *args: str) -> subprocess.CompletedProcess:
     env = {key: value for key, value in os.environ.items() if key != "XDG_STATE_HOME"} | {"HOME": str(home)}
-    return subprocess.run([sys.executable, str(GATE), *args], input=json.dumps({"session_id": SESSION, **hook_input}), capture_output=True, text=True, env=env)
+    return subprocess.run([pitwall_binary(), "gate", *args], input=json.dumps({"session_id": SESSION, **hook_input}), capture_output=True, text=True, env=env)
 
 
 def claude_block_reason(result: subprocess.CompletedProcess) -> str:
@@ -158,7 +157,7 @@ def run_kimi_stop_hook(home: Path, ends_at, payload: str = "Stop.json") -> subpr
 
 def run_kimi_hook(home: Path, hook_input: dict) -> subprocess.CompletedProcess:
     env = {key: value for key, value in os.environ.items() if key != "XDG_STATE_HOME"} | {"HOME": str(home)}
-    return subprocess.run([sys.executable, str(GATE), "--agent", "kimi"], input=json.dumps(hook_input), capture_output=True, text=True, env=env)
+    return subprocess.run([pitwall_binary(), "gate", "--agent", "kimi"], input=json.dumps(hook_input), capture_output=True, text=True, env=env)
 
 
 def test_kimi_work_after_the_last_status_write_blocks_with_the_reasons_on_stderr(home: Path) -> None:
@@ -213,12 +212,9 @@ def test_kimi_create_goal_and_todo_list_are_denied(home: Path, tool_name: str) -
     assert str(kimi_status_file(home).with_suffix(".plan")) in output["permissionDecisionReason"]
 
 
-START_HOOK = GATE.parent / "pitwall-start.sh"
-
-
 def run_start_hook(home: Path, hook_input: str, *args: str, **env: str) -> subprocess.CompletedProcess:
     env = {key: value for key, value in os.environ.items() if key not in ("XDG_STATE_HOME", "CLAUDE_CODE_ENTRYPOINT")} | {"HOME": str(home)} | env
-    return subprocess.run(["sh", str(START_HOOK), *args], input=hook_input, capture_output=True, text=True, env=env)
+    return subprocess.run([pitwall_binary(), "start", *args], input=hook_input, capture_output=True, text=True, env=env)
 
 
 def test_a_new_claude_session_gets_a_starter_status_file_and_is_told_of_it(home: Path) -> None:

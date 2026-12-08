@@ -14,6 +14,7 @@ import pty
 import re
 import shlex
 import select
+import shutil
 import signal
 import struct
 import subprocess
@@ -2363,9 +2364,11 @@ def test_update_pulls_the_clone_the_viewer_runs_from_and_installs_it(tmp_path: P
 
     upstream, clone = tmp_path / "upstream", tmp_path / "clone"
     (upstream / "bin").mkdir(parents=True)
-    for name in ("bin/pitwall", "bin/pitwall-inbox-wait", "hooks/pitwall-gate.py", "install.sh", "instructions.md"):
+    for name in ("bin/pitwall", "bin/pitwall-inbox-wait", "hooks/pitwall-gate.py", "install.sh", "instructions.md", "go.mod"):
         (upstream / name).parent.mkdir(exist_ok=True)
         (upstream / name).write_bytes((VIEWER.parent.parent / name).read_bytes())
+    for name in ("cmd", "internal"):
+        shutil.copytree(VIEWER.parent.parent / name, upstream / name)
     git(upstream, "init", "-q")
     # -f, as a user-wide gitignore may leave out bin/.
     git(upstream, "add", "-f", ".")
@@ -2374,10 +2377,14 @@ def test_update_pulls_the_clone_the_viewer_runs_from_and_installs_it(tmp_path: P
     (upstream / "NEWS").write_text("new\n")
     git(upstream, "add", "NEWS")
     git(upstream, "commit", "-q", "-m", "Second")
-    env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}
+    go = Path(shutil.which("go"))
+    # The caches stay the user's, so the build needs no network.
+    go_env = dict(zip(("GOMODCACHE", "GOCACHE", "GOPATH"), subprocess.run([go, "env", "GOMODCACHE", "GOCACHE", "GOPATH"], capture_output=True, text=True, check=True).stdout.split()))
+    env = {"HOME": str(tmp_path), "PATH": f"/usr/bin:/bin:{go.parent}", **go_env}
     updated = subprocess.run([sys.executable, str(clone / "bin" / "pitwall"), "update"], env=env, capture_output=True, text=True)
     assert updated.returncode == 0, updated.stderr
     assert (clone / "NEWS").exists()
+    assert (clone / "build" / "pitwall").exists()
     assert (tmp_path / ".claude" / "bin" / "pitwall").resolve() == (clone / "bin" / "pitwall").resolve()
 
 
