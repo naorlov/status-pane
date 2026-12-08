@@ -6,17 +6,33 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
 
 	"pitwall/internal/agents"
 	"pitwall/internal/hooks"
 	"pitwall/internal/status"
+	"pitwall/internal/ui"
 )
 
-const usage = `usage: pitwall [session id]
-       pitwall gate [--agent claude|kimi]   the Stop, PreToolUse and PostToolUse hook
-       pitwall start [--agent claude|kimi]  the SessionStart hook
-       pitwall inbox-wait <session id>      waits for requests queued in the pane, and prints them
-       pitwall status --progress            the progress line of the status on stdin`
+const usage = `usage: pitwall [<session id>]
+       pitwall gate [--agent claude|kimi]
+       pitwall start [--agent claude|kimi]
+       pitwall inbox-wait <session id>
+       pitwall status --progress
+
+Shows an agent session's live status, plans, changes and ideas put off for later, and takes
+requests for it. With no session id, inside Rex it follows the Claude Code or Kimi Code session
+in another pane of its tab, else of its Rex session; outside Rex, the session whose status was
+written last.
+
+  <session id>  follow that session: a Claude Code session id, or Kimi Code's session_<uuid>
+  gate          the Stop, PreToolUse and PostToolUse hook
+  start         the SessionStart hook
+  inbox-wait    wait for requests queued in the pane, and print them
+  status        print the progress line of the status on stdin, with --progress
+  -h, --help    show this`
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -24,8 +40,7 @@ func main() {
 
 func run(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, usage)
-		return 2
+		return view("")
 	}
 	switch args[0] {
 	case "-h", "--help":
@@ -50,9 +65,31 @@ func run(args []string) int {
 			fmt.Println(status.Parse(string(text)).Progress())
 			return 0
 		}
+	default:
+		if len(args) == 1 && !strings.HasPrefix(args[0], "-") {
+			return view(args[0])
+		}
 	}
 	fmt.Fprintln(os.Stderr, usage)
 	return 2
+}
+
+func view(sessionID string) int {
+	path, err := agents.StatusFileToShow(sessionID)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "pitwall:", err)
+		return 1
+	}
+	model := ui.New(path)
+	if _, err := tea.NewProgram(model).Run(); err != nil {
+		fmt.Fprintln(os.Stderr, "pitwall:", err)
+		return 1
+	}
+	if err := model.Restart(); err != nil {
+		fmt.Fprintln(os.Stderr, "pitwall: /dev-update:", err)
+		return 1
+	}
+	return 0
 }
 
 func agentName(args []string) string {

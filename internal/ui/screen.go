@@ -146,6 +146,25 @@ func (s *Screen) Text(y int) string {
 	return out.String()
 }
 
+// ContentAt is the grapheme in the cell at y, x: empty in the second column of a wide one, or off the screen.
+func (s *Screen) ContentAt(y, x int) string {
+	if y < 0 || y >= s.Height || x < 0 || x >= s.Width {
+		return ""
+	}
+	return s.rows[y][x].content
+}
+
+func graphemes(text string) []string {
+	var found []string
+	state := -1
+	for text != "" {
+		var cluster string
+		cluster, text, _, state = uniseg.FirstGraphemeClusterInString(text, state)
+		found = append(found, cluster)
+	}
+	return found
+}
+
 func (s *Screen) Move(y, x int) { s.CursorY, s.CursorX = y, x }
 
 // Render is the frame as text with SGR and OSC 8 escapes, which the terminal renderer reads back into cells.

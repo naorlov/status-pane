@@ -104,9 +104,8 @@ func PauseRows(pauseState string, width int) []HeaderRow {
 	return []HeaderRow{{{strings.Repeat(" ", LabelGutterWidth) + text, Pair(CurrentColor) | Bold}}, {{strings.Repeat("─", width), Dim}}}
 }
 
-// Notify rings the terminal's bell and, on macOS, shows message as a notification.
+// Notify shows message as a notification on macOS; the model rings the terminal's bell with it.
 func Notify(message, title string) {
-	os.Stdout.WriteString("\a")
 	if _, err := exec.LookPath("osascript"); err == nil {
 		quotedMessage, _ := json.Marshal(message)
 		quotedTitle, _ := json.Marshal(title)

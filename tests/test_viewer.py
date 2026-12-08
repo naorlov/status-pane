@@ -26,6 +26,8 @@ from pathlib import Path
 
 import pytest
 
+from pitwall_binary import pitwall_binary
+
 VIEWER = Path(__file__).resolve().parent.parent / "bin" / "pitwall"
 SESSION = "test"
 WIDTH, HEIGHT = 60, 17
@@ -42,7 +44,9 @@ class Pane:
         self.socket = f"pitwall-test-{uuid.uuid4().hex[:8]}"
         # Commands in the test's $HOME/bin, such as a fake osascript, come before the real ones.
         # PITWALL_NOTIFY=off keeps the tests' questions and plans from reaching the real notification centre.
-        command = f"env -u XDG_STATE_HOME HOME={shlex.quote(str(home))} PATH={shlex.quote(str(home / 'bin'))}:\"$PATH\" TERM=xterm-256color PITWALL_NOTIFY=off {extra_env} {shlex.quote(sys.executable)} {shlex.quote(str(viewer))} {session}"
+        # PITWALL_TEST_VIEWER=go runs the Go viewer, as the port proceeds tab by tab.
+        program = shlex.quote(str(pitwall_binary())) if viewer == VIEWER and os.environ.get("PITWALL_TEST_VIEWER") == "go" else f"{shlex.quote(sys.executable)} {shlex.quote(str(viewer))}"
+        command = f"env -u XDG_STATE_HOME HOME={shlex.quote(str(home))} PATH={shlex.quote(str(home / 'bin'))}:\"$PATH\" TERM=xterm-256color PITWALL_NOTIFY=off {extra_env} {program} {session}"
         self.tmux("new-session", "-d", "-x", str(WIDTH), "-y", str(HEIGHT), command)
         self.wait_for(lambda text: "updated" in text)
 
