@@ -64,21 +64,27 @@ async function deliverInbox($: EngineInterface, home: string, claudePidBySession
 
 // A session's status file, named by its id, in the state dir wherever $XDG_STATE_HOME puts it.
 const STATUS_FILE = /\/pitwall\/[0-9a-f-]{36}\.md$/
-const STEP = /^(\s*)- \[([x>~ ])\] (.*)$/
 
 // The pitwall-request-view plugin strips this line when it draws the request.
 const INBOX_PROMPT_HEADER = 'The user queued these requests in the pitwall pane:'
 
-// Top-level steps done out of the total, and the current step with its parent steps.
-function progressLine(status: string): string {
-  const steps = status.split('\n').flatMap(line => {
-    const match = STEP.exec(line)
-    return match ? [{ isTopLevel: match[1] === '', state: match[2], text: match[3] }] : []
-  })
-  const topLevel = steps.filter(step => step.isTopLevel)
-  const done = topLevel.filter(step => step.state === 'x').length
-  const currentSteps = steps.filter(step => step.state === '>' || step.state === '~').map(step => step.text)
-  return `${done}/${topLevel.length} ◼ ${currentSteps.join(' › ') || 'no step in progress'}`
+// The most recent status texts whose progress lines are kept, so a row drawn again runs nothing.
+const MAX_KEPT_PROGRESS_LINES = 200
+const progressLines = new Map<string, Promise<string | undefined>>()
+
+// Top-level steps done out of the total, and the current step with its parent steps, as the viewer
+// counts them: from `pitwall status --progress`. None when it can't run.
+function progressLine($: EngineInterface, status: string): Promise<string | undefined> {
+  let line = progressLines.get(status)
+  if (line === undefined) {
+    line = $.env
+      .get('HOME')
+      .then(home => $.process.run([`${home}/.claude/bin/pitwall`, 'status', '--progress'], { stdin: status, timeoutMs: 5000 }))
+      .then(ran => (ran.exitCode === 0 ? ran.stdout.trim() || undefined : undefined), () => undefined)
+    progressLines.set(status, line)
+    if (progressLines.size > MAX_KEPT_PROGRESS_LINES) progressLines.delete(progressLines.keys().next().value!)
+  }
+  return line
 }
 
 type EditOutput = { originalFile?: string; oldString: string; newString: string; replaceAll?: boolean }
@@ -177,15 +183,16 @@ export const register: Register = on => {
   })
   // A status update shows as one tool-like line with the progress and the current step, not the whole diff; ctrl+o still shows all.
   for (const tool of ['Write', 'Edit'] as const) {
-    on('ui.render', { component: 'ToolUse', props: { tool } }, ($, e, next) => {
+    on('ui.render', { component: 'ToolUse', props: { tool } }, async ($, e, next) => {
       const input = e.props.input as { file_path?: string; content?: string }
       if (e.props.isExpanded || e.props.isErrored || !STATUS_FILE.test(input.file_path ?? '')) return next(e)
       // An edit's progress is known only once it has run.
       const status = tool === 'Write' ? input.content ?? '' : e.props.output ? editedFile(e.props.output as EditOutput) : undefined
+      const progress = status === undefined ? undefined : await progressLine($, status)
       const { Text } = $.ui.resolve(e)
       return (
         <Text wrap="truncate-end">
-          ● <Text bold>Status</Text>{status === undefined ? '' : <Text dimColor> {progressLine(status)}</Text>}
+          ● <Text bold>Status</Text>{progress === undefined ? '' : <Text dimColor> {progress}</Text>}
         </Text>
       )
     })
