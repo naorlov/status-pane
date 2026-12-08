@@ -1,0 +1,140 @@
+package ui
+
+import (
+	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Mark the words where a changed line differs from its pair; drawn bright and reversed, never shown.
+const (
+	ChangedSpanStart = "\x0e"
+	ChangedSpanEnd   = "\x0f"
+)
+
+// Link is a URL on a row, from rune Start to End of its text; a URL wrapped onto several rows is given whole on each.
+type Link struct {
+	Start, End int
+	URL        string
+}
+
+// Row is a line as drawn: its text and attributes, its @N label in the left gutter and note in
+// the right margin, and what its wrapped rows start with, when not plain indent.
+type Row struct {
+	Text          string
+	Attr          Attr
+	Label         string
+	MarginNote    string
+	HangingIndent *string
+	Links         []Link
+}
+
+func withoutSpanMarks(text string) string {
+	return strings.NewReplacer(ChangedSpanStart, "", ChangedSpanEnd, "").Replace(text)
+}
+
+var urlPattern = regexp.MustCompile("https?://[^\\s<>\"'`\\x00-\\x1f\\x7f]+")
+
+var closingBrackets = map[rune]rune{')': '(', ']': '[', '}': '{'}
+
+// URLsIn finds each http(s) URL in text, as rune ranges, without the punctuation that ends a
+// sentence after it or a bracket closed around it.
+func URLsIn(text string) []Link {
+	var found []Link
+	for _, match := range urlPattern.FindAllStringIndex(text, -1) {
+		url := text[match[0]:match[1]]
+		for url != "" {
+			last := rune(url[len(url)-1])
+			opening, isClosing := closingBrackets[last]
+			if !strings.ContainsRune(".,;:!?*", last) && !(isClosing && strings.Count(url, string(last)) > strings.Count(url, string(opening))) {
+				break
+			}
+			url = url[:len(url)-1]
+		}
+		if len(url) > strings.Index(url, "//")+2 {
+			start := utf8.RuneCountInString(text[:match[0]])
+			found = append(found, Link{start, start + utf8.RuneCountInString(url), url})
+		}
+	}
+	return found
+}
+
+// wrappedLinks gives, for each row text was wrapped into, the URLs it shows; rows after the first
+// start with indent. Changed-span marks count in neither, as draw leaves them out.
+func wrappedLinks(text string, parts []string, indent string) [][]Link {
+	text = withoutSpanMarks(text)
+	links := make([][]Link, len(parts))
+	urls := URLsIn(text)
+	if len(urls) == 0 {
+		return links
+	}
+	runes := []rune(text)
+	position := 0
+	for i, part := range parts {
+		row := []rune(withoutSpanMarks(part))
+		lead := 0
+		if i > 0 && strings.HasPrefix(string(row), indent) {
+			lead = utf8.RuneCountInString(indent)
+		}
+		found := strings.Index(string(runes[min(position, len(runes)):]), string(row[lead:]))
+		if found < 0 {
+			// Tabs, which wrapping expands, leave a row unmatched; it shows its URLs as text.
+			continue
+		}
+		start := position + utf8.RuneCountInString(string(runes[position:])[:found])
+		position = start + len(row) - lead
+		for _, url := range urls {
+			if url.Start < position && url.End > start {
+				links[i] = append(links[i], Link{lead + max(url.Start, start) - start, lead + min(url.End, position) - start, url.URL})
+			}
+		}
+	}
+	return links
+}
+
+// indentWidth is how many whitespace characters text starts with.
+func indentWidth(text string) int {
+	return utf8.RuneCountInString(text) - utf8.RuneCountInString(strings.TrimLeftFunc(text, unicode.IsSpace))
+}
+
+// Wrapped is the lines as rows that fit width; a line's label and margin note stay with its first
+// row. sources, if given, gets the index of the line each row comes from.
+func Wrapped(lines []Row, width int, sources *[]int) []Row {
+	var rows []Row
+	for index, line := range lines {
+		indent := strings.Repeat(" ", indentWidth(line.Text)+2)
+		if line.HangingIndent != nil {
+			indent = *line.HangingIndent
+		}
+		parts := Wrap(line.Text, width-1, indent)
+		if len(parts) == 0 {
+			parts = []string{""}
+		}
+		links := wrappedLinks(line.Text, parts, indent)
+		for i := 0; i < len(parts)-1; i++ {
+			// A changed span that goes on to the next row ends on this one and starts again there.
+			if strings.LastIndex(parts[i], ChangedSpanStart) > strings.LastIndex(parts[i], ChangedSpanEnd) {
+				parts[i] += ChangedSpanEnd
+				if strings.HasPrefix(parts[i+1], indent) {
+					parts[i+1] = indent + ChangedSpanStart + parts[i+1][len(indent):]
+				} else {
+					parts[i+1] = ChangedSpanStart + parts[i+1]
+				}
+			}
+		}
+		for i, part := range parts {
+			if i == 0 {
+				first := line
+				first.Text, first.Links = part, links[0]
+				rows = append(rows, first)
+			} else {
+				rows = append(rows, Row{Text: part, Attr: line.Attr, Links: links[i]})
+			}
+			if sources != nil {
+				*sources = append(*sources, index)
+			}
+		}
+	}
+	return rows
+}

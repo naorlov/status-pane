@@ -1,0 +1,257 @@
+package ui
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+
+	"pitwall/internal/status"
+)
+
+type Command struct {
+	Name        string
+	Description string
+}
+
+var NotifyLevels = []string{"questions", "all", "off"}
+
+func nextNotifyLevel(level string) string {
+	return NotifyLevels[(indexOf(NotifyLevels, level)+1)%len(NotifyLevels)]
+}
+
+// CommandContext is what decides which slash commands apply now.
+type CommandContext struct {
+	PlanUnderReview, PlanShown, Selecting, CentredScrolling, ChangesShown, Queued bool
+	PlanDraftShown, HasThoughts, LaterShown, IdeaAtCaret                          bool
+	PauseState, NotifyLevel, AgentName                                            string
+}
+
+// SlashCommands are the slash commands that apply now, with what each does.
+func SlashCommands(c CommandContext) []Command {
+	agent := c.AgentName
+	pause := Command{"/pause", "Stop " + agent + " after the tool call it is running"}
+	if c.PauseState != "" {
+		pause = Command{"/resume", "Let " + agent + " carry on"}
+	}
+	var found []Command
+	if c.PlanDraftShown {
+		found = append(found, Command{"/ready", "Hand the draft to " + agent + " to make a plan of it"}, Command{"/stash", "Put the draft in the Later list"},
+			Command{"/discard", "Delete the draft, or put one made from an idea back in the Later list"})
+	}
+	if c.HasThoughts {
+		found = append(found, Command{"/thoughts", "Show the thoughts the plan was made from, or the plan again"})
+	}
+	if c.PlanUnderReview && !c.ChangesShown {
+		found = append(found, Command{"/approve", "Approve the plan and have " + agent + " implement it"}, Command{"/reject", "Reject the plan and tell " + agent + " not to implement it"})
+	}
+	if c.PlanUnderReview && c.HasThoughts && !c.ChangesShown && !c.LaterShown {
+		found = append(found, Command{"/stash", "Put the thoughts the plan was made from in the Later list, and withdraw the plan"})
+	}
+	if c.LaterShown && c.IdeaAtCaret {
+		found = append(found, Command{"/drop", "Move the idea at the caret out of the list, into dropped/"})
+	}
+	if c.PlanShown || c.ChangesShown || c.LaterShown {
+		found = append(found, Command{"/status", "Switch to the status"})
+	}
+	if !c.PlanShown {
+		found = append(found, Command{"/plan", "Switch to the plan"})
+	}
+	found = append(found, Command{"/new-plan", "Open a new draft to write thoughts for a plan in"})
+	if c.ChangesShown {
+		found = append(found, Command{"/scope", "Show the changes since review, the uncommitted ones, the commits or the branch: /scope branch"},
+			Command{"/base", "Compare the branch with a ref, or with main again: /base v1.2"}, Command{"/review-all", "Mark every file shown reviewed"},
+			Command{"/split", "Show the file list beside the diff, or the diff alone"}, Command{"/side-by-side", "Show the old lines beside the new, or one under the other"})
+	} else {
+		found = append(found, Command{"/changes", "Switch to the files and commits " + agent + " changed"})
+	}
+	if c.Queued {
+		found = append(found, Command{"/edit", "Take back the last request " + agent + " hasn't read yet, to edit it"})
+	}
+	if !c.LaterShown {
+		found = append(found, Command{"/later", "Switch to the ideas put off for later"})
+	}
+	if !c.PlanShown && !c.ChangesShown && !c.LaterShown {
+		found = append(found, Command{"/review-in-status", "Show comments on the changes in the status too, or stop"})
+	}
+	if c.CentredScrolling {
+		found = append(found, Command{"/centre", "Scroll the selected line to the edge, as before"})
+	} else {
+		found = append(found, Command{"/centre", "Keep the selected line in the middle as the text scrolls"})
+	}
+	found = append(found, Command{"/notify", map[string]string{"questions": "Notify on questions only", "all": "Also notify when " + agent + " stops with steps left", "off": "Stop notifying"}[nextNotifyLevel(c.NotifyLevel)]})
+	if !c.PlanShown && !c.ChangesShown && !c.LaterShown {
+		if c.Selecting {
+			found = append(found, Command{"/select", "Stop selecting items"})
+		} else {
+			found = append(found, Command{"/select", "Select items with ↑↓ to comment on"})
+		}
+	}
+	return append(found, pause, Command{"/history", "Pick one of the last requests to send again"}, Command{"/help", "What the pane does"},
+		Command{"/shortcuts", "The keys"}, Command{"/dev-update", "Restart the pane on its current code, keeping what it shows"})
+}
+
+// PauseRows is the line above the status or plan while the agent is pausing or paused; none otherwise.
+func PauseRows(pauseState string, width int) []HeaderRow {
+	if pauseState == "" {
+		return nil
+	}
+	text := "Paused · /resume to carry on"
+	if pauseState == "pausing" {
+		text = "Pausing after the current tool call · /resume cancels"
+	}
+	return []HeaderRow{{{strings.Repeat(" ", LabelGutterWidth) + text, Pair(CurrentColor) | Bold}}, {{strings.Repeat("─", width), Dim}}}
+}
+
+// Notify rings the terminal's bell and, on macOS, shows message as a notification.
+func Notify(message, title string) {
+	os.Stdout.WriteString("\a")
+	if _, err := exec.LookPath("osascript"); err == nil {
+		quotedMessage, _ := json.Marshal(message)
+		quotedTitle, _ := json.Marshal(title)
+		command := exec.Command("osascript", "-e", fmt.Sprintf("display notification %s with title %s", quotedMessage, quotedTitle))
+		if command.Start() == nil {
+			go command.Wait()
+		}
+	}
+}
+
+// NotificationsToSend is what to tell the user about, at level: new questions under Waiting on you
+// and a plan newly written for review; with "all", also a turn that ended with steps left. None on the first read.
+func NotificationsToSend(previous, current *status.Status, planNewlyUnderReview, turnEnded bool, level, agentName string) []string {
+	if level == "off" || previous == nil || current == nil {
+		return nil
+	}
+	asked := map[string]bool{}
+	for _, q := range previous.Questions() {
+		asked[q.Text] = true
+	}
+	var found []string
+	for _, q := range current.Questions() {
+		if !asked[q.Text] {
+			found = append(found, agentName+" asks: "+q.Text)
+		}
+	}
+	if planNewlyUnderReview {
+		found = append(found, agentName+" wrote a plan for review")
+	}
+	if level == "all" && turnEnded {
+		for _, step := range current.Steps {
+			if step.State != "x" {
+				found = append(found, agentName+" stopped with steps left")
+				break
+			}
+		}
+	}
+	return found
+}
+
+// TogglePause asks the agent to pause, or, when it is pausing or paused, cancels that and lets it carry on.
+func TogglePause(pauseFile string, line *InputLine, typed string) {
+	pausedFile := strings.TrimSuffix(pauseFile, ".pause") + ".paused"
+	if fileExists(pausedFile) {
+		os.Remove(pausedFile)
+		line.Send("The pause is over: carry on with the current step.", typed)
+	} else if fileExists(pauseFile) {
+		os.Remove(pauseFile)
+	} else {
+		os.WriteFile(pauseFile, nil, 0o644)
+	}
+}
+
+var HelpText = []string{
+	"This pane shows the session's status: its goal, what waits on you, and its steps. A line typed here and sent with Enter waits for {agent}, who takes it when its turn ends.",
+	"@N names item N, so the request keeps meaning it after the plan changes. Tab answers a question under Waiting on you.",
+	"When {agent} writes a plan for review, it shows here in place of the status: ↑↓ pick a line, and what you type is a comment on it. /approve hands the plan back to be implemented.",
+	"+ New plan in the list of plans, or /new-plan, opens a draft to write your thoughts for a plan in, saved as you type; Esc leaves the text for the commands, and Ctrl+A or /ready hands it to {agent} to make a plan of.",
+	"Later holds ideas put off for later in this repo, as a list saved as you type: Enter starts the next idea, Tab makes a line a detail of the one above, and Ctrl+A moves the idea at the caret into a new draft. Ctrl+R or Esc goes to the input line for requests and commands. /stash in a draft puts it there.",
+	"Typing / lists the commands. /shortcuts lists the keys.",
+}
+
+var ShortcutsText = []string{
+	"Enter       send the line, or run a command",
+	"↑ ↓         earlier lines; in a plan, pick a line",
+	"← →         in a plan, fold and unfold the line's section",
+	"← → Ctrl+E  move in the line; Ctrl+W deletes a word",
+	"Tab         next question to answer; Shift+Tab previous",
+	"Ctrl+V      paste an image",
+	"Ctrl+O      open or fold every run of finished steps, or every section of the plan or a diff",
+	"Shift+←→    fold or open the section of the selected line in a plan or a commit",
+	"←           in a plan, the list of plans",
+	"Shift+↑↓    the previous or next section in a plan",
+	"Ctrl+A      approve the plan; /reject rejects it; in a draft, hand it to {agent}; in Later, the idea to a draft",
+	"Ctrl+G      a plan's thoughts, the draft it was made from, and back",
+	"In a draft  Ctrl+←→ a word, Home/End, Ctrl+W/Ctrl+K delete, Tab/Shift+Tab indent an item, Esc to the commands",
+	"Ctrl+T      the next tab: Status, Plan, Changes, Later; or ↑ from the first line, then ←→",
+	"Ctrl+R      switch the tab between selecting lines and typing requests; in Later, between the list and the input line",
+	"Ctrl+↑↓     earlier requests, in either mode; ↑↓ too while typing; /history lists them",
+	"Ctrl+F      the file list beside a diff, or the list of plans beside a plan, and back; ← and → too",
+	"Ctrl+B      show or hide the list beside a diff or a plan; a click on ◀ or its divider too",
+	"Ctrl+N/P    Changes: the next or previous file",
+	"Shift+↑↓    Changes: the previous or next hunk, on into the next file",
+	"Ctrl+Y      Changes: mark the hunk reviewed in a file's diff; the file, directory or commit elsewhere",
+	"Alt+Y       Changes: mark every file reviewed; Ctrl+Shift+Y too where the terminal tells it apart",
+	"Ctrl+S      Changes: since review, uncommitted, commits, branch",
+	"↑           on an empty line, take back the last request {agent} hasn't read, to edit",
+	"PgUp PgDn   scroll a page, taking the selection along; the wheel scrolls too",
+	"Esc         one step back: hide a box, clear the line, leave a list or a commit, then to the status",
+}
+
+const HistoryBoxTitle = "Last requests"
+
+// TextBox is the box /help, /shortcuts or /history opens, until a key closes it.
+type TextBox struct {
+	Title      string
+	Paragraphs []string
+}
+
+// Rows are the paragraphs in a box width wide with the title in its border, and a hint to close it.
+func (t TextBox) Rows(width int) []BoxRow {
+	inner := width - 4
+	var body []BoxRow
+	for _, paragraph := range t.Paragraphs {
+		indent := ""
+		if strings.Contains(paragraph, "  ") {
+			indent = strings.Repeat(" ", 12)
+		}
+		for _, part := range Wrap(paragraph, inner, indent) {
+			body = append(body, BoxRow{part, 0})
+		}
+	}
+	body = append(body, BoxRow{}, BoxRow{"any key closes", Dim})
+	return boxRows(t.Title, body, width)
+}
+
+func CommandRows(commands []Command, choice, width int) []BoxRow {
+	nameWidth := 0
+	for _, command := range commands {
+		nameWidth = max(nameWidth, Width(command.Name))
+	}
+	nameWidth += 2
+	rows := make([]BoxRow, len(commands))
+	for n, command := range commands {
+		mark, attr := " ", Dim
+		if n == choice {
+			mark, attr = "❯", Pair(ItemNumberColor)|Bold
+		}
+		text := []rune(mark + " " + leftJustify(command.Name, nameWidth) + command.Description)
+		rows[n] = BoxRow{leftJustify(string(text[:min(len(text), width)]), width), attr}
+	}
+	return rows
+}
+
+// DrawBox draws a box's rows standing on bottomRow.
+func DrawBox(screen *Screen, rows []BoxRow, bottomRow int) {
+	top := max(bottomRow-len(rows), 0)
+	for i, row := range rows[:min(len(rows), bottomRow-top)] {
+		runes := []rune(row.Text)
+		if len(runes) < 2 {
+			continue
+		}
+		y := top + i
+		screen.AddStr(y, 0, string(runes[0]), Dim)
+		screen.AddStr(y, 1, string(runes[1:len(runes)-1]), row.Attr)
+		screen.AddStr(y, Width(string(runes[:len(runes)-1])), string(runes[len(runes)-1]), Dim)
+	}
+}
