@@ -1,0 +1,206 @@
+package ui
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"pitwall/internal/changes"
+	"pitwall/internal/plans"
+)
+
+type PlanRenderOptions struct {
+	Numbered           bool
+	RequestLinesByItem map[string][]RequestLine
+	Selected           int
+	// Lines highlighted like the selected one: those an @N in the line being typed names.
+	Mentioned      []int
+	FoldedSections map[string]bool
+	// Headings below the top level drawn in regular weight, two columns in, under their top heading.
+	PlainSubheadings bool
+	// A diff's lines in green and red, the words that changed in a pair standing out.
+	DiffColours bool
+}
+
+type PlanRender struct {
+	Rows []Row
+	// The numbered items given, with the plan's lines that can be selected after them.
+	NumberedItems []string
+	// The text of each line that can be selected.
+	Items []string
+	// For each item, the index of the heading whose section it is in, -1 before the first heading.
+	HeadingOf []int
+	// The selected item, kept within the items.
+	Selected int
+	// The index in Rows of each item's row.
+	ItemRows []int
+}
+
+func styleAttr(style plans.Style) Attr {
+	var attr Attr
+	if style&plans.Bold != 0 {
+		attr |= Bold
+	}
+	if style&plans.Underline != 0 {
+		attr |= Underline
+	}
+	if style&plans.Dim != 0 {
+		attr |= Dim
+	}
+	return attr
+}
+
+func leadingSpaces(text string) int {
+	runes := []rune(text)
+	return len(runes) - len([]rune(strings.TrimLeftFunc(text, unicode.IsSpace)))
+}
+
+// RenderPlan is the plan as rows. The pending requests about a line are drawn under it, and after
+// them, under the selected line, a placeholder labelled CommentDraftLabel for the comment being typed.
+// A heading in FoldedSections hides its section, up to the next heading of its level or above.
+func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) PlanRender {
+	type visibleLine struct {
+		plans.Line
+		isHeading bool
+	}
+	var visible []visibleLine
+	var lines []plans.Line
+	foldedLevel := 0
+	// The changes' documents are laid out line by line, so only a plan's lines are joined.
+	for _, line := range plans.Lines(text, !options.DiffColours) {
+		var heading []string
+		if !line.InCode {
+			heading = plans.HeadingPattern.FindStringSubmatch(line.Text)
+		}
+		if foldedLevel > 0 && !(heading != nil && len(heading[1]) <= foldedLevel) {
+			continue
+		}
+		foldedLevel = 0
+		if heading != nil && options.FoldedSections[strings.TrimSpace(line.Text)] {
+			foldedLevel = len(heading[1])
+		}
+		visible = append(visible, visibleLine{line, heading != nil})
+		lines = append(lines, line)
+	}
+	nonBlank := 0
+	for _, line := range visible {
+		if strings.TrimSpace(line.Text) != "" {
+			nonBlank++
+		}
+	}
+	render := PlanRender{NumberedItems: numberedItems, Selected: min(options.Selected, max(nonBlank-1, 0))}
+	var spans map[int][]plans.Span
+	if options.DiffColours {
+		spans = plans.ChangedSpansByLine(lines)
+	}
+	currentHeading := -1
+	for index, line := range visible {
+		source := line.Text
+		if strings.TrimSpace(source) == "" {
+			if last := len(render.Rows) - 1; last >= 0 && (render.Rows[last].Text != "" || render.Rows[last].Label == CommentDraftLabel) {
+				render.Rows = append(render.Rows, Row{})
+			}
+			continue
+		}
+		shown, style := plans.StyleLine(source, line.InCode)
+		attr := styleAttr(style)
+		if kind := strings.TrimLeft(source, "​"); options.DiffColours && line.InCode && (strings.HasPrefix(kind, "+") || strings.HasPrefix(kind, "-")) {
+			// Green or red, every row it wraps onto too; dimmed where it has a pair, so the words
+			// that changed stand out.
+			attr = Pair(ContradictedColor)
+			if strings.HasPrefix(kind, "+") {
+				attr = Pair(AddedColor)
+			}
+			lineSpans, paired := spans[index]
+			if paired {
+				attr |= Dim
+			}
+			runes := []rune(shown)
+			for _, span := range slices.Backward(lineSpans) {
+				start, end := 2+span.Start, 2+span.End
+				runes = slices.Concat(runes[:start], []rune(ChangedSpanStart), runes[start:end], []rune(ChangedSpanEnd), runes[end:])
+			}
+			shown = string(runes)
+		}
+		if options.PlainSubheadings && line.isHeading && !strings.HasPrefix(source, "# ") {
+			shown, attr = "  "+shown, 0
+		}
+		item := strings.TrimSpace(source)
+		render.NumberedItems = append(render.NumberedItems, item)
+		indent := strings.Repeat(" ", leadingSpaces(shown)+2)
+		if len(render.Items) == render.Selected || slices.Contains(options.Mentioned, len(render.Items)) {
+			attr |= Reverse
+		}
+		folded := line.isHeading && options.FoldedSections[item]
+		render.ItemRows = append(render.ItemRows, len(render.Rows))
+		row := Row{Text: shown, Attr: attr}
+		if options.Numbered {
+			row.Label = "@" + strconv.Itoa(len(render.NumberedItems))
+		}
+		if folded {
+			row.MarginNote = "▶"
+		}
+		if !line.InCode && plans.GraphRowPattern.MatchString(source) {
+			hanging := "  " + changes.GraphContinuation(source)
+			row.HangingIndent = &hanging
+		}
+		render.Rows = append(render.Rows, row)
+		requests := options.RequestLinesByItem[item]
+		if len(requests) == 0 {
+			requests = options.RequestLinesByItem[plans.ShortQuote(item)]
+		}
+		for _, request := range requests {
+			render.Rows = append(render.Rows, Row{Text: indent + request.Text, Attr: request.Attr, MarginNote: request.MarginNote})
+		}
+		if len(render.Items) == render.Selected {
+			// Its margin note carries the indent the comment is typed at.
+			render.Rows = append(render.Rows, Row{Label: CommentDraftLabel, MarginNote: indent})
+		}
+		if folded {
+			render.Rows = append(render.Rows, Row{})
+		}
+		if line.isHeading {
+			currentHeading = len(render.Items)
+		}
+		render.HeadingOf = append(render.HeadingOf, currentHeading)
+		render.Items = append(render.Items, item)
+	}
+	return render
+}
+
+// planStatusRows are the line above the plan, if it has anything to say: how many of the plan's
+// Open questions are unanswered, how many comments on its lines the agent hasn't answered yet, and
+// how to approve it.
+func planStatusRows(planText string, underReview bool, requests []request, planItems []string, width int) []HeaderRow {
+	counted := func(count int, noun string) []string {
+		switch {
+		case count == 0:
+			return nil
+		case count > 1:
+			noun += "s"
+		}
+		return []string{strconv.Itoa(count) + " " + noun}
+	}
+	unanswered := 0
+	if underReview {
+		unanswered = plans.OpenQuestionCount(planText)
+	}
+	comments := 0
+	for _, r := range requests {
+		for item := range WordsByItem(r.text) {
+			if slices.Contains(planItems, item) {
+				comments++
+				break
+			}
+		}
+	}
+	parts := append(counted(unanswered, "unanswered question"), counted(comments, "open comment")...)
+	if underReview {
+		parts = append(parts, "Ctrl+A to approve")
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return []HeaderRow{{{strings.Repeat(" ", LabelGutterWidth) + strings.Join(parts, " · "), Bold}}, {{strings.Repeat("─", width), Dim}}}
+}
