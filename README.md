@@ -367,21 +367,26 @@ out and draws the pane.
 
 ## Tests
 
-`tests/test_viewer.py` runs the viewer inside tmux as an `xterm-256color` terminal, sends it
-keys, wheel turns, clicks and drags, and checks the screen. It builds the binary with Go and needs
-tmux:
+The viewer's tests are in two tiers.
 
-```sh
-uv run --no-project --with pytest --with pytest-xdist pytest tests -n auto
-```
-
-Each test drives a real pane in its own tmux server and waits for the screen, so a run one test at a
-time is slow; spread over a worker a core it takes about thirty seconds.
-
-The Go packages in `internal/` have unit tests of their own:
+The Go tests run after every change. They drive the viewer's model as a terminal would, keys decoded
+from the bytes an xterm sends, and read the screen off the frame it draws, without a terminal; a test
+moves the pane's clock on rather than wait. They take under ten seconds; with the Go packages' unit
+tests, the changes package's slowest, a run takes about twelve:
 
 ```sh
 go test ./...
+```
+
+`tests/test_viewer.py` runs the viewer inside tmux as an `xterm-256color` terminal, for what only a
+real terminal shows: the wheel and drags as it reports them, the cursor, the window title,
+hyperlinks, an exit when the terminal closes, rebuilds on `/dev-update` and SIGUSR1, and the commands
+the viewer runs, such as `osascript` and the clipboard tools. `tests/test_gate.py` tests the hooks.
+They build the binary with Go and need tmux, and spread over a worker a core they take about ten
+seconds. Run them once a feature is done, before its last commit:
+
+```sh
+uv run --no-project --with pytest --with pytest-xdist pytest tests -n auto
 ```
 
 `plugin/hooks/*.test.tsx` and `request-view-plugin/hooks/*.test.tsx` test the plugins' drawing:

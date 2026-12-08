@@ -1,6 +1,7 @@
 """
 Runs the viewer inside tmux, sends it keys and the mouse reports a terminal sends, and reads
-the screen back. Needs tmux. Run: uv run --no-project --with pytest pytest tests
+the screen back, for what only a real terminal shows; the rest of the viewer is tested in Go, in
+internal/ui. Needs tmux. Run: uv run --no-project --with pytest --with pytest-xdist pytest tests -n auto
 """
 
 from __future__ import annotations
