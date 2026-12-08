@@ -68,6 +68,7 @@ type frame struct {
 	// The agent's answers, oldest first, and the questions of those dismissed.
 	answers          []answers.Answer
 	dismissedAnswers map[string]bool
+	answerCardShown  bool
 	plan             RenderedPlan
 	// Columns left of the body, for the list beside it.
 	left int
@@ -590,6 +591,16 @@ func (m *Model) render() {
 		}
 		bottom = append(bottom, rule)
 	}
+	// The newest answer not dismissed takes rows from the bottom of the status, at most half of them:
+	// the tabs, their rule and the footer take three.
+	var answerCard []BoxRow
+	if waiting := answers.NotDismissed(f.answers, f.dismissedAnswers); tab == "Status" && f.document == nil && len(waiting) > 0 {
+		if cardHeight := (height - len(bottom) - 3) / 2; cardHeight >= 4 {
+			answerCard = AnswerCardRows(waiting, width-1, cardHeight)
+			bottom = slices.Insert(bottom, 0, slices.Repeat([]BottomRow{{}}, len(answerCard))...)
+		}
+	}
+	f.answerCardShown = len(answerCard) > 0
 
 	// A turn that ended with no tool call to stop after is paused all the same.
 	if m.agent.State() == agents.StateIdle && fileExists(m.pauseFile()) {
@@ -738,6 +749,9 @@ func (m *Model) render() {
 				screen.AddStr(y, f.left-1, "│", Dim)
 			}
 		}
+	}
+	if len(answerCard) > 0 {
+		DrawBox(screen, answerCard, height-len(bottom)+len(answerCard))
 	}
 	if m.answerBox != nil {
 		DrawBox(screen, m.answerBox.Rows(width-1), height-len(bottom))

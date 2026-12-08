@@ -242,6 +242,8 @@ func (m *Model) press(key Key) {
 		}
 		m.currentFile = &f.fileKeys[min(max(slices.Index(f.fileKeys, *m.currentFile)+step, 0), len(f.fileKeys)-1)]
 		m.currentDirectory, m.selected, m.scroll, m.scrollToSelection = nil, 0, 0, true
+	case tab == "Status" && f.answerCardShown && !f.selecting && strings.TrimSpace(m.line.Draft) == "" && key.IsEnter():
+		m.setTab("Answers")
 	case m.fileListFocused && strings.TrimSpace(m.line.Draft) == "" && key.IsEnter():
 		m.fileListFocused, m.currentDirectory = false, nil
 		m.selected, m.scroll, m.scrollToSelection = 0, 0, true

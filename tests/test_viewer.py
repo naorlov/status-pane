@@ -1605,6 +1605,27 @@ def test_the_answers_tab_shows_the_newest_answer_first_and_ctrl_y_folds_a_dismis
         pane.close()
 
 
+def test_the_newest_answer_shows_as_a_card_in_the_status_that_lets_typing_through_until_ctrl_y(home: Path) -> None:
+    write_steps(home, 2)
+    answers = status_file(home).with_suffix(".answers.md")
+    answers.write_text("## Why are the tests slow?\n\nThe disk.\n")
+    pane = Pane(home)
+    try:
+        pane.wait_for(lambda text: "╭─ Why are the tests slow? " in text and "The disk." in text and "Step 1" in text)
+        pane.type("hello there")
+        pane.press("Enter")
+        pane.wait_for(lambda text: status_file(home).with_suffix(".inbox").exists() and "Why are the tests slow?" in text)
+        assert status_file(home).with_suffix(".inbox").read_text() == "hello there\n"
+        pane.press("C-y")
+        pane.wait_for(lambda text: "The disk." not in text and "Why are the tests slow?" not in text)
+        answers.write_text(answers.read_text() + "\n## Which tab draws it?\n\nThe plan's.\n")
+        pane.wait_for(lambda text: "╭─ Which tab draws it? " in text)
+        pane.press("Enter")
+        pane.wait_for(lambda text: "The plan's." in text and "Why are the tests slow?" in text and "╭─" not in text)
+    finally:
+        pane.close()
+
+
 def test_with_centred_scrolling_the_selected_plan_line_stays_in_the_middle_until_the_end(home: Path) -> None:
     write_steps(home, 2)
     pane = Pane(home, extra_env="REX_BLOCK= PITWALL_SCROLL=centre")
