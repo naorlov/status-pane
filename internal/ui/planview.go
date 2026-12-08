@@ -23,6 +23,8 @@ type PlanRenderOptions struct {
 	// paragraph's lines, and its removed and added lines in red and green, the words that changed
 	// in a pair standing out.
 	IsDiff bool
+	// The columns the rows are wrapped to, which a table is laid out to fit; 0 draws a table at its full width.
+	Width int
 }
 
 type RenderedPlan struct {
@@ -86,10 +88,30 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 		lines = append(lines, line)
 	}
 	nonBlank := 0
-	for _, line := range visible {
+	texts := make([]string, len(visible))
+	for i, line := range visible {
+		texts[i] = line.Text
 		if strings.TrimSpace(line.Text) != "" {
 			nonBlank++
 		}
+	}
+	// A table is a header row, its delimiter and the rows after them.
+	tables := map[int]*tableGrid{}
+	isTableRow := func(i int) bool { return i < len(visible) && !visible[i].InCode && plans.IsTableRow(visible[i].Text) }
+	for start := 0; start < len(visible); start++ {
+		if !isTableRow(start) || !isTableRow(start+1) || !plans.IsTableDelimiterRow(visible[start+1].Text) {
+			continue
+		}
+		end := start + 2
+		for isTableRow(end) {
+			end++
+		}
+		if grid := newTableGrid(texts, start, end, options.Width); grid != nil {
+			for index := start; index < end; index++ {
+				tables[index] = grid
+			}
+		}
+		start = end - 1
 	}
 	render := RenderedPlan{NumberedItems: numberedItems, Selected: min(options.Selected, max(nonBlank-1, 0))}
 	var spans map[int][]plans.Span
@@ -105,7 +127,30 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 			}
 			continue
 		}
+		grid := tables[index]
+		if grid != nil && index == grid.start {
+			render.Rows = append(render.Rows, grid.border("┌", "┬", "┐"))
+		}
+		if grid != nil && index == grid.delimiterRow {
+			if index == grid.end-1 {
+				render.Rows = append(render.Rows, grid.border("└", "┴", "┘"))
+			} else {
+				render.Rows = append(render.Rows, grid.border("├", "┼", "┤"))
+			}
+			continue
+		}
+		if grid != nil && index > grid.delimiterRow+1 {
+			render.Rows = append(render.Rows, grid.border("├", "┼", "┤"))
+		}
 		shown, style := plans.StyleLine(source, line.InCode)
+		var tableLines []string
+		if grid != nil {
+			tableLines = grid.rowLines(source)
+			shown, style = tableLines[0], 0
+			if index == grid.start {
+				style = plans.Bold
+			}
+		}
 		attr := styleAttr(style)
 		if kind := strings.TrimLeft(source, "​"); options.IsDiff && line.InCode && (strings.HasPrefix(kind, "+") || strings.HasPrefix(kind, "-")) {
 			// Green or red, every row it wraps onto too; dimmed where it has a pair, so the words
@@ -136,7 +181,7 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 		}
 		folded := line.isHeading && options.FoldedSections[item]
 		render.SelectableLineRows = append(render.SelectableLineRows, len(render.Rows))
-		row := Row{Text: shown, Attr: attr}
+		row := Row{Text: shown, Attr: attr, PrewrappedRows: tableLines}
 		if options.Numbered {
 			row.Label = "@" + strconv.Itoa(len(render.NumberedItems))
 		}
@@ -161,6 +206,9 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 		}
 		if folded {
 			render.Rows = append(render.Rows, Row{})
+		}
+		if grid != nil && index == grid.end-1 {
+			render.Rows = append(render.Rows, grid.border("└", "┴", "┘"))
 		}
 		if line.isHeading {
 			currentHeading = len(render.SelectableLines)

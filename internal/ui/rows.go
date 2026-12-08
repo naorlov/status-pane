@@ -28,6 +28,8 @@ type Row struct {
 	MarginNote    string
 	HangingIndent *string
 	Links         []Link
+	// PrewrappedRows, when given, are the rows it is drawn as, already laid out to fit; Text is then the first.
+	PrewrappedRows []string
 }
 
 func withoutSpanMarks(text string) string {
@@ -107,11 +109,14 @@ func Wrapped(lines []Row, width int, sources *[]int) []Row {
 		if line.HangingIndent != nil {
 			indent = *line.HangingIndent
 		}
-		parts := Wrap(line.Text, width-1, indent)
-		if len(parts) == 0 {
-			parts = []string{""}
+		parts, links := line.PrewrappedRows, make([][]Link, len(line.PrewrappedRows))
+		if parts == nil {
+			parts = Wrap(line.Text, width-1, indent)
+			if len(parts) == 0 {
+				parts = []string{""}
+			}
+			links = wrappedLinks(line.Text, parts, indent)
 		}
-		links := wrappedLinks(line.Text, parts, indent)
 		for i := 0; i < len(parts)-1; i++ {
 			// A changed span that goes on to the next row ends on this one and starts again there.
 			if strings.LastIndex(parts[i], ChangedSpanStart) > strings.LastIndex(parts[i], ChangedSpanEnd) {
@@ -126,7 +131,7 @@ func Wrapped(lines []Row, width int, sources *[]int) []Row {
 		for i, part := range parts {
 			if i == 0 {
 				first := line
-				first.Text, first.Links = part, links[0]
+				first.Text, first.Links, first.PrewrappedRows = part, links[0], nil
 				rows = append(rows, first)
 			} else {
 				rows = append(rows, Row{Text: part, Attr: line.Attr, Links: links[i]})

@@ -374,7 +374,7 @@ func (m *Model) render() {
 			}
 			return RenderPlan(*f.document, slices.Clone(f.render.NumberedItems), PlanRenderOptions{
 				Numbered: f.numbered, RequestLinesByItem: requestLinesByItem, Selected: selected, Mentioned: mentioned, FoldedSections: folded,
-				PlainSubheadings: tab == "Changes" && m.openedChange == nil, IsDiff: tab == "Changes",
+				PlainSubheadings: tab == "Changes" && m.openedChange == nil, IsDiff: tab == "Changes", Width: width - f.left - LabelGutterWidth,
 			})
 		}
 		f.plan = renderPlan()
