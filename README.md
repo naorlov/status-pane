@@ -98,8 +98,8 @@ pane rather than in the plan. Claude adds it to `<session id>.answers.md` as a `
 question and the answer under it, and says it in a sentence or two in the chat as well.
 
 The newest answer you haven't dismissed shows as a card at the bottom of the Status tab, with the
-question in its border and "1 of 3" when more wait. It takes at most half the status's rows, so a
-long answer is cut short there. Typing and the other keys go on as usual while it's up; Ctrl+Y or
+question in its border and "1 of 3" when more are not yet dismissed. It takes at most half the status's
+rows, so a long answer is cut short there. Typing and other keys work as usual while the card is shown; Ctrl+Y or
 `/dismiss` dismisses it, and Enter on an empty line opens the Answers tab.
 
 The Answers tab, which shows once the session has an answer, keeps them all, newest first, drawn as

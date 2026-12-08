@@ -9,14 +9,15 @@ import (
 
 // AnswerCardRows are the newest answer not yet dismissed as a card width wide and at most height
 // rows high, for the bottom of the Status tab: its question in the top border, with which of how
-// many waiting it is, the answer drawn as a plan's lines, and the keys for it. An answer too long
-// for the card is cut, and says the rest is in the Answers tab.
-func AnswerCardRows(waiting []answers.Answer, width, height int) []BoxRow {
-	answer := waiting[0]
+// many not dismissed it is, the answer drawn as a plan's lines, and the keys for it. An answer too long
+// for the card is cut, and says the rest is in the Answers tab. The card is the agent's answer to the
+// user; AnswerBox is the other way round, the options for the user's answer to the agent's question.
+func AnswerCardRows(notDismissed []answers.Answer, width, height int) []BoxRow {
+	answer := notDismissed[0]
 	inner := width - 4
 	title := answer.Question
-	if len(waiting) > 1 {
-		title += fmt.Sprintf(" · 1 of %d", len(waiting))
+	if len(notDismissed) > 1 {
+		title += fmt.Sprintf(" · 1 of %d", len(notDismissed))
 	}
 	if titleRoom := width - 6; DisplayWidth(title) > titleRoom {
 		runes := []rune(title)

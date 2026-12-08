@@ -12,14 +12,17 @@ func (m *Model) toggleAnswerDismissed() {
 	f := &m.frame
 	if m.tab == "Answers" && f.selecting {
 		if answer, ok := m.selectedAnswer(); ok {
-			answers.SetDismissed(m.path, answer.Question, !f.dismissedAnswers[answer.Question])
+			answers.SetDismissed(m.path, answer.Question, !f.dismissedQuestions[answer.Question])
+			// Dismissed, it folds; brought back, it opens, whatever ← or → did to it before.
+			delete(m.unfoldedDismissedAnswers, answer.Heading())
+			delete(m.foldedSections, answer.Heading())
 			// Folded or opened, the answer keeps the selection on its question.
 			m.pendingSelectedLine, m.scrollToSelection = answer.Heading(), true
 		}
 		return
 	}
-	if waiting := answers.NotDismissed(f.answers, f.dismissedAnswers); len(waiting) > 0 {
-		answers.SetDismissed(m.path, waiting[0].Question, true)
+	if notDismissed := answers.NotDismissedNewestFirst(f.answers, f.dismissedQuestions); len(notDismissed) > 0 {
+		answers.SetDismissed(m.path, notDismissed[0].Question, true)
 	}
 }
 

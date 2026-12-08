@@ -27,7 +27,7 @@ type CommandContext struct {
 	PlanUnderReview, PlanShown, Selecting, CentredScrolling, ChangesShown, Queued  bool
 	PlanDraftShown, HasThoughts, LaterShown, IdeaAtCaret, AnswersShown, HasAnswers bool
 	PauseState, NotifyLevel, AgentName                                             string
-	AnswersNotDismissed                                                            int
+	NotDismissedAnswerCount                                                        int
 }
 
 // SlashCommands are the slash commands that apply now, with what each does.
@@ -62,7 +62,7 @@ func SlashCommands(c CommandContext) []Command {
 	}
 	if c.AnswersShown {
 		found = append(found, Command{"/dismiss", "Dismiss the answer selected, or bring it back"})
-	} else if c.AnswersNotDismissed > 0 && !c.PlanShown && !c.ChangesShown && !c.LaterShown {
+	} else if c.NotDismissedAnswerCount > 0 && !c.PlanShown && !c.ChangesShown && !c.LaterShown {
 		found = append(found, Command{"/dismiss", "Dismiss the newest answer"})
 	}
 	if !c.PlanShown {

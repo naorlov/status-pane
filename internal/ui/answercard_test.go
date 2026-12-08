@@ -15,9 +15,9 @@ func cardTexts(rows []BoxRow) []string {
 	return texts
 }
 
-func TestAnAnswerCardHasTheQuestionAndHowManyWaitInItsBorder(t *testing.T) {
-	waiting := []answers.Answer{{Question: "Why are the tests slow?", Text: "The disk."}, {Question: "Which tab?", Text: "The plan's."}}
-	rows := AnswerCardRows(waiting, 50, 10)
+func TestAnAnswerCardHasTheQuestionAndHowManyAreNotDismissedInItsBorder(t *testing.T) {
+	notDismissed := []answers.Answer{{Question: "Why are the tests slow?", Text: "The disk."}, {Question: "Which tab?", Text: "The plan's."}}
+	rows := AnswerCardRows(notDismissed, 50, 10)
 	want := []string{
 		"╭─ Why are the tests slow? · 1 of 2 ─────────────╮",
 		"│   The disk.                                    │",
@@ -30,14 +30,14 @@ func TestAnAnswerCardHasTheQuestionAndHowManyWaitInItsBorder(t *testing.T) {
 }
 
 func TestALongAnswerIsCutAndATooLongQuestionShortened(t *testing.T) {
-	waiting := []answers.Answer{{Question: strings.Repeat("word ", 20), Text: strings.Repeat("A paragraph.\n\n", 10)}}
-	rows := AnswerCardRows(waiting, 50, 6)
+	notDismissed := []answers.Answer{{Question: strings.Repeat("word ", 20), Text: strings.Repeat("A paragraph.\n\n", 10)}}
+	rows := AnswerCardRows(notDismissed, 50, 6)
 	texts := cardTexts(rows)
 	if len(rows) != 6 {
 		t.Fatalf("%d rows, want 6:\n%s", len(rows), strings.Join(texts, "\n"))
 	}
 	for _, width := range []int{50, 24} {
-		for _, text := range cardTexts(AnswerCardRows(waiting, width, 6)) {
+		for _, text := range cardTexts(AnswerCardRows(notDismissed, width, 6)) {
 			if DisplayWidth(text) != width {
 				t.Fatalf("row %q is %d wide, want %d", text, DisplayWidth(text), width)
 			}

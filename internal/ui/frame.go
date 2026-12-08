@@ -66,10 +66,10 @@ type frame struct {
 	// The text a tab other than Status shows, nil with the status; and how it was drawn.
 	document *string
 	// The agent's answers, oldest first, and the questions of those dismissed.
-	answers          []answers.Answer
-	dismissedAnswers map[string]bool
-	answerCardShown  bool
-	plan             RenderedPlan
+	answers            []answers.Answer
+	dismissedQuestions map[string]bool
+	answerCardShown    bool
+	plan               RenderedPlan
 	// Columns left of the body, for the list beside it.
 	left int
 
@@ -228,7 +228,7 @@ func (m *Model) render() {
 	if f.planUnderReview && !m.planWasUnderReview {
 		m.tab, m.selected, m.scrollToSelection, m.chosenPlan = "Plan", 0, true, ""
 	}
-	f.answers, f.dismissedAnswers = answers.Read(m.path), answers.Dismissed(m.path)
+	f.answers, f.dismissedQuestions = answers.Read(m.path), answers.DismissedQuestions(m.path)
 	if !f.numbered {
 		turnEnded := m.notifiedState == agents.StateBusy && m.agent.State() == agents.StateIdle
 		messages := NotificationsToSend(m.notifiedStatus, m.status, f.planUnderReview && !m.planWasUnderReview && m.notifiedStatus != nil, turnEnded, m.notifyLevel, agentName)
@@ -389,7 +389,7 @@ func (m *Model) render() {
 			// A dismissed answer is folded to its question.
 			folded = maps.Clone(m.foldedSections)
 			for _, answer := range f.answers {
-				if f.dismissedAnswers[answer.Question] {
+				if f.dismissedQuestions[answer.Question] && !m.unfoldedDismissedAnswers[answer.Heading()] {
 					folded[answer.Heading()] = true
 				}
 			}
@@ -599,9 +599,9 @@ func (m *Model) render() {
 	// The newest answer not dismissed takes rows from the bottom of the status, at most half of them:
 	// the tabs, their rule and the footer take three.
 	var answerCard []BoxRow
-	if waiting := answers.NotDismissed(f.answers, f.dismissedAnswers); tab == "Status" && f.document == nil && len(waiting) > 0 {
+	if notDismissed := answers.NotDismissedNewestFirst(f.answers, f.dismissedQuestions); tab == "Status" && f.document == nil && len(notDismissed) > 0 {
 		if cardHeight := (height - len(bottom) - 3) / 2; cardHeight >= 4 {
-			answerCard = AnswerCardRows(waiting, width-1, cardHeight)
+			answerCard = AnswerCardRows(notDismissed, width-1, cardHeight)
 			bottom = slices.Insert(bottom, 0, slices.Repeat([]BottomRow{{}}, len(answerCard))...)
 		}
 	}
@@ -612,7 +612,7 @@ func (m *Model) render() {
 		os.Rename(m.pauseFile(), state.WithSuffix(m.path, ".paused"))
 	}
 	pauseState := m.pauseState()
-	waitingIn := map[string]int{"Status": len(f.openQuestions), "Answers": len(answers.NotDismissed(f.answers, f.dismissedAnswers)), "Changes": changeRequests}
+	waitingIn := map[string]int{"Status": len(f.openQuestions), "Answers": len(answers.NotDismissedNewestFirst(f.answers, f.dismissedQuestions)), "Changes": changeRequests}
 	if f.planUnderReview {
 		// The plan may have been decided since it was found, so read it only if it is still there.
 		if text, err := os.ReadFile(f.planFile); err == nil {
@@ -688,7 +688,7 @@ func (m *Model) render() {
 		PlanUnderReview: f.planUnderReview && f.shownPlanFile == f.planFile, PlanShown: tab == "Plan", Selecting: f.selecting,
 		CentredScrolling: m.centredScrolling, ChangesShown: tab == "Changes", Queued: len(f.queued) > 0, PlanDraftShown: f.planDraftShown,
 		HasThoughts: f.hasThoughts, LaterShown: tab == "Later", IdeaAtCaret: f.caretIdeaFile != "", AnswersShown: tab == "Answers",
-		HasAnswers: len(f.answers) > 0, AnswersNotDismissed: waitingIn["Answers"],
+		HasAnswers: len(f.answers) > 0, NotDismissedAnswerCount: waitingIn["Answers"],
 		PauseState: pauseState, NotifyLevel: m.notifyLevel, AgentName: agentName,
 	}
 	if commandPrefixPattern.MatchString(m.line.Draft) {

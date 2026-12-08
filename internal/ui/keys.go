@@ -296,9 +296,13 @@ func (m *Model) press(key Key) {
 	case f.selecting && len(items) > 0 && m.line.Draft == "" && key.Is("left", "shift+left") && m.selected < len(f.plan.HeadingOf) && f.plan.HeadingOf[m.selected] >= 0:
 		m.selected = f.plan.HeadingOf[m.selected]
 		m.foldedSections[items[m.selected]] = true
+		delete(m.unfoldedDismissedAnswers, items[m.selected])
 		m.scrollToSelection = true
 	case f.selecting && len(items) > 0 && m.line.Draft == "" && key.Is("right", "shift+right"):
 		delete(m.foldedSections, items[min(m.selected, len(items)-1)])
+		if tab == "Answers" {
+			m.unfoldedDismissedAnswers[items[min(m.selected, len(items)-1)]] = true
+		}
 	case f.selecting && len(items) > 0 && m.answerBox == nil && key.Is("up", "down"):
 		m.selected = min(max(m.selected+direction(key), 0), len(items)-1)
 		m.scrollToSelection = true

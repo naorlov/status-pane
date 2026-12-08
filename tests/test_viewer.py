@@ -1607,7 +1607,7 @@ def test_the_answers_tab_shows_the_newest_answer_first_and_ctrl_y_folds_a_dismis
         pane.close()
 
 
-def test_the_newest_answer_shows_as_a_card_in_the_status_that_lets_typing_through_until_ctrl_y(home: Path) -> None:
+def test_an_answer_card_lets_typing_through_ctrl_y_dismisses_it_and_enter_opens_the_answers_tab(home: Path) -> None:
     write_steps(home, 2)
     answers = status_file(home).with_suffix(".answers.md")
     answers.write_text("## Why are the tests slow?\n\nThe disk.\n")
@@ -1624,6 +1624,29 @@ def test_the_newest_answer_shows_as_a_card_in_the_status_that_lets_typing_throug
         pane.wait_for(lambda text: "╭─ Which tab draws it? " in text)
         pane.press("Enter")
         pane.wait_for(lambda text: "The plan's." in text and "Why are the tests slow?" in text and "╭─" not in text)
+    finally:
+        pane.close()
+
+
+def test_in_the_answers_tab_shift_arrows_fold_and_open_a_dismissed_answer_and_ctrl_y_resets_its_fold(home: Path) -> None:
+    write_steps(home, 2)
+    status_file(home).with_suffix(".answers.md").write_text("## Why are the tests slow?\n\nThe disk.\n\n## Which tab draws it?\n\nThe plan's.\n")
+    pane = Pane(home)
+    try:
+        pane.wait_for(lambda text: "Answers ·2" in text)
+        pane.type("/answers")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "The plan's." in text)
+        pane.press("C-y")
+        pane.wait_for(lambda text: "Answers ·1" in text and "The plan's." not in text)
+        pane.press("S-Right")
+        pane.wait_for(lambda text: "Answers ·1" in text and "The plan's." in text)
+        pane.press("S-Left")
+        pane.wait_for(lambda text: "The plan's." not in text)
+        pane.press("C-y")
+        pane.wait_for(lambda text: "Answers ·2" in text and "The plan's." in text)
+        pane.press("S-Left")
+        pane.wait_for(lambda text: "Answers ·2" in text and "The plan's." not in text)
     finally:
         pane.close()
 

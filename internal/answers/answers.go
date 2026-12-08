@@ -59,8 +59,8 @@ func Read(statusFile string) []Answer {
 	return found
 }
 
-// Dismissed are the questions of the answers the user has dismissed.
-func Dismissed(statusFile string) map[string]bool {
+// DismissedQuestions are the questions of the answers the user has dismissed.
+func DismissedQuestions(statusFile string) map[string]bool {
 	dismissed := map[string]bool{}
 	text, _ := os.ReadFile(DismissedFile(statusFile))
 	for _, line := range strings.Split(string(text), "\n") {
@@ -73,7 +73,7 @@ func Dismissed(statusFile string) map[string]bool {
 
 // SetDismissed dismisses the answer to question, or brings it back.
 func SetDismissed(statusFile, question string, dismissed bool) error {
-	all := Dismissed(statusFile)
+	all := DismissedQuestions(statusFile)
 	if all[question] == dismissed {
 		return nil
 	}
@@ -94,15 +94,15 @@ func SetDismissed(statusFile, question string, dismissed bool) error {
 	return os.WriteFile(DismissedFile(statusFile), []byte(text), 0o644)
 }
 
-// NotDismissed are the answers still waiting to be dismissed, newest first.
-func NotDismissed(all []Answer, dismissed map[string]bool) []Answer {
-	var waiting []Answer
+// NotDismissedNewestFirst are the answers not yet dismissed, newest first.
+func NotDismissedNewestFirst(all []Answer, dismissed map[string]bool) []Answer {
+	var notDismissed []Answer
 	for _, answer := range slices.Backward(all) {
 		if !dismissed[answer.Question] {
-			waiting = append(waiting, answer)
+			notDismissed = append(notDismissed, answer)
 		}
 	}
-	return waiting
+	return notDismissed
 }
 
 // Document is the answers as one Markdown document, newest first.

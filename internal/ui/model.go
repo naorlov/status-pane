@@ -89,6 +89,8 @@ type Model struct {
 	selected int
 	// The plan headings whose sections ← folded, by their text.
 	foldedSections map[string]bool
+	// The dismissed answers opened again by → in the Answers tab, by their headings.
+	unfoldedDismissedAnswers map[string]bool
 	// The plan picked from the list of the session's plans; "" shows the latest.
 	chosenPlan string
 	// A draft opened from + New plan whose first line isn't saved yet: it has no file until then.
@@ -179,23 +181,24 @@ func New(path string) *Model {
 		notifyLevel = "questions"
 	}
 	m := &Model{
-		agent:            agent,
-		width:            80,
-		height:           24,
-		openedFolds:      map[string]bool{},
-		foldedSections:   map[string]bool{},
-		queuedDrafts:     map[string]bool{},
-		changesScope:     changes.ScopeSinceReview,
-		sideBySide:       os.Getenv("PITWALL_SIDE_BY_SIDE") == "on",
-		openedCommits:    map[string]bool{},
-		reviewedAt:       map[changes.FileKey]time.Time{},
-		openedDiffs:      map[changes.OpenedChange]openedDiff{},
-		selectingIn:      map[string]bool{"Status": os.Getenv("PITWALL_SELECTION") == "on", "Answers": true, "Plan": true, "Changes": true, "Later": true},
-		centredScrolling: os.Getenv("PITWALL_SCROLL") == "centre",
-		reviewInStatus:   os.Getenv("PITWALL_REVIEW_IN_STATUS") == "on",
-		notifyLevel:      notifyLevel,
-		tab:              "Status",
-		opener:           linkOpener(),
+		agent:                    agent,
+		width:                    80,
+		height:                   24,
+		openedFolds:              map[string]bool{},
+		foldedSections:           map[string]bool{},
+		unfoldedDismissedAnswers: map[string]bool{},
+		queuedDrafts:             map[string]bool{},
+		changesScope:             changes.ScopeSinceReview,
+		sideBySide:               os.Getenv("PITWALL_SIDE_BY_SIDE") == "on",
+		openedCommits:            map[string]bool{},
+		reviewedAt:               map[changes.FileKey]time.Time{},
+		openedDiffs:              map[changes.OpenedChange]openedDiff{},
+		selectingIn:              map[string]bool{"Status": os.Getenv("PITWALL_SELECTION") == "on", "Answers": true, "Plan": true, "Changes": true, "Later": true},
+		centredScrolling:         os.Getenv("PITWALL_SCROLL") == "centre",
+		reviewInStatus:           os.Getenv("PITWALL_REVIEW_IN_STATUS") == "on",
+		notifyLevel:              notifyLevel,
+		tab:                      "Status",
+		opener:                   linkOpener(),
 	}
 	m.openSession(path)
 	m.restore()

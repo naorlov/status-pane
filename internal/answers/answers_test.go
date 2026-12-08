@@ -15,7 +15,7 @@ func statusFileWithAnswers(t *testing.T, text string) string {
 	return statusFile
 }
 
-func TestAnswersAreReadOldestFirstAndAHeadingInCodeStartsNone(t *testing.T) {
+func TestReadIgnoresHeadingsInCodeBlocksAndDocumentPutsNewestFirst(t *testing.T) {
 	statusFile := statusFileWithAnswers(t, "## Why are the tests slow?\n\nThe disk.\n\n```\n## not a question\n```\n\n## Which tab?\n\nThe plan's.\n")
 	got := Read(statusFile)
 	want := []Answer{{"Why are the tests slow?", "The disk.\n\n```\n## not a question\n```"}, {"Which tab?", "The plan's."}}
@@ -27,16 +27,16 @@ func TestAnswersAreReadOldestFirstAndAHeadingInCodeStartsNone(t *testing.T) {
 	}
 }
 
-func TestADismissedAnswerLeavesTheOnesWaitingAndComesBack(t *testing.T) {
+func TestNotDismissedNewestFirstSkipsDismissedUntilBroughtBack(t *testing.T) {
 	statusFile := statusFileWithAnswers(t, "## One\n\na\n\n## Two\n\nb\n\n## Three\n\nc\n")
 	all := Read(statusFile)
 	SetDismissed(statusFile, "Three", true)
 	SetDismissed(statusFile, "One", true)
-	if got := NotDismissed(all, Dismissed(statusFile)); !slices.Equal(got, []Answer{{"Two", "b"}}) {
+	if got := NotDismissedNewestFirst(all, DismissedQuestions(statusFile)); !slices.Equal(got, []Answer{{"Two", "b"}}) {
 		t.Fatalf("waiting: %q", got)
 	}
 	SetDismissed(statusFile, "Three", false)
-	if got := NotDismissed(all, Dismissed(statusFile)); !slices.Equal(got, []Answer{{"Three", "c"}, {"Two", "b"}}) {
+	if got := NotDismissedNewestFirst(all, DismissedQuestions(statusFile)); !slices.Equal(got, []Answer{{"Three", "c"}, {"Two", "b"}}) {
 		t.Fatalf("waiting, newest first: %q", got)
 	}
 }
