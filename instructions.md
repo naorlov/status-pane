@@ -1,8 +1,8 @@
 ## Live session status
 
 When the user asks to watch the session's status, write
-`~/.local/state/pitwall/$CLAUDE_CODE_SESSION_ID.md` (under `$XDG_STATE_HOME/pitwall/` when that is
-set): a `# Goal` line, a `# Waiting on you` list,
+`~/.local/state/pitwall/<session id>.md` (under `$XDG_STATE_HOME/pitwall/` when that is set; your
+session id is given at the end, for each agent): a `# Goal` line, a `# Waiting on you` list,
 and a `# Steps` checklist of `- [x]` done, `- [>]` in progress, `- [~]` paused (the
 current step while the session is idle) and `- [ ]` planned items, one short line each,
 with substeps indented under the current step. Keep finished steps in the file; the viewer
@@ -14,16 +14,13 @@ give it two thirds of the width with `rex api call session.resize_pane` (`direct
 
 Once the file exists, the `pitwall-gate` Stop hook won't let a turn that used tools end until
 the file is rewritten after the turn's last tool call (reading files doesn't count). What the
-user types in the pane is queued in `<session id>.inbox`; the pitwall-inbox plugin,
-pitwall-inbox-wait or the pitwall-gate hook hands it to you and empties the inbox, so turn each
+user types in the pane is queued in `<session id>.inbox`, and is handed to you, with the inbox
+emptied, as the end of this section says for each agent. Turn each
 item into plan changes (steps added, changed or ticked, or a question under Waiting on you),
 never quoting the user or saying who asked for a step. An `@N` in a request is followed by the
 quoted text of the item it named in the pane, which may show an older plan than the file's; go
 by that text, not by what item N is now, even if the item has since changed or gone.
-Without the plugin, keep `~/.claude/bin/pitwall-inbox-wait <session id>` running with Bash
-`run_in_background` to be woken by a request queued after your turn ends; the hook asks for
-it when it's needed. The inbox is for what the user types in the pane; to ask another session
-for something, use SendMessage, never its inbox file.
+The inbox is for what the user types in the pane; never write to another session's inbox file.
 
 Update the status at every substep, not only at each step or at the end, since the user
 watches it live. Keep the status file consistent, not only up to date:
@@ -70,3 +67,15 @@ The user can also review your changes in the pane. A request that starts `@file 
 comment on that file, commit, file in a commit, set of uncommitted changes or repo, or a request typed
 while it was shown; act on it as on any other request. A `:<line> ("text")` after the path names a line of it: go by the quoted text,
 since the file may have changed since; `(old)` marks a line number in the version before the commit.
+
+In Claude Code, your session id is `$CLAUDE_CODE_SESSION_ID`. Requests reach you through the
+pitwall-inbox plugin, `pitwall-inbox-wait` or the pitwall-gate hook. Without the plugin, keep
+`~/.claude/bin/pitwall-inbox-wait <session id>` running with Bash `run_in_background` to be woken
+by a request queued after your turn ends; the hook asks for it when it's needed. To ask another
+session for something, use SendMessage.
+
+In Kimi Code, your session id is `$KIMI_CODE_SESSION_ID`, and the session-start hook has already
+written the starter status file and given you its absolute path: write to that path, and Read the
+file once before your first Write, since Kimi won't overwrite a file not read earlier in the session.
+Requests arrive appended to the result of a status write, or in the gate's message at the end of
+a turn; one typed while you are idle waits for your next turn.
