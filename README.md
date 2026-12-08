@@ -194,7 +194,8 @@ the open comments, and says how to approve.
 `/reject` saves the plan as `<session id>.plan.<n>.rejected` and tells the agent not to implement it.
 Type `/approve`, or press Ctrl+A and Enter, to approve the plan: words after the command go to the
 agent with the approval. The pane renames the plan to `<session id>.plan.<n>.approved`, numbered so
-no decided plan replaces another, tells the agent to implement it and shows the status again. The
+no decided plan replaces another, tells the agent to implement it, handing the work off to a subagent so
+it stays free for your requests, and shows the status again. The
 session's plans are listed beside the plan, under a `+ New plan` row and the session's drafts (`✎`), the one
 under review first, then the decided ones, newest first, each name wrapped to show in full; ← moves to the
 list, and a click, → or Enter opens one. On a
@@ -333,6 +334,10 @@ for the end-of-turn check and for waking an idle session with a request.
   option's. When something waits on you, the footer
   also says `Tab answers`: Tab types `@N` of the first question, and Tab or Shift+Tab right
   after it moves to the next or previous one.
+- A step the agent has handed over to a subagent ends with ` → <name>`. The subagent keeps its own steps
+  in `<session id>.agents/<name>.md`, and the pane shows them under the step, live, with a dim line
+  saying how long ago the subagent last wrote them; the step is ticked when all of them are. Such a step
+  is the subagent's, so it can be current beside the agent's own and other subagents'.
 - `pitwall start` is a SessionStart hook. It gives every new interactive session (not
   `claude -p`, not a resumed one) a starter status file and tells the agent to keep it updated, so you can
   type requests into the pane before the agent's first reply.
@@ -344,7 +349,7 @@ for the end-of-turn check and for waking an idle session with a request.
     agent's turns and back-to-back turns can put that off. The chat shows these as a Stop hook
     message rather than as typed;
   - nothing will deliver requests (neither the plugin nor `pitwall inbox-wait` is running);
-  - the steps contradict themselves: more than one top-level step is `[>]` or `[~]`, a step
+  - the steps contradict themselves: more than one top-level step of the agent's own is `[>]` or `[~]`, a step
     isn't `[x]` although all its substeps are, or a step is `[x]` while a substep is still
     `[>]` or `[~]`. The viewer
     marks such steps with a red `!`.

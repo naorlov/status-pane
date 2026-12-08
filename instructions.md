@@ -27,8 +27,8 @@ Update the status at every substep, not only at each step or at the end, since t
 watches it live. Keep the status file consistent, not only up to date:
 - Tick a step in place; never append a "done" line beside it.
 - Tick a step `[x]` in the same edit that ticks its last substep.
-- While you work, keep exactly one top-level step at `[>]`; when your turn ends with work
-  left, mark that step `[~]` instead, and `[>]` again when you resume.
+- While you work, keep exactly one top-level step of your own at `[>]`; when your turn ends with
+  work left, mark that step `[~]` instead, and `[>]` again when you resume.
 - Don't end a turn with work left just because a request from the pane was handled: go back to
   the current step. End it only when you need something from the user, and then ask it under
   Waiting on you, or when the step waits on background work, which its substep then says. Keep
@@ -60,6 +60,31 @@ as a `- [ ]` item in the plan's `## Open questions` section, ticked `- [x]` once
 counts the unticked ones. Don't implement until a request says the plan is approved: the pane has
 then moved it to the file the approval names, `<session id>.plan.<n>.approved`, and the user can
 reopen it there. Each decided plan is kept, so a new plan never replaces an earlier one.
+
+Build an approved plan, and any piece of work longer than a few tool calls, in a subagent running in
+the background, so you stay free for requests from the pane: replies, plan changes, review, and starting
+other work. Quick work stays with you: a lookup, a reply, a one-file edit. Prefer a fork, which has the
+session's context, for building a plan; brief a fresh agent only for a narrow job. Give a subagent that
+edits a repo you or another subagent may also edit a working copy of its own, a jj workspace or a git
+worktree; it rebases onto the main line when done, and you drop its working copy after. Run the naming
+review on its commits yourself, and hold back rewording the commits its work is built on until it is done.
+
+A step you hand over belongs to its subagent. Before starting the subagent, write the steps of its brief
+to `<session id>.agents/<name>.md` beside the status file, in the status file's format, `<name>` made of
+letters, digits, `.`, `_` and `-`; end the step's line in the status file with ` → <name>`; and give the
+subagent that file's path, saying it is a subagent. From then on only the subagent writes that file, and
+you write nothing under the step: the pane shows the subagent's steps under it, live, and the step's state
+follows them. A handed-over step is not your current step, so it can be current beside yours and beside
+other subagents'. When the subagent ends, finished or not, take the step back: copy its last steps into
+the status file under the step, drop the ` → <name>`, delete its file, and tick the step once you have
+checked its report. Everything the user types reaches you: forward a request about a handed-over step to
+its subagent, and ask under Waiting on you what a subagent needs from the user, then pass on the answer.
+
+If your brief gives you a file under `<session id>.agents/`, you are a subagent: keep that file as these
+instructions say of the status file, at every substep, with one step at `[>]`, and never write the
+session's status file or its replies file. If you end before every step is done, leave the one you
+stopped on `[~]`, with a substep saying why. Put a question for the user in your report, or send it to the
+agent that started you if you can.
 
 The user can write their thoughts for a plan in a draft in the pane first. A request
 `@draft <n> ready: make a plan of it. The draft is <path>.` hands one over: write a plan for review
@@ -94,7 +119,10 @@ written the starter status file and given you its absolute path: write to that p
 file once before your first Write, since Kimi won't overwrite a file not read earlier in the session;
 the same goes for the replies file once it exists.
 Requests arrive appended to the result of a status write, or in the gate's message at the end of
-a turn; one typed while you are idle waits for your next turn. Don't use `CreateGoal` or `TodoList`:
+a turn; one typed while you are idle waits for your next turn, which a background subagent's result
+also starts. Kimi's `Agent` tool runs a subagent in the background with `run_in_background=true`, and its
+result arrives in a later turn: hand work off that way, as above. Kimi's subagents start without your
+context, so brief them in full. Don't use `CreateGoal` or `TodoList`:
 the status file is your todo list. `CreateGoal` switches you to auto mode, where you keep your own todo
 list and skip the status file and the plan for review. Before changing code for a new task, write a
 plan for review as above and wait for its approval. Auto mode still allows this; it blocks only

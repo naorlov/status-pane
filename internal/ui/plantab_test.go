@@ -94,7 +94,7 @@ func TestCtrlAAndEnterApproveThePlanAndCtrlTReopensIt(t *testing.T) {
 	if exists(p.SessionFile(".plan")) || p.Read(p.SessionFile(".plan.1.approved")) != testPlan {
 		t.Fatal("the plan isn't moved to .plan.1.approved")
 	}
-	if inbox := p.Read(p.SessionFile(".inbox")); !strings.HasPrefix(inbox, "The plan is approved") || !strings.Contains(inbox, "looks good") {
+	if inbox := p.Read(p.SessionFile(".inbox")); !strings.HasPrefix(inbox, "The plan is approved: implement it, handing the work off as the instructions say, so you stay free for requests. It is now in ") || !strings.Contains(inbox, "looks good") {
 		t.Fatalf("the inbox holds %q", inbox)
 	}
 	p.Press("C-t")

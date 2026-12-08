@@ -578,7 +578,7 @@ func (m *Model) run(command string) {
 		}
 		m.textBox = &TextBox{title, paragraphs}
 	case "/approve", "/reject":
-		decision, order := "approved", "implement it"
+		decision, order := "approved", "implement it, handing the work off as the instructions say, so you stay free for requests"
 		if command == "/reject" {
 			decision, order = "rejected", "don't implement it"
 		}
