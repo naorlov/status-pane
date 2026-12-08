@@ -230,11 +230,7 @@ func (m *Model) render() {
 	if !f.numbered {
 		turnEnded := m.notifiedState == agents.StateBusy && m.agent.State() == agents.StateIdle
 		for _, message := range NotificationsToSend(m.notifiedStatus, m.status, f.planUnderReview && !m.planWasUnderReview && m.notifiedStatus != nil, turnEnded, m.notifyLevel, agentName) {
-			if InRexOutsideTmux() {
-				m.pendingRexNotifications += RexNotificationEscape(message, agentName)
-			} else {
-				Notify(message, agentName)
-			}
+			Notify(message, agentName)
 			m.pendingBell = true
 		}
 		if m.status != nil {

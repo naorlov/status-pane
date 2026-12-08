@@ -74,9 +74,7 @@ type Model struct {
 	opener        string
 	pressedLink   *pressedLink
 	pendingBell   bool
-	// Escapes asking Rex for notifications, written with the bell.
-	pendingRexNotifications string
-	quitting                bool
+	quitting      bool
 	// /dev-update asked for the binary to be built again, which runs once the frame is drawn.
 	pendingBuild bool
 	// What the pane shows, for the binary started again in its place by /dev-update.
@@ -232,7 +230,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 		m.render()
-		return m, tea.Batch(tick(), m.bellAndNotifications())
+		return m, tea.Batch(tick(), m.bell())
 	case tea.KeyPressMsg:
 		m.press(keyOf(msg))
 	case tea.PasteMsg:
@@ -267,7 +265,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.pendingBuild {
 		m.pendingBuild, build = false, rebuild
 	}
-	return m, tea.Batch(m.bellAndNotifications(), build)
+	return m, tea.Batch(m.bell(), build)
 }
 
 // TerminalHungUp is whether the terminal on stdin has hung up, its other end closed; a read would
@@ -278,13 +276,12 @@ func TerminalHungUp() bool {
 	return err == nil && n > 0 && fds[0].Revents&unix.POLLHUP != 0
 }
 
-func (m *Model) bellAndNotifications() tea.Cmd {
+func (m *Model) bell() tea.Cmd {
 	if !m.pendingBell {
 		return nil
 	}
-	output := m.pendingRexNotifications + "\a"
-	m.pendingBell, m.pendingRexNotifications = false, ""
-	return tea.Raw(output)
+	m.pendingBell = false
+	return tea.Raw("\a")
 }
 
 func keyOf(msg tea.KeyPressMsg) Key {

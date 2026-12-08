@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"unicode"
 
 	"pitwall/internal/status"
 )
@@ -114,29 +113,7 @@ func PauseRows(pauseState string, width int) []HeaderRow {
 	return []HeaderRow{{{strings.Repeat(" ", LabelGutterWidth) + text, Pair(CurrentColor) | Bold}}, {{strings.Repeat("─", width), Dim}}}
 }
 
-// InRexOutsideTmux is whether the pane runs in a Rex terminal directly, not through tmux, which would swallow
-// the escape that asks Rex for a notification.
-func InRexOutsideTmux() bool {
-	return os.Getenv("REX_BLOCK") != "" && os.Getenv("TMUX") == ""
-}
-
-// RexNotificationEscape is the escape, OSC 777, that asks the terminal to show message as a notification
-// titled title. Rex shows it as a native notification; control characters are left out so the text
-// can't end the escape early, and a ; in the title, which would end it, becomes a ,.
-func RexNotificationEscape(message, title string) string {
-	return "\x1b]777;notify;" + strings.ReplaceAll(withoutControlCharacters(title), ";", ",") + ";" + withoutControlCharacters(message) + "\x1b\\"
-}
-
-func withoutControlCharacters(text string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, text)
-}
-
-// Notify shows message as a notification on macOS, outside Rex; the model rings the terminal's bell with it.
+// Notify shows message as a notification on macOS; the model rings the terminal's bell with it.
 func Notify(message, title string) {
 	if _, err := exec.LookPath("osascript"); err == nil {
 		quotedMessage, _ := json.Marshal(message)
