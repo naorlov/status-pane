@@ -1661,7 +1661,7 @@ def test_ctrl_y_marks_a_file_reviewed_and_a_later_edit_shows_only_what_changed_s
         pane.wait_for(lambda text: "✓ parser.py · reviewed" in text)
         (repo / "parser.py").write_text("one\ntwo\nthree\nfour\n")
         pane.wait_for(lambda text: "● parser.py · +1 −0" in text, seconds=5)
-        pane.press("Down", "Enter")
+        pane.press("Up", "Up", "Enter")
         text = pane.wait_for(lambda text: "+four" in text)
         assert "+three" not in text
     finally:
