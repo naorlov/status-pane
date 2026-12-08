@@ -108,14 +108,34 @@ func TestCtrlDShowsTheLatestVersionWithTheLinesChangedSinceTheReviewedOne(t *tes
 	if !strings.HasPrefix(rows[changed], "  "+ChangedLineBar) || p.AttrOf(changed, "file.")&Reverse == 0 || p.AttrOf(changed, "Keep")&Reverse != 0 {
 		t.Fatalf("the changed line has no bar, or its changed word doesn't stand out: %q", rows[changed])
 	}
-	removed := yOfRowWith(t, rows, "‹ 1 line removed ›")
-	if !strings.Contains(rows[removed-1], "Keep every approved plan?") || p.AttrOf(removed, "‹")&Dim == 0 {
-		t.Fatalf("the removed line isn't a dim line where it was:\n%s", strings.Join(rows, "\n"))
+	removed := yOfRowWith(t, rows, "Name of the file")
+	if !strings.Contains(rows[removed-1], "Keep every approved plan?") || !strings.HasPrefix(rows[removed], "  "+ChangedLineBar) {
+		t.Fatalf("the removed line isn't marked where it was:\n%s", strings.Join(rows, "\n"))
+	}
+	if attr := p.AttrOf(removed, "Name of the file"); attr&Strike == 0 || attr.Pair() != ContradictedColor {
+		t.Fatalf("the removed line is drawn %v, not red and struck through", attr)
 	}
 	if unchanged := rows[yOfRowWith(t, rows, "Keep every approved plan?")]; strings.Contains(unchanged, ChangedLineBar) {
 		t.Fatalf("an unchanged line is marked: %q", unchanged)
 	}
 
+}
+
+func TestACommentOnARemovedLineGoesOutAsARequest(t *testing.T) {
+	p := paneReadingAnOlderVersion(t)
+	p.Press("C-d", "C-d")
+	p.WaitFor(contains("Your 1 comment changed 2 lines"))
+	p.Press("Down", "Down", "Down")
+	if p.AttrOf(yOfRowWith(t, p.Rows(), "Name of the file"), "Name")&Reverse == 0 {
+		t.Fatal("the removed line can't be selected")
+	}
+	p.Type("why drop it?")
+	p.Press("Enter")
+	p.Text()
+	p.inboxIs(`@6 ("- [x] Name of the file") why drop it?` + "\n")
+	if got := len(rounds.Read(p.SessionFile(".plan")).Rounds); got != 1 {
+		t.Fatalf("a comment on a removed line is queued as a plan comment: %d rounds", got)
+	}
 }
 
 func TestTheMarksStayThroughTheNextCommentOnThePinnedVersion(t *testing.T) {

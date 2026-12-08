@@ -19,7 +19,8 @@ func (m *Model) queuePlanComment(sent string) bool {
 	if !m.planUnderReviewShown(f) || f.document == nil {
 		return false
 	}
-	line := commentedLine(sent, f.plan.SelectableLines)
+	// Not a line removed, which the plan view shows too.
+	line := commentedLine(sent, selectablePlanLines(*f.document))
 	if line == "" {
 		return false
 	}

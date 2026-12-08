@@ -31,20 +31,20 @@ type PlanRenderOptions struct {
 	ChangeMarks *ChangeMarks
 }
 
-// ChangeMarks are the lines of a plan changed since the version the user last read: each changed or
-// added line has a bar in the margin, the words that changed in a changed one stand out, and the lines
-// removed show as one dim line where they were.
+// ChangeMarks are the lines of a plan changed since the version the user reviewed: each has a bar in
+// the margin, the words that changed in a changed one stand out, and the lines removed show where they
+// were, red and struck through.
 type ChangeMarks struct {
 	// The text each changed line had, by its text now.
 	ChangedFrom map[string]string
 	Added       map[string]bool
-	// How many lines were removed after each line, by its text; "" for those before the first.
-	RemovedAfter map[string]int
+	// The lines removed after each line, by its text; "" for those before the first.
+	RemovedAfter map[string][]string
 }
 
 // changeMarksOf are the change marks for the lines a comparison found changed.
 func changeMarksOf(comparison rounds.Comparison) *ChangeMarks {
-	changeMarks := &ChangeMarks{map[string]string{}, map[string]bool{}, map[string]int{}}
+	changeMarks := &ChangeMarks{map[string]string{}, map[string]bool{}, map[string][]string{}}
 	for _, change := range comparison.Changes {
 		switch change.Kind {
 		case rounds.Changed:
@@ -52,19 +52,10 @@ func changeMarksOf(comparison rounds.Comparison) *ChangeMarks {
 		case rounds.Added:
 			changeMarks.Added[change.New] = true
 		case rounds.Removed:
-			changeMarks.RemovedAfter[change.AfterLine]++
+			changeMarks.RemovedAfter[change.AfterLine] = append(changeMarks.RemovedAfter[change.AfterLine], change.Old)
 		}
 	}
 	return changeMarks
-}
-
-// removedRow is the dim line that stands for count lines removed.
-func removedRow(count int, indent string) Row {
-	noun := "line"
-	if count > 1 {
-		noun = "lines"
-	}
-	return Row{Text: indent + "‹ " + strconv.Itoa(count) + " " + noun + " removed ›", Attr: Dim}
 }
 
 // withChangedWords is shown, a line's text as drawn, with the words where it differs from the
@@ -105,6 +96,8 @@ type RenderedPlan struct {
 	Selected int
 	// The index in Rows of each selectable line's row.
 	SelectableLineRows []int
+	// The selectable lines that are lines removed, drawn where they were, by index.
+	RemovedLines map[int]bool
 }
 
 func styleAttr(style plans.Style) Attr {
@@ -179,15 +172,58 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 		}
 		start = end - 1
 	}
+	if options.ChangeMarks != nil {
+		for _, removed := range options.ChangeMarks.RemovedAfter {
+			nonBlank += len(removed)
+		}
+	}
 	render := RenderedPlan{NumberedItems: numberedItems, Selected: min(options.Selected, max(nonBlank-1, 0))}
 	var spans map[int][]plans.Span
 	if options.IsDiff {
 		spans = plans.ChangedSpansByLine(lines)
 	}
 	currentHeading := -1
-	if options.ChangeMarks != nil && options.ChangeMarks.RemovedAfter[""] > 0 {
-		render.Rows = append(render.Rows, removedRow(options.ChangeMarks.RemovedAfter[""], ""))
+	// selectable adds a line's row, then the pending requests about it and, when selected, the
+	// placeholder for the comment being typed.
+	selectable := func(row Row, item string) {
+		render.NumberedItems = append(render.NumberedItems, item)
+		if len(render.SelectableLines) == render.Selected || slices.Contains(options.Mentioned, len(render.SelectableLines)) {
+			row.Attr |= Reverse
+		}
+		render.SelectableLineRows = append(render.SelectableLineRows, len(render.Rows))
+		if options.Numbered {
+			row.Label = "@" + strconv.Itoa(len(render.NumberedItems))
+		}
+		render.Rows = append(render.Rows, row)
+		indent := strings.Repeat(" ", leadingSpaces(row.Text)+2)
+		requests := options.RequestLinesByItem[item]
+		if len(requests) == 0 {
+			requests = options.RequestLinesByItem[plans.ShortQuote(item)]
+		}
+		for _, request := range requests {
+			render.Rows = append(render.Rows, Row{Text: indent + request.Text, Attr: request.Attr, MarginNote: request.MarginNote})
+		}
+		if len(render.SelectableLines) == render.Selected {
+			// Its margin note carries the indent the comment is typed at.
+			render.Rows = append(render.Rows, Row{Label: CommentDraftLabel, MarginNote: indent})
+		}
 	}
+	removedAfter := func(item, indent string) {
+		if options.ChangeMarks == nil {
+			return
+		}
+		for _, removed := range options.ChangeMarks.RemovedAfter[item] {
+			if render.RemovedLines == nil {
+				render.RemovedLines = map[int]bool{}
+			}
+			render.RemovedLines[len(render.SelectableLines)] = true
+			selectable(lineRow(removed, indent, Pair(ContradictedColor)|Strike), removed)
+			render.Rows[render.SelectableLineRows[len(render.SelectableLineRows)-1]].ChangeBar = true
+			render.HeadingOf = append(render.HeadingOf, currentHeading)
+			render.SelectableLines = append(render.SelectableLines, removed)
+		}
+	}
+	removedAfter("", "")
 	for index, line := range visible {
 		source := line.Text
 		if strings.TrimSpace(source) == "" {
@@ -251,17 +287,8 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 				shown = withChangedWords(shown, item, old, line.InCode)
 			}
 		}
-		render.NumberedItems = append(render.NumberedItems, item)
-		indent := strings.Repeat(" ", leadingSpaces(shown)+2)
-		if len(render.SelectableLines) == render.Selected || slices.Contains(options.Mentioned, len(render.SelectableLines)) {
-			attr |= Reverse
-		}
 		folded := line.isHeading && options.FoldedSections[item]
-		render.SelectableLineRows = append(render.SelectableLineRows, len(render.Rows))
 		row := Row{Text: shown, Attr: attr, PrewrappedRows: tableLines, ChangeBar: changeBar}
-		if options.Numbered {
-			row.Label = "@" + strconv.Itoa(len(render.NumberedItems))
-		}
 		if folded {
 			row.MarginNote = "▶"
 		}
@@ -269,32 +296,24 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 			hanging := "  " + changes.GraphContinuation(source)
 			row.HangingIndent = &hanging
 		}
-		render.Rows = append(render.Rows, row)
-		requests := options.RequestLinesByItem[item]
-		if len(requests) == 0 {
-			requests = options.RequestLinesByItem[plans.ShortQuote(item)]
+		selectable(row, item)
+		if line.isHeading {
+			currentHeading = len(render.SelectableLines)
 		}
-		for _, request := range requests {
-			render.Rows = append(render.Rows, Row{Text: indent + request.Text, Attr: request.Attr, MarginNote: request.MarginNote})
-		}
-		if len(render.SelectableLines) == render.Selected {
-			// Its margin note carries the indent the comment is typed at.
-			render.Rows = append(render.Rows, Row{Label: CommentDraftLabel, MarginNote: indent})
-		}
-		if options.ChangeMarks != nil && options.ChangeMarks.RemovedAfter[item] > 0 {
-			render.Rows = append(render.Rows, removedRow(options.ChangeMarks.RemovedAfter[item], strings.Repeat(" ", leadingSpaces(shown))))
-		}
+		render.HeadingOf = append(render.HeadingOf, currentHeading)
+		render.SelectableLines = append(render.SelectableLines, item)
+		removedAfter(item, strings.Repeat(" ", leadingSpaces(shown)))
 		if folded {
 			render.Rows = append(render.Rows, Row{})
 		}
 		if grid != nil && index == grid.end-1 {
 			render.Rows = append(render.Rows, grid.border("└", "┴", "┘"))
 		}
-		if line.isHeading {
-			currentHeading = len(render.SelectableLines)
-		}
-		render.HeadingOf = append(render.HeadingOf, currentHeading)
-		render.SelectableLines = append(render.SelectableLines, item)
+	}
+	if count := len(render.SelectableLines); count > 0 && render.Selected >= count {
+		// Lines removed after one folded away aren't shown.
+		options.Selected = count - 1
+		return RenderPlan(text, numberedItems, options)
 	}
 	return render
 }
