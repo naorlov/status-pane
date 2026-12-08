@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -17,6 +19,7 @@ import (
 )
 
 const usage = `usage: pitwall [<session id>]
+       pitwall update
        pitwall gate [--agent claude|kimi]
        pitwall start [--agent claude|kimi]
        pitwall inbox-wait <session id>
@@ -28,6 +31,7 @@ in another pane of its tab, else of its Rex session; outside Rex, the session wh
 written last.
 
   <session id>  follow that session: a Claude Code session id, or Kimi Code's session_<uuid>
+  update        pull the clone and install again; open panes take the new code with /dev-update
   gate          the Stop, PreToolUse and PostToolUse hook
   start         the SessionStart hook
   inbox-wait    wait for requests queued in the pane, and print them
@@ -46,6 +50,10 @@ func run(args []string) int {
 	case "-h", "--help":
 		fmt.Println(usage)
 		return 0
+	case "update":
+		if len(args) == 1 {
+			return update()
+		}
 	case "gate":
 		agent, ok := agents.ByName(agentName(args))
 		if !ok {
@@ -94,6 +102,23 @@ func view(sessionID string) int {
 		fmt.Fprintln(os.Stderr, "pitwall: /dev-update:", err)
 		return 1
 	}
+	return 0
+}
+
+// update runs install.sh from the clone the binary was built in, which pulls it and builds it again.
+func update() int {
+	clone := ui.CloneDir()
+	if clone == "" {
+		fmt.Fprintln(os.Stderr, "pitwall update: this binary was not built in a clone of pitwall")
+		return 1
+	}
+	install := exec.Command("sh", filepath.Join(clone, "install.sh"))
+	install.Env = append(os.Environ(), "PITWALL_CLONE_DIR="+clone)
+	install.Stdin, install.Stdout, install.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := install.Run(); err != nil {
+		return install.ProcessState.ExitCode()
+	}
+	fmt.Println("Panes already open run the new code after /dev-update.")
 	return 0
 }
 

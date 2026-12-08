@@ -7,7 +7,7 @@ Set Height 560
 Set Padding 16
 Set Theme "Catppuccin Mocha"
 Hide
-Type "rm -rf ~/.local/state/pitwall/demo.*; (demo/driver.sh &) ; clear; PATH=demo/fake-clipboard:$PATH bin/pitwall demo" Enter
+Type "rm -rf ~/.local/state/pitwall/demo.*; (demo/driver.sh &) ; clear; PATH=demo/fake-clipboard:$PATH build/pitwall demo" Enter
 Sleep 1s
 Show
 Sleep 7s

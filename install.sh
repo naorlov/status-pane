@@ -9,7 +9,7 @@ else
     git clone -q https://github.com/naorlov/status-pane "$dir"
 fi
 
-# The hooks run pitwall's Go binary, built from the clone.
+# pitwall is one Go binary, built from the clone.
 if ! command -v go >/dev/null; then
     echo "pitwall needs Go 1.26 or newer to build; install it from https://go.dev/dl, then run this again."
     exit 1
@@ -26,9 +26,8 @@ link_into() {
     done
 }
 
-mkdir -p ~/.claude/bin ~/.claude/hooks "${XDG_STATE_HOME:-$HOME/.local/state}/pitwall"
-link_into ~/.claude/bin "$dir/bin/pitwall" "$dir/bin/pitwall-inbox-wait"
-link_into ~/.claude/hooks "$dir/hooks/pitwall-gate.py" "$dir/hooks/pitwall-start.sh"
+mkdir -p ~/.claude/bin "${XDG_STATE_HOME:-$HOME/.local/state}/pitwall"
+link_into ~/.claude/bin "$dir/build/pitwall" "$dir/bin/pitwall-inbox-wait"
 
 # Also on PATH, so `pitwall` runs from anywhere: the first of these that is on PATH and
 # writable, never with sudo.
@@ -37,7 +36,7 @@ for candidate in /usr/local/bin "$HOME/.local/bin" "$HOME/bin"; do
     case ":$PATH:" in *":$candidate:"*) [ -w "$candidate" ] && bin_dir=$candidate && break ;; esac
 done
 if [ -n "$bin_dir" ]; then
-    link_into "$bin_dir" "$dir/bin/pitwall" "$dir/bin/pitwall-inbox-wait"
+    link_into "$bin_dir" "$dir/build/pitwall" "$dir/bin/pitwall-inbox-wait"
 else
     echo "No writable directory on PATH among /usr/local/bin, ~/.local/bin and ~/bin; run pitwall as ~/.claude/bin/pitwall, or add ~/.claude/bin to PATH."
 fi
@@ -48,8 +47,13 @@ from pathlib import Path
 
 path = Path.home() / ".claude" / "settings.json"
 settings = json.loads(path.read_text()) if path.exists() else {}
-for event, command in (("Stop", "~/.claude/hooks/pitwall-gate.py"), ("SessionStart", "~/.claude/hooks/pitwall-start.sh")):
+# The hook commands an earlier install added, which ran scripts that now only start the binary.
+earlier = {"~/.claude/hooks/pitwall-gate.py": "~/.claude/bin/pitwall gate", "~/.claude/hooks/pitwall-start.sh": "~/.claude/bin/pitwall start"}
+for event, command in (("Stop", "~/.claude/bin/pitwall gate"), ("SessionStart", "~/.claude/bin/pitwall start")):
     groups = settings.setdefault("hooks", {}).setdefault(event, [])
+    for group in groups:
+        for hook in group.get("hooks", []):
+            hook["command"] = earlier.get(hook.get("command"), hook.get("command"))
     if not any(hook.get("command") == command for group in groups for hook in group.get("hooks", [])):
         groups.append({"hooks": [{"type": "command", "command": command}]})
 path.write_text(json.dumps(settings, indent=2) + "\n")
@@ -95,8 +99,9 @@ elif version and version > TESTED_VERSION:
 # config.toml holds the API key, so it is only ever appended to, which keeps its mode.
 config = kimi_dir / "config.toml"
 text = config.read_text() if config.exists() else ""
-if "pitwall-gate.py" not in text:
-    gate, start = f"'{clone}/hooks/pitwall-gate.py' --agent kimi", f"'{clone}/hooks/pitwall-start.sh' --agent kimi"
+# An earlier install's hooks ran hooks/pitwall-gate.py, which now only starts the binary.
+if "pitwall-gate.py" not in text and "pitwall' gate" not in text:
+    gate, start = f"'{clone}/build/pitwall' gate --agent kimi", f"'{clone}/build/pitwall' start --agent kimi"
     hooks = [("SessionStart", "startup", start), ("Stop", None, gate), ("PostToolUse", "^(Write|Edit)$", gate), ("PreToolUse", None, gate)]
     block = "\n# pitwall's hooks, and the rules that let its status writes run without asking. Added by its install.sh.\n"
     for event, matcher, command in hooks:

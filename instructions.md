@@ -76,8 +76,8 @@ that is set), `<repo path>` being the main worktree's absolute path with each `/
 Never edit or overwrite a file already there.
 
 In Claude Code, your session id is `$CLAUDE_CODE_SESSION_ID`. Requests reach you through the
-pitwall-inbox plugin, `pitwall-inbox-wait` or the pitwall-gate hook. Without the plugin, keep
-`~/.claude/bin/pitwall-inbox-wait <session id>` running with Bash `run_in_background` to be woken
+pitwall-inbox plugin, `pitwall inbox-wait` or the pitwall-gate hook. Without the plugin, keep
+`~/.claude/bin/pitwall inbox-wait <session id>` running with Bash `run_in_background` to be woken
 by a request queued after your turn ends; the hook asks for it when it's needed. To ask another
 session for something, use SendMessage.
 

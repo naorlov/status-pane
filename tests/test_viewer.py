@@ -5,8 +5,6 @@ the screen back. Needs tmux. Run: uv run --no-project --with pytest pytest tests
 
 from __future__ import annotations
 
-import importlib.machinery
-import importlib.util
 import fcntl
 import json
 import os
@@ -18,7 +16,6 @@ import shutil
 import signal
 import struct
 import subprocess
-import sys
 import termios
 import time
 import uuid
@@ -26,9 +23,8 @@ from pathlib import Path
 
 import pytest
 
-from pitwall_binary import pitwall_binary
+from pitwall_binary import REPO, pitwall_binary
 
-VIEWER = Path(__file__).resolve().parent.parent / "bin" / "pitwall"
 SESSION = "test"
 WIDTH, HEIGHT = 60, 17
 
@@ -39,20 +35,12 @@ CLICK_ON_DIVIDER = "\x1b[<0;10;2M\x1b[<0;10;2m"
 DRAG = "\x1b[<32;11;5M\x1b[<32;12;6M"
 
 
-def viewer_argv() -> list[str]:
-    """The viewer's command: the Go binary with PITWALL_TEST_VIEWER=go, else the Python script."""
-    if os.environ.get("PITWALL_TEST_VIEWER") == "go":
-        return [str(pitwall_binary())]
-    return [sys.executable, str(VIEWER)]
-
-
 class Pane:
-    def __init__(self, home: Path, session: str = SESSION, extra_env: str = "REX_BLOCK=", viewer: Path = VIEWER) -> None:
+    def __init__(self, home: Path, session: str = SESSION, extra_env: str = "REX_BLOCK=", viewer: Path | None = None) -> None:
         self.socket = f"pitwall-test-{uuid.uuid4().hex[:8]}"
         # Commands in the test's $HOME/bin, such as a fake osascript, come before the real ones.
         # PITWALL_NOTIFY=off keeps the tests' questions and plans from reaching the real notification centre.
-        # PITWALL_TEST_VIEWER=go runs the Go viewer, as the port proceeds tab by tab.
-        program = shlex.join(viewer_argv() if viewer == VIEWER else [sys.executable, str(viewer)])
+        program = shlex.quote(str(viewer or pitwall_binary()))
         command = f"env -u XDG_STATE_HOME HOME={shlex.quote(str(home))} PATH={shlex.quote(str(home / 'bin'))}:\"$PATH\" TERM=xterm-256color PITWALL_NOTIFY=off {extra_env} {program} {session}"
         self.tmux("new-session", "-d", "-x", str(WIDTH), "-y", str(HEIGHT), command)
         self.wait_for(lambda text: "updated" in text)
@@ -107,10 +95,9 @@ class Pane:
 
 
 @pytest.fixture(scope="session", autouse=True)
-def go_viewer_built() -> None:
+def viewer_built() -> None:
     """Built before any test writes a status, so the build's time doesn't age it: "updated 0s ago" stays so."""
-    if os.environ.get("PITWALL_TEST_VIEWER") == "go":
-        pitwall_binary()
+    pitwall_binary()
 
 
 @pytest.fixture
@@ -775,39 +762,6 @@ def test_ctrl_v_without_an_image_on_the_clipboard_types_nothing(home: Path) -> N
         assert pane.input_line() == "❯"
     finally:
         pane.close()
-
-
-def load_viewer():
-    spec = importlib.util.spec_from_loader("pitwall", importlib.machinery.SourceFileLoader("pitwall", str(VIEWER)))
-    viewer = importlib.util.module_from_spec(spec)
-    sys.modules["pitwall"] = viewer
-    spec.loader.exec_module(viewer)
-    return viewer
-
-
-@pytest.mark.parametrize(
-    ("display", "command", "list_types_args"),
-    [("WAYLAND_DISPLAY", "wl-paste", "--list-types"), ("DISPLAY", "xclip", "-selection clipboard -t TARGETS -o")],
-)
-def test_linux_reads_the_first_image_type_the_clipboard_offers(home: Path, monkeypatch, display, command, list_types_args) -> None:
-    fake_command(
-        home,
-        command,
-        f'if [ "$*" = "{list_types_args}" ]; then printf "text/plain\\nimage/jpeg\\nimage/png\\n"; else for last; do :; done; printf "bytes of %s" "$last"; fi',
-    )
-    monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
-    monkeypatch.setenv(display, ":0")
-    monkeypatch.setenv("PATH", f"{home / 'bin'}:/usr/bin:/bin")
-    assert load_viewer().clipboard_image() == (b"bytes of image/png", "png")
-
-
-def test_linux_without_an_image_on_the_clipboard_reads_none(home: Path, monkeypatch) -> None:
-    fake_command(home, "wl-paste", 'printf "text/plain\\n"')
-    monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
-    monkeypatch.setenv("PATH", f"{home / 'bin'}:/usr/bin:/bin")
-    assert load_viewer().clipboard_image() is None
 
 
 FAKE_REX = """#!/bin/sh
@@ -1563,7 +1517,7 @@ def test_the_viewer_exits_when_its_terminal_closes_even_with_hangups_ignored(hom
         if pid == 0:
             os.environ.update(HOME=str(home), TERM="xterm-256color", REX_BLOCK="", PITWALL_NOTIFY="off")
             os.environ.pop("XDG_STATE_HOME", None)
-            os.execvp(viewer_argv()[0], [*viewer_argv(), status_file(home).stem])
+            os.execv(pitwall_binary(), [str(pitwall_binary()), status_file(home).stem])
     finally:
         signal.signal(signal.SIGHUP, previous)
     time.sleep(1.5)
@@ -1653,27 +1607,45 @@ def test_page_down_moves_the_selection_a_page_and_the_arrows_go_on_from_there(ho
         pane.close()
 
 
-def test_dev_update_restarts_the_viewer_on_new_code_and_keeps_what_it_showed(home: Path) -> None:
-    viewer = home / "pitwall"
-    viewer.write_text(VIEWER.read_text())
+def go_environment() -> dict[str, str]:
+    """Go on PATH and the user's caches, so a build under a test's $HOME needs no network."""
+    go = Path(shutil.which("go"))
+    caches = subprocess.run([go, "env", "GOMODCACHE", "GOCACHE", "GOPATH"], capture_output=True, text=True, check=True).stdout.split()
+    return {"PATH": f"/usr/bin:/bin:{go.parent}", **dict(zip(("GOMODCACHE", "GOCACHE", "GOPATH"), caches))}
+
+
+def copy_of_the_module(clone: Path) -> Path:
+    for name in ("cmd", "internal"):
+        shutil.copytree(REPO / name, clone / name)
+    for name in ("go.mod", "go.sum"):
+        shutil.copy(REPO / name, clone / name)
+    return clone
+
+
+def test_dev_update_builds_the_viewer_again_and_restarts_it_keeping_what_it_showed(tmp_path: Path, home: Path) -> None:
+    clone = copy_of_the_module(tmp_path / "clone")
+    go = go_environment()
+    subprocess.run(["go", "build", "-o", "build/pitwall", "./cmd/pitwall"], cwd=clone, env={**os.environ, **go}, check=True)
+    labels = clone / "internal" / "plans" / "files.go"
+    code = labels.read_text()
     write_steps(home, 2)
-    pane = Pane(home, viewer=viewer)
+    pane = Pane(home, viewer=clone / "build" / "pitwall", extra_env="REX_BLOCK= " + " ".join(f"{name}={shlex.quote(value)}" for name, value in go.items() if name != "PATH"))
     status_file(home).with_suffix(".plan").write_text(PLAN)
     try:
         pane.wait_for(lambda text: "Under review · Plan" in text)
         pane.press("Down", "Down")
-        viewer.write_text(VIEWER.read_text().replace('"Under review"', '"In review"'))
+        labels.write_text(code.replace('"Under review"', '"In review"'))
         time.sleep(1)
         assert "Under review · Plan" in pane.text()
-        viewer.write_text(VIEWER.read_text() + "\nundefined_name\n")
+        labels.write_text(code + "\nundefined_name\n")
         pane.type("/dev-update")
         pane.press("Enter")
-        pane.wait_for(lambda text: "fails to load" in text and "undefined_name" in text)
+        pane.wait_for(lambda text: "fails to build" in text and "syntax error" in text, seconds=60)
         pane.press("Escape")
-        viewer.write_text(VIEWER.read_text().replace('"Under review"', '"In review"'))
+        labels.write_text(code.replace('"Under review"', '"In review"'))
         pane.type("/dev-update")
         pane.press("Enter")
-        pane.wait_for(lambda text: "In review · Plan" in text)
+        pane.wait_for(lambda text: "In review · Plan" in text, seconds=60)
         pane.type("x")
         rows = pane.rows()
         comment = next(i for i, row in enumerate(rows) if "❯ x" in row)
@@ -2376,17 +2348,14 @@ def test_side_by_side_puts_removed_lines_beside_the_ones_that_replaced_them(home
         pane.close()
 
 
-def test_update_pulls_the_clone_the_viewer_runs_from_and_installs_it(tmp_path: Path) -> None:
+def test_update_pulls_the_clone_the_binary_was_built_in_and_installs_it(tmp_path: Path) -> None:
     def git(repo: Path, *args: str) -> str:
         return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args], capture_output=True, text=True, check=True).stdout
 
-    upstream, clone = tmp_path / "upstream", tmp_path / "clone"
-    (upstream / "bin").mkdir(parents=True)
-    for name in ("bin/pitwall", "bin/pitwall-inbox-wait", "hooks/pitwall-gate.py", "install.sh", "instructions.md", "go.mod", "go.sum"):
+    upstream, clone = copy_of_the_module(tmp_path / "upstream"), tmp_path / "clone"
+    for name in ("bin/pitwall-inbox-wait", "install.sh", "instructions.md"):
         (upstream / name).parent.mkdir(exist_ok=True)
-        (upstream / name).write_bytes((VIEWER.parent.parent / name).read_bytes())
-    for name in ("cmd", "internal"):
-        shutil.copytree(VIEWER.parent.parent / name, upstream / name)
+        shutil.copy(REPO / name, upstream / name)
     git(upstream, "init", "-q")
     # -f, as a user-wide gitignore may leave out bin/.
     git(upstream, "add", "-f", ".")
@@ -2395,15 +2364,19 @@ def test_update_pulls_the_clone_the_viewer_runs_from_and_installs_it(tmp_path: P
     (upstream / "NEWS").write_text("new\n")
     git(upstream, "add", "NEWS")
     git(upstream, "commit", "-q", "-m", "Second")
-    go = Path(shutil.which("go"))
-    # The caches stay the user's, so the build needs no network.
-    go_env = dict(zip(("GOMODCACHE", "GOCACHE", "GOPATH"), subprocess.run([go, "env", "GOMODCACHE", "GOCACHE", "GOPATH"], capture_output=True, text=True, check=True).stdout.split()))
-    env = {"HOME": str(tmp_path), "PATH": f"/usr/bin:/bin:{go.parent}", **go_env}
-    updated = subprocess.run([sys.executable, str(clone / "bin" / "pitwall"), "update"], env=env, capture_output=True, text=True)
+    env = {"HOME": str(tmp_path), **go_environment()}
+    subprocess.run(["go", "build", "-o", "build/pitwall", "./cmd/pitwall"], cwd=clone, env=env, check=True)
+    # The hook commands an earlier install added.
+    settings = tmp_path / ".claude" / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "~/.claude/hooks/pitwall-gate.py"}]}]}}))
+    updated = subprocess.run([clone / "build" / "pitwall", "update"], env=env, capture_output=True, text=True)
     assert updated.returncode == 0, updated.stderr
     assert (clone / "NEWS").exists()
-    assert (clone / "build" / "pitwall").exists()
-    assert (tmp_path / ".claude" / "bin" / "pitwall").resolve() == (clone / "bin" / "pitwall").resolve()
+    assert (tmp_path / ".claude" / "bin" / "pitwall").resolve() == (clone / "build" / "pitwall").resolve()
+    hooks = json.loads(settings.read_text())["hooks"]
+    assert [[hook["command"] for hook in group["hooks"]] for group in hooks["Stop"]] == [["~/.claude/bin/pitwall gate"]]
+    assert [[hook["command"] for hook in group["hooks"]] for group in hooks["SessionStart"]] == [["~/.claude/bin/pitwall start"]]
 
 
 def open_later_tab(pane: Pane) -> None:
@@ -2620,9 +2593,9 @@ def test_a_nothing_waits_item_is_hidden_and_not_counted_but_an_option_saying_non
 
 
 def test_help_prints_how_to_run_it_and_an_unknown_option_is_refused_rather_than_taken_for_a_session_id() -> None:
-    shown = subprocess.run([*viewer_argv(), "--help"], capture_output=True, text=True)
+    shown = subprocess.run([pitwall_binary(), "--help"], capture_output=True, text=True)
     assert shown.returncode == 0 and shown.stdout.startswith("usage: pitwall [<session id>]")
-    refused = subprocess.run([*viewer_argv(), "--kimi"], capture_output=True, text=True)
+    refused = subprocess.run([pitwall_binary(), "--kimi"], capture_output=True, text=True)
     assert refused.returncode == 2 and refused.stderr.startswith("pitwall: unknown option --kimi")
 
 
@@ -2703,7 +2676,7 @@ def test_each_row_of_a_wrapped_url_is_written_as_a_hyperlink_to_the_whole_url(ho
         fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 17, 60, 0, 0))
         os.environ.update(HOME=str(home), TERM="xterm-256color", REX_BLOCK="", PITWALL_NOTIFY="off")
         os.environ.pop("XDG_STATE_HOME", None)
-        os.execvp(viewer_argv()[0], [*viewer_argv(), status_file(home).stem])
+        os.execv(pitwall_binary(), [str(pitwall_binary()), status_file(home).stem])
     output = b""
     deadline = time.time() + 3
     try:

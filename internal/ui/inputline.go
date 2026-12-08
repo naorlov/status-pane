@@ -255,6 +255,12 @@ func clipboardImage() ([]byte, string, bool) {
 		}
 		return image, "png", true
 	}
+	return linuxClipboardImage()
+}
+
+// linuxClipboardImage is the clipboard's image read with wl-paste or xclip: the first of
+// clipboardImageTypes it offers.
+func linuxClipboardImage() ([]byte, string, bool) {
 	var listTypes, readType []string
 	if _, err := exec.LookPath("wl-paste"); err == nil && os.Getenv("WAYLAND_DISPLAY") != "" {
 		listTypes, readType = []string{"wl-paste", "--list-types"}, []string{"wl-paste", "--type"}

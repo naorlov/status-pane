@@ -121,7 +121,7 @@ def test_queued_requests_are_handed_over_and_the_inbox_emptied(home: Path) -> No
 def test_without_a_waiter_or_the_plugin_the_turn_is_asked_to_start_the_waiter(home: Path) -> None:
     status_file(home).write_text(FINISHED_STATUS)
     transcript = claude_transcript(home, ("Write", {"file_path": str(status_file(home))}))
-    assert f"pitwall-inbox-wait {SESSION}" in claude_block_reason(run_gate(home, {"transcript_path": str(transcript)}))
+    assert f"pitwall inbox-wait {SESSION}" in claude_block_reason(run_gate(home, {"transcript_path": str(transcript)}))
 
 
 def test_a_turn_the_user_paused_from_the_pane_is_not_gated(home: Path) -> None:

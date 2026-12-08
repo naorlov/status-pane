@@ -156,7 +156,7 @@ func (Claude) TurnToolCalls(input HookInput) ([]ToolCall, bool) {
 
 func (Claude) WaiterReason(sessionID string) string {
 	return fmt.Sprintf("Nothing will wake this session when the user queues a request. Run "+
-		"`~/.claude/bin/pitwall-inbox-wait %s` with Bash and "+
+		"`~/.claude/bin/pitwall inbox-wait %s` with Bash and "+
 		"run_in_background, then finish. (Not needed once the pitwall-inbox plugin runs in this session.)", sessionID)
 }
 

@@ -66,6 +66,8 @@ type Model struct {
 	pressedLink   *pressedLink
 	pendingBell   bool
 	quitting      bool
+	// /dev-update asked for the binary to be built again, which runs once the frame is drawn.
+	pendingBuild bool
 	// What the pane shows, for the binary started again in its place by /dev-update.
 	reloadStateJSON    string
 	planWasUnderReview bool
@@ -234,12 +236,22 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.MouseMsg:
 		m.mouse(msg)
+	case builtMsg:
+		if msg.failure == nil {
+			m.reload()
+		} else {
+			m.textBox = &TextBox{"The new code fails to build", msg.failure}
+		}
 	}
 	if m.quitting {
 		return m, tea.Quit
 	}
 	m.render()
-	return m, m.bell()
+	var build tea.Cmd
+	if m.pendingBuild {
+		m.pendingBuild, build = false, buildAgain
+	}
+	return m, tea.Batch(m.bell(), build)
 }
 
 // TerminalHungUp is whether the terminal on stdin has hung up, its other end closed; a read would

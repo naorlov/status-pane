@@ -3,7 +3,12 @@ package ui
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"syscall"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 // reloadState is what the pane shows, kept across /dev-update, which restarts it on its current code.
@@ -74,4 +79,40 @@ func (m *Model) RestartIfReloadRequested() error {
 	}
 	os.Setenv(reloadStateVariable, m.reloadStateJSON)
 	return syscall.Exec(executable, os.Args, os.Environ())
+}
+
+// builtMsg is how building the pane's code again went: the build's last lines when it failed.
+type builtMsg struct{ failure []string }
+
+// CloneDir is the clone the running binary was built in, from its build/ directory; "" for a binary
+// built elsewhere.
+func CloneDir() string {
+	executable, err := os.Executable()
+	if err == nil {
+		executable, err = filepath.EvalSymlinks(executable)
+	}
+	if clone := filepath.Dir(filepath.Dir(executable)); err == nil && fileExists(filepath.Join(clone, "go.mod")) {
+		return clone
+	}
+	return ""
+}
+
+// buildAgain builds the binary again in the clone it was built in, so code that fails to build
+// leaves this one running. A binary from no clone is started again as it is.
+func buildAgain() tea.Msg {
+	clone := CloneDir()
+	if clone == "" {
+		return builtMsg{}
+	}
+	build := exec.Command("go", "build", "-o", "build/pitwall", "./cmd/pitwall")
+	build.Dir = clone
+	output, err := build.CombinedOutput()
+	if err == nil {
+		return builtMsg{}
+	}
+	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+	if len(output) == 0 {
+		lines = []string{err.Error()}
+	}
+	return builtMsg{lines[max(0, len(lines)-3):]}
 }

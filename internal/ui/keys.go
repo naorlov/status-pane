@@ -505,7 +505,7 @@ func (m *Model) run(command string) {
 		return
 	case "/dev-update":
 		m.line.Clear()
-		m.reload()
+		m.pendingBuild = true
 		return
 	case "/select":
 		m.selectingIn[m.tab] = !f.selecting
