@@ -65,3 +65,81 @@ func TestAPlansBlocksAreTheLinesThePlanViewSelects(t *testing.T) {
 		t.Fatalf("a paragraph rewrapped and changed is one block changed: %+v", got.Changes)
 	}
 }
+
+// answeredPlan is testPlan as the agent changed it for a comment: a line reworded, one removed.
+var answeredPlan = strings.Replace(strings.Replace(testPlan, "apart from the status.", "apart from the status file.", 1), "- [x] Name of the file\n", "", 1)
+
+// paneReadingAnOlderVersion is a pane with a comment on the plan that the agent has answered by changing the plan.
+func paneReadingAnOlderVersion(t *testing.T) *testPane {
+	p := paneWithPlan(t)
+	p.commentOn(2, "why apart?")
+	state.TakeInbox(p.StatusFile())
+	p.Write(p.SessionFile(".plan"), answeredPlan)
+	p.Write(p.SessionFile(".plan.answered"), "1\n")
+	return p
+}
+
+func TestTheVersionCommentedOnStaysShownWithHowManyCommentsAreAnswered(t *testing.T) {
+	p := paneWithPlan(t)
+	p.commentOn(2, "why apart?")
+	read := rounds.Read(p.SessionFile(".plan")).Held.Time.Local().Format("15:04")
+	p.WaitFor(contains("Reading the version of "+read, "0 of 1 comment answered"))
+	p.Write(p.SessionFile(".plan"), answeredPlan)
+	p.Write(p.SessionFile(".plan.answered"), "1\n")
+	text := p.WaitFor(contains("1 of 1 comment answered"))
+	if !strings.Contains(text, "apart from the status.") || strings.Contains(text, "status file") || !strings.Contains(text, "Name of the file") {
+		t.Fatalf("the version read isn't kept:\n%s", text)
+	}
+}
+
+func TestCtrlDShowsTheLatestVersionWithTheBlocksChangedSinceTheOneRead(t *testing.T) {
+	p := paneReadingAnOlderVersion(t)
+	p.Press("C-d")
+	p.WaitFor(contains("Your 1 comment changed 2 blocks", "status file."))
+	if selected := p.SelectedRow(); !strings.Contains(selected, "status file.") {
+		t.Fatalf("the first block changed isn't selected: %q", selected)
+	}
+	p.Press("Up")
+	rows := p.Rows()
+	changed := yOfRowWith(t, rows, "status file.")
+	if !strings.HasPrefix(rows[changed], "  "+ChangedBlockBar) || p.AttrOf(changed, "file.")&Reverse == 0 || p.AttrOf(changed, "Keep")&Reverse != 0 {
+		t.Fatalf("the changed line has no bar, or its changed word doesn't stand out: %q", rows[changed])
+	}
+	removed := yOfRowWith(t, rows, "‹ 1 block removed ›")
+	if !strings.Contains(rows[removed-1], "Keep every approved plan?") || p.AttrOf(removed, "‹")&Dim == 0 {
+		t.Fatalf("the removed block isn't a dim line where it was:\n%s", strings.Join(rows, "\n"))
+	}
+	if unchanged := rows[yOfRowWith(t, rows, "Keep every approved plan?")]; strings.Contains(unchanged, ChangedBlockBar) {
+		t.Fatalf("an unchanged line is marked: %q", unchanged)
+	}
+
+	p.commentOn(0, "and the status?")
+	text := p.WaitFor(contains("Reading the version of", "0 of 1 comment answered"))
+	if strings.Contains(text, ChangedBlockBar) || strings.Contains(text, "removed ›") {
+		t.Fatalf("the marks stay after the next comment:\n%s", text)
+	}
+}
+
+func TestAVersionThatKeptLittleOfTheOneReadShowsAsANewPlan(t *testing.T) {
+	p := paneWithPlan(t)
+	p.commentOn(2, "start over")
+	p.Write(p.SessionFile(".plan"), "# Another plan\n\nSomething else entirely.\n")
+	p.Press("C-d")
+	if text := p.WaitFor(contains("Rewritten after your comment", "Something else entirely.")); strings.Contains(text, ChangedBlockBar) || strings.Contains(text, "removed ›") {
+		t.Fatalf("a rewrite is marked block by block:\n%s", text)
+	}
+}
+
+func TestApprovingAnOlderVersionShowsTheLatestFirstAndEnterApprovesIt(t *testing.T) {
+	p := paneReadingAnOlderVersion(t)
+	p.Press("C-a", "Enter")
+	p.WaitFor(contains("Enter approves this version", "status file."))
+	if exists(p.SessionFile(".plan.1.approved")) {
+		t.Fatal("the older version read is approved")
+	}
+	p.Press("Enter")
+	p.WaitFor(contains("▶ The plan is approved"))
+	if p.Read(p.SessionFile(".plan.1.approved")) != answeredPlan {
+		t.Fatal("the latest version isn't the one approved")
+	}
+}

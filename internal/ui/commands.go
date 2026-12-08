@@ -206,6 +206,7 @@ var ShortcutsText = []string{
 	"Shift+↑↓    the previous or next section in a plan",
 	"Ctrl+A      approve the plan; /reject rejects it; in a draft, hand it to {agent}; in Later, the idea to a draft",
 	"Ctrl+G      a plan's thoughts, the draft it was made from, and back",
+	"Ctrl+D      in a plan you commented on, the latest version, the blocks changed since the one you read marked",
 	"In a draft  Ctrl+←→ a word, Home/End, Ctrl+W/Ctrl+K delete, Tab/Shift+Tab indent an item, Esc to the commands",
 	"Ctrl+T      the next tab: Status, Plan, Changes, Later; or ↑ from the first line, then ←→",
 	"Ctrl+R      switch the tab between selecting lines and typing requests; in Later, between the list and the input line",

@@ -5,9 +5,11 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"pitwall/internal/changes"
 	"pitwall/internal/plans"
+	"pitwall/internal/rounds"
 )
 
 type PlanRenderOptions struct {
@@ -25,6 +27,66 @@ type PlanRenderOptions struct {
 	IsDiff bool
 	// The columns the rows are wrapped to, which a table is laid out to fit; 0 draws a table at its full width.
 	Width int
+	// Marks, if set, are the blocks of a plan changed since a version the user read, marked in it.
+	Marks *PlanMarks
+}
+
+// PlanMarks are the blocks of a plan changed since a version the user read: each changed or added
+// block has a bar in the margin, the words that changed in a changed one stand out, and the blocks
+// removed show as one dim line where they were.
+type PlanMarks struct {
+	// The text each changed block had, by its text now.
+	ChangedFrom map[string]string
+	Added       map[string]bool
+	// How many blocks were removed after each block, by its text; "" for those before the first.
+	RemovedAfter map[string]int
+}
+
+// marksOf are the marks for the blocks a comparison found changed.
+func marksOf(comparison rounds.Comparison) *PlanMarks {
+	marks := &PlanMarks{map[string]string{}, map[string]bool{}, map[string]int{}}
+	for _, change := range comparison.Changes {
+		switch change.Kind {
+		case rounds.Changed:
+			marks.ChangedFrom[change.New] = change.Old
+		case rounds.Added:
+			marks.Added[change.New] = true
+		case rounds.Removed:
+			marks.RemovedAfter[change.AfterBlock]++
+		}
+	}
+	return marks
+}
+
+// removedRow is the dim line that stands for count blocks removed.
+func removedRow(count int, indent string) Row {
+	noun := "block"
+	if count > 1 {
+		noun = "blocks"
+	}
+	return Row{Text: indent + "‹ " + strconv.Itoa(count) + " " + noun + " removed ›", Attr: Dim}
+}
+
+// withChangedWords is shown, a block's text as drawn, with the words where it differs from the
+// block's old text marked; source is the block's text, and old its old text, both as the plan has them.
+func withChangedWords(shown, source, old string, inCode bool) string {
+	oldShown, _ := plans.StyleLine(old, inCode)
+	newShown, _ := plans.StyleLine(source, inCode)
+	_, spans, ok := plans.ChangedSpans(oldShown, newShown)
+	if !ok {
+		return shown
+	}
+	// What shown has before the block's own text: the indent of a nested item.
+	lead := utf8.RuneCountInString(shown) - utf8.RuneCountInString(newShown)
+	runes := []rune(shown)
+	for _, span := range slices.Backward(spans) {
+		start, end := lead+span.Start, lead+span.End
+		if start < 0 || end > len(runes) {
+			return shown
+		}
+		runes = slices.Concat(runes[:start], []rune(ChangedSpanStart), runes[start:end], []rune(ChangedSpanEnd), runes[end:])
+	}
+	return string(runes)
 }
 
 type RenderedPlan struct {
@@ -119,6 +181,9 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 		spans = plans.ChangedSpansByLine(lines)
 	}
 	currentHeading := -1
+	if options.Marks != nil && options.Marks.RemovedAfter[""] > 0 {
+		render.Rows = append(render.Rows, removedRow(options.Marks.RemovedAfter[""], ""))
+	}
 	for index, line := range visible {
 		source := line.Text
 		if strings.TrimSpace(source) == "" {
@@ -174,6 +239,14 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 			shown, attr = "  "+shown, 0
 		}
 		item := strings.TrimSpace(source)
+		marked := false
+		if options.Marks != nil {
+			old, changed := options.Marks.ChangedFrom[item]
+			marked = changed || options.Marks.Added[item]
+			if changed && grid == nil {
+				shown = withChangedWords(shown, item, old, line.InCode)
+			}
+		}
 		render.NumberedItems = append(render.NumberedItems, item)
 		indent := strings.Repeat(" ", leadingSpaces(shown)+2)
 		if len(render.SelectableLines) == render.Selected || slices.Contains(options.Mentioned, len(render.SelectableLines)) {
@@ -181,7 +254,7 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 		}
 		folded := line.isHeading && options.FoldedSections[item]
 		render.SelectableLineRows = append(render.SelectableLineRows, len(render.Rows))
-		row := Row{Text: shown, Attr: attr, PrewrappedRows: tableLines}
+		row := Row{Text: shown, Attr: attr, PrewrappedRows: tableLines, Marked: marked}
 		if options.Numbered {
 			row.Label = "@" + strconv.Itoa(len(render.NumberedItems))
 		}
@@ -204,6 +277,9 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 			// Its margin note carries the indent the comment is typed at.
 			render.Rows = append(render.Rows, Row{Label: CommentDraftLabel, MarginNote: indent})
 		}
+		if options.Marks != nil && options.Marks.RemovedAfter[item] > 0 {
+			render.Rows = append(render.Rows, removedRow(options.Marks.RemovedAfter[item], strings.Repeat(" ", leadingSpaces(shown))))
+		}
 		if folded {
 			render.Rows = append(render.Rows, Row{})
 		}
@@ -219,10 +295,10 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 	return render
 }
 
-// planHeaderRows are the line above the plan, if it has anything to say: how many of the plan's
-// Open questions are unanswered, how many comments on its lines the agent hasn't answered yet, and
-// how to approve it.
-func planHeaderRows(planText string, underReview bool, requests []request, planItems []string, width int) []HeaderRow {
+// planHeaderRows are the line above the plan, if it has anything to say: first what leads says, then
+// how many of the plan's Open questions are unanswered, how many comments on its lines the agent
+// hasn't answered yet, and how to approve it; on as many rows as that needs to fit width.
+func planHeaderRows(planText string, underReview bool, requests []request, planItems []string, leads []string, width int) []HeaderRow {
 	counted := func(count int, noun string) []string {
 		switch {
 		case count == 0:
@@ -245,12 +321,22 @@ func planHeaderRows(planText string, underReview bool, requests []request, planI
 			}
 		}
 	}
-	parts := append(counted(unanswered, "unanswered question"), counted(comments, "open comment")...)
+	parts := slices.Concat(leads, counted(unanswered, "unanswered question"), counted(comments, "open comment"))
 	if underReview {
 		parts = append(parts, "Ctrl+A to approve")
 	}
 	if len(parts) == 0 {
 		return nil
 	}
-	return []HeaderRow{{{strings.Repeat(" ", LabelGutterWidth) + strings.Join(parts, " · "), Bold}}, {{strings.Repeat("─", width), Dim}}}
+	indent := strings.Repeat(" ", LabelGutterWidth)
+	rows := []HeaderRow{{{indent + parts[0], Bold}}}
+	for _, part := range parts[1:] {
+		last := &rows[len(rows)-1][0]
+		if DisplayWidth(last.Text+" · "+part) > width {
+			rows = append(rows, HeaderRow{{indent + part, Bold}})
+		} else {
+			last.Text += " · " + part
+		}
+	}
+	return rows
 }

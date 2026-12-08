@@ -34,9 +34,21 @@ func (r Round) Waiting() bool    { return r.Start == nil }
 func (r Round) Answering() bool  { return r.Start != nil && r.Result == nil }
 func (r Round) IsAnswered() bool { return r.Result != nil }
 
-// Rounds are a plan's rounds, oldest first.
+// Version is a text of the plan and when it was taken.
+type Version struct {
+	Text string    `json:"text"`
+	Time time.Time `json:"time"`
+}
+
+// Rounds are a plan's rounds, oldest first, and the versions the Plan tab shows them against.
 type Rounds struct {
 	Rounds []Round `json:"rounds"`
+	// Held is the version the user reads and comments on, held from their first comment until they
+	// look at the changes; nil while the Plan tab follows the plan as it changes.
+	Held *Version `json:"held,omitempty"`
+	// MarksSince is the version the user read before they looked at the changes: the plan shown marks
+	// the blocks changed since, until their next comment holds a new version.
+	MarksSince *Version `json:"marksSince,omitempty"`
 }
 
 // File is where a plan's rounds are kept.
@@ -96,16 +108,20 @@ func NumberOf(request string) (int, string, bool) {
 	return n, request[match[1]:], true
 }
 
-// Queue adds a comment on the plan as the last round, to be handed over in its turn. Its number is
-// one no round has had in the session, earlier plans' included, so a mark left in the answered file
-// never answers it.
-func (r *Rounds) Queue(comment, block string, answered map[int]bool, now time.Time) Round {
+// Queue adds a comment on the plan as the last round, to be handed over in its turn. The first
+// comment on a version holds it: shown is the plan's text the user read and commented on. Its number
+// is one no round has had in the session, earlier plans' included, so a mark left in the answered
+// file never answers it.
+func (r *Rounds) Queue(comment, block, shown string, answered map[int]bool, now time.Time) Round {
 	number := 1
 	for _, round := range r.Rounds {
 		number = max(number, round.Number+1)
 	}
 	for n := range answered {
 		number = max(number, n+1)
+	}
+	if r.Held == nil {
+		r.Held, r.MarksSince = &Version{shown, now}, nil
 	}
 	round := Round{Number: number, Comment: comment, Block: block, Written: now}
 	r.Rounds = append(r.Rounds, round)
@@ -146,4 +162,31 @@ func (r Rounds) Waiting() []Round {
 		}
 	}
 	return found
+}
+
+// SinceRead are the rounds written on the version held, or on the one the marks are since: those
+// the Plan tab's header counts.
+func (r Rounds) SinceRead() []Round {
+	read := r.Held
+	if read == nil {
+		read = r.MarksSince
+	}
+	if read == nil {
+		return nil
+	}
+	var found []Round
+	for _, round := range r.Rounds {
+		if !round.Written.Before(read.Time) {
+			found = append(found, round)
+		}
+	}
+	return found
+}
+
+// LookAtChanges lets go of the version held: the plan shows as it is now, the blocks changed since
+// the version read marked.
+func (r *Rounds) LookAtChanges() {
+	if r.Held != nil {
+		r.MarksSince, r.Held = r.Held, nil
+	}
 }

@@ -23,6 +23,8 @@ type BlockChange struct {
 	// The new block's index, for an added or changed one; for a removed one, the index of the new
 	// block it was after, -1 at the start.
 	NewIndex int
+	// For a removed block, the text of the new block it was after, "" at the start.
+	AfterBlock string
 }
 
 // Comparison is what changed between two versions of a plan, the changes in the new version's order,
@@ -122,7 +124,11 @@ func Compare(oldBlocks, newBlocks []string) Comparison {
 	}
 	removed := func(after int) {
 		for _, block := range removedAfter[after] {
-			comparison.Changes = append(comparison.Changes, BlockChange{Kind: Removed, Old: block, NewIndex: after})
+			change := BlockChange{Kind: Removed, Old: block, NewIndex: after}
+			if after >= 0 {
+				change.AfterBlock = newBlocks[after]
+			}
+			comparison.Changes = append(comparison.Changes, change)
 		}
 	}
 	removed(-1)

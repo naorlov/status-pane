@@ -78,7 +78,10 @@ func (m *Model) readPlanFiles(f *frame, planFiles []string) {
 func (m *Model) readPlanText(f *frame) string {
 	agentName := m.agent.AgentName()
 	text := strings.ReplaceAll(NewPlanPrompt, "{agent}", agentName)
-	if data, err := os.ReadFile(f.shownTextFile); err == nil {
+	if held := f.planRounds.Held; held != nil && m.planUnderReviewShown(f) {
+		// The version the user is reading and commenting on, until they look at the changes.
+		text = held.Text
+	} else if data, err := os.ReadFile(f.shownTextFile); err == nil {
 		text = string(data)
 	} else if f.planDraftShown {
 		text = ""
@@ -177,7 +180,12 @@ func (m *Model) planHeaderLine(f *frame, document string, requests []request) []
 	for _, quote := range m.line.ShortQuotes {
 		planItems = append(planItems, quote)
 	}
-	return planHeaderRows(document, f.planUnderReview && f.shownPlanFile == f.planFile, requests, planItems, UsableWidth(m.width)-1)
+	roundsParts := m.roundsHeaderParts(f)
+	if roundsParts != nil {
+		// Counted as answered or not there, not as open comments.
+		requests = nil
+	}
+	return planHeaderRows(document, f.planUnderReview && f.shownPlanFile == f.planFile, requests, planItems, roundsParts, UsableWidth(m.width)-1)
 }
 
 // planTitleState is what goes before the plan's title: the state of the plan, or of the text shown in its place.

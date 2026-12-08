@@ -10,6 +10,8 @@ import (
 const (
 	// Columns at the pane's left edge for an item's @N label, kept blank while items are unlabelled.
 	LabelGutterWidth = 4
+	// ChangedBlockBar marks, in the gutter, a block of the plan changed since the version the user read.
+	ChangedBlockBar = "▎"
 	// Columns at the pane's right edge for a margin note, kept blank when there is none.
 	RightMarginWidth = 4
 	// An item's mark and the space after it.
@@ -279,6 +281,8 @@ func Draw(screen *Screen, body []Row, bottom []BottomRow, scroll int, headerRows
 		}
 		if row.Label != "" {
 			screen.AddStr(y, options.ListWidth, rightJustify(row.Label, LabelGutterWidth-1), Pair(ItemNumberColor))
+		} else if row.Marked {
+			screen.AddStr(y, options.ListWidth, rightJustify(ChangedBlockBar, LabelGutterWidth-1), Pair(AddedColor))
 		}
 		drawMarginNote(screen, y, row.MarginNote, Dim)
 	}

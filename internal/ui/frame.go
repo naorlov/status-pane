@@ -250,6 +250,9 @@ func (m *Model) render() {
 		}
 	}
 	m.planWasUnderReview = f.planUnderReview
+	if f.planUnderReview {
+		f.planRounds = m.handOverPlanComments(f.planFile)
+	}
 
 	sessionChanges := m.changes.Snapshot()
 	if sessionChanges.LatestCwd != "" {
@@ -296,9 +299,6 @@ func (m *Model) render() {
 		f.document = &text
 	}
 
-	if f.planUnderReview {
-		f.planRounds = m.handOverPlanComments(f.planFile)
-	}
 	f.queued = readLines(m.line.Inbox)
 	// Requests delivered to the agent stay shown until it rewrites the status after them.
 	deliveredFile := state.WithSuffix(m.path, ".delivered")
@@ -307,11 +307,16 @@ func (m *Model) render() {
 	}
 	// A ✓ in the right margin says the agent has the request, like a read receipt.
 	var requests []request
+	// A comment on the plan is shown without the number the agent marks it answered by.
+	withoutRoundNumber := func(text string) string {
+		_, comment, _ := rounds.NumberOf(text)
+		return comment
+	}
 	for _, text := range readLines(deliveredFile) {
-		requests = append(requests, request{text, "▷", Pair(QueuedColor) | Dim, "✓"})
+		requests = append(requests, request{withoutRoundNumber(text), "▷", Pair(QueuedColor) | Dim, "✓"})
 	}
 	for _, text := range f.queued {
-		requests = append(requests, request{text, "▶", Pair(QueuedColor), ""})
+		requests = append(requests, request{withoutRoundNumber(text), "▶", Pair(QueuedColor), ""})
 	}
 	// The comments on the plan the pane hasn't handed over yet, as queued as those in the inbox.
 	for _, round := range f.planRounds.Waiting() {
@@ -403,6 +408,10 @@ func (m *Model) render() {
 				}
 			}
 		}
+		var marks *PlanMarks
+		if changes := m.planChangesSinceRead(&f); changes != nil && !changes.Rewrite() {
+			marks = marksOf(*changes)
+		}
 		renderPlan := func() RenderedPlan {
 			selected := -1
 			if f.selecting && !m.tabsFocused {
@@ -411,6 +420,7 @@ func (m *Model) render() {
 			return RenderPlan(*f.document, slices.Clone(f.render.NumberedItems), PlanRenderOptions{
 				Numbered: f.numbered, RequestLinesByItem: requestLinesByItem, Selected: selected, Mentioned: mentioned, FoldedSections: folded,
 				PlainSubheadings: tab == "Changes" && m.openedChange == nil, IsDiff: tab == "Changes", Width: width - f.left - LabelGutterWidth,
+				Marks: marks,
 			})
 		}
 		f.plan = renderPlan()
@@ -638,12 +648,11 @@ func (m *Model) render() {
 	case tab == "Replies":
 	case f.document != nil:
 		headerLineRows = m.planHeaderLine(&f, *f.document, requests)
-		headerLineRows = headerLineRows[:min(len(headerLineRows), 1)]
 	}
 	// What the tab shown says goes beside the tabs, or under them when the two don't fit on one line.
 	// The divider closes the tabs even with nothing beside them.
 	tabs = append(tabs, Segment{tabDivider, Dim})
-	if len(headerLineRows) > 0 {
+	if len(headerLineRows) == 1 {
 		viewLine := Segment{strings.TrimSpace(headerLineRows[0][0].Text), headerLineRows[0][0].Attr}
 		used := DisplayWidth(viewLine.Text)
 		for _, segment := range tabs {

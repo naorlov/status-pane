@@ -2,6 +2,8 @@ package ui
 
 import (
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"pitwall/internal/plans"
@@ -12,7 +14,7 @@ import (
 // the pane to hand over in its turn, and says whether it did.
 func (m *Model) queuePlanComment(sent string) bool {
 	f := &m.frame
-	if m.tab != "Plan" || f.document == nil || !f.planUnderReview || f.shownPlanFile != f.planFile || m.thoughtsShownFor != "" {
+	if !m.planUnderReviewShown(f) || f.document == nil {
 		return false
 	}
 	block := commentedBlock(sent, f.plan.SelectableLines)
@@ -20,7 +22,7 @@ func (m *Model) queuePlanComment(sent string) bool {
 		return false
 	}
 	r := rounds.Read(f.planFile)
-	r.Queue(sent, block, rounds.Answered(m.path), m.now())
+	r.Queue(sent, block, *f.document, rounds.Answered(m.path), m.now())
 	return r.Write(f.planFile) == nil
 }
 
@@ -90,4 +92,106 @@ func planBlocks(text string) []string {
 // comparePlans finds the blocks added, removed and changed from one version of a plan to another.
 func comparePlans(old, new string) rounds.Comparison {
 	return rounds.Compare(planBlocks(old), planBlocks(new))
+}
+
+// planUnderReviewShown is whether the Plan tab shows the plan under review itself, rather than a
+// draft, its thoughts or a decided plan.
+func (m *Model) planUnderReviewShown(f *frame) bool {
+	return m.tab == "Plan" && f.planUnderReview && f.shownTextFile == f.planFile
+}
+
+// readingOlderVersion is whether the Plan tab holds a version of the plan under review that the
+// agent has changed since.
+func (m *Model) readingOlderVersion() bool {
+	f := &m.frame
+	if !m.planUnderReviewShown(f) || f.planRounds.Held == nil {
+		return false
+	}
+	text, err := os.ReadFile(f.planFile)
+	return err == nil && string(text) != f.planRounds.Held.Text
+}
+
+// lookAtChanges lets go of the version of the plan under review held: the Plan tab shows the plan
+// as it is now, every block changed since the version read marked, the first of them selected.
+func (m *Model) lookAtChanges() {
+	f := &m.frame
+	r := rounds.Read(f.planFile)
+	if r.Held == nil {
+		return
+	}
+	if text, err := os.ReadFile(f.planFile); err == nil {
+		for _, change := range comparePlans(r.Held.Text, string(text)).Changes {
+			if change.Kind != rounds.Removed {
+				m.pendingSelectedLine = change.New
+				break
+			}
+		}
+	}
+	r.LookAtChanges()
+	r.Write(f.planFile)
+}
+
+// comparedPlans keeps the last comparison of two versions of a plan, which the marks drawn each frame use.
+type comparedPlans struct {
+	old, new   string
+	comparison rounds.Comparison
+}
+
+// planChangesSinceRead are the blocks of the plan under review changed since the version the user
+// read, once they have looked at the changes; nil while a version is held, or none was.
+func (m *Model) planChangesSinceRead(f *frame) *rounds.Comparison {
+	since := f.planRounds.MarksSince
+	if !m.planUnderReviewShown(f) || f.document == nil || since == nil || f.planRounds.Held != nil {
+		return nil
+	}
+	if m.comparedPlans.old != since.Text || m.comparedPlans.new != *f.document {
+		m.comparedPlans = comparedPlans{since.Text, *f.document, comparePlans(since.Text, *f.document)}
+	}
+	return &m.comparedPlans.comparison
+}
+
+func countPhrase(count int, noun string) string {
+	if count != 1 {
+		noun += "s"
+	}
+	return strconv.Itoa(count) + " " + noun
+}
+
+// roundsHeaderParts are what the header of the plan under review says of the comments on it: the
+// version read and how many of the comments on it are answered; or, once the changes are looked at,
+// what the comments changed.
+func (m *Model) roundsHeaderParts(f *frame) []string {
+	r := f.planRounds
+	if !m.planUnderReviewShown(f) {
+		return nil
+	}
+	comments := r.SinceRead()
+	if r.Held != nil {
+		answered := 0
+		for _, round := range comments {
+			if round.IsAnswered() {
+				answered++
+			}
+		}
+		return []string{
+			"Reading the version of " + r.Held.Time.Local().Format("15:04"),
+			strconv.Itoa(answered) + " of " + countPhrase(len(comments), "comment") + " answered",
+			"Ctrl+D shows the changes",
+		}
+	}
+	changes := m.planChangesSinceRead(f)
+	if changes == nil {
+		return nil
+	}
+	parts := []string{"Your " + countPhrase(len(comments), "comment") + " changed " + countPhrase(len(changes.Changes), "block")}
+	if changes.Rewrite() {
+		parts[0] = "Rewritten after your comment"
+		if len(comments) != 1 {
+			parts[0] += "s"
+		}
+	}
+	if strings.HasPrefix(m.line.Draft, "/approve") {
+		parts = append(parts, "Enter approves this version")
+	}
+	return parts
 }

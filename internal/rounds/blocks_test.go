@@ -17,7 +17,7 @@ func TestBlocksAreAddedRemovedOrChangedWhenMostOfThemStays(t *testing.T) {
 	new := []string{"# Plan", "Keep the plan apart from the status file.", "## Open questions", "- [x] Keep every approved plan?", "- [ ] Name the file?"}
 	want := []BlockChange{
 		{Kind: Changed, Old: "Keep the plan apart from the status.", New: "Keep the plan apart from the status file.", NewIndex: 1},
-		{Kind: Removed, Old: "Drop the old pane.", NewIndex: 1},
+		{Kind: Removed, Old: "Drop the old pane.", NewIndex: 1, AfterBlock: "Keep the plan apart from the status file."},
 		{Kind: Changed, Old: "- [ ] Keep every approved plan?", New: "- [x] Keep every approved plan?", NewIndex: 3},
 		{Kind: Added, New: "- [ ] Name the file?", NewIndex: 4},
 	}
@@ -32,7 +32,7 @@ func TestBlocksAreAddedRemovedOrChangedWhenMostOfThemStays(t *testing.T) {
 
 func TestABlockThatKeptLittleIsRemovedAndAnotherAdded(t *testing.T) {
 	got := Compare([]string{"# Plan", "Use a queue of comments."}, []string{"# Plan", "Hand every comment over at once."})
-	want := []BlockChange{{Kind: Removed, Old: "Use a queue of comments.", NewIndex: 0}, {Kind: Added, New: "Hand every comment over at once.", NewIndex: 1}}
+	want := []BlockChange{{Kind: Removed, Old: "Use a queue of comments.", NewIndex: 0, AfterBlock: "# Plan"}, {Kind: Added, New: "Hand every comment over at once.", NewIndex: 1}}
 	if !reflect.DeepEqual(got.Changes, want) {
 		t.Fatalf("Compare = %+v", got.Changes)
 	}
@@ -40,7 +40,7 @@ func TestABlockThatKeptLittleIsRemovedAndAnotherAdded(t *testing.T) {
 
 func TestTheSameTextTwiceIsMatchedOnceEach(t *testing.T) {
 	got := Compare([]string{"- [ ] TBD", "- [ ] TBD"}, []string{"- [ ] TBD"})
-	if want := []BlockChange{{Kind: Removed, Old: "- [ ] TBD", NewIndex: 0}}; !reflect.DeepEqual(got.Changes, want) {
+	if want := []BlockChange{{Kind: Removed, Old: "- [ ] TBD", NewIndex: 0, AfterBlock: "- [ ] TBD"}}; !reflect.DeepEqual(got.Changes, want) {
 		t.Fatalf("Compare = %+v", got.Changes)
 	}
 }

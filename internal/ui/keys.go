@@ -106,6 +106,8 @@ func (m *Model) press(key Key) {
 		}
 		m.line.Set("/ready", len("/ready"))
 		m.commandChoice = 0
+	case key.Is("ctrl+d") && m.planUnderReviewShown(f) && f.planRounds.Held != nil:
+		m.lookAtChanges()
 	case key.Is("ctrl+g") && f.hasThoughts:
 		m.toggleThoughts()
 	case m.tabsFocused && key.Is("left", "right"):
@@ -509,6 +511,12 @@ func (m *Model) run(command string) {
 	_, note, _ := strings.Cut(m.line.Draft, " ")
 	note = strings.TrimSpace(note)
 	typed := strings.TrimSpace(m.line.Draft)
+	if command == "/approve" && m.readingOlderVersion() {
+		// Approved while reading a version the agent has changed since: the latest shows first, its
+		// changes marked, and the line stays for Enter to approve it.
+		m.lookAtChanges()
+		return
+	}
 	switch command {
 	case "/edit":
 		m.line.Draft, m.line.Cursor = "", 0

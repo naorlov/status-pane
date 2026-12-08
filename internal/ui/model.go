@@ -87,6 +87,8 @@ type Model struct {
 
 	// The plan's text as last read, kept while an @ is being typed; nil outside the Plan tab.
 	planText *string
+	// The last two versions of the plan under review compared, for the marks of the blocks changed.
+	comparedPlans comparedPlans
 	// The selected line of the text a tab other than Status shows, by its index among the lines that can be selected.
 	selected int
 	// The plan headings whose sections ← folded, by their text.

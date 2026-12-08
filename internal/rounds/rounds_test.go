@@ -10,8 +10,11 @@ import (
 func TestCommentsAreHandedOverOneAtATimeTheNextOnceTheLastIsMarkedAnswered(t *testing.T) {
 	now := time.Date(2026, 12, 9, 1, 17, 0, 0, time.UTC)
 	var r Rounds
-	r.Queue(`@3 ("Step one") shorter`, "Step one", nil, now)
-	r.Queue(`@4 ("Step two") drop it`, "Step two", nil, now.Add(time.Second))
+	r.Queue(`@3 ("Step one") shorter`, "Step one", "v1", nil, now)
+	r.Queue(`@4 ("Step two") drop it`, "Step two", "v2", nil, now.Add(time.Second))
+	if r.Held == nil || r.Held.Text != "v1" {
+		t.Fatalf("the first comment holds the version read, the next doesn't: %+v", r.Held)
+	}
 	next, changed := r.Advance("v1", nil, now)
 	if next == nil || next.Number != 1 || !changed || *next.Start != "v1" {
 		t.Fatalf("the first comment is handed over: %+v", next)
@@ -31,12 +34,33 @@ func TestCommentsAreHandedOverOneAtATimeTheNextOnceTheLastIsMarkedAnswered(t *te
 	}
 }
 
+func TestLookingAtTheChangesLetsGoOfTheVersionHeldAndTheNextCommentHoldsANewOne(t *testing.T) {
+	now := time.Date(2026, 12, 9, 1, 17, 0, 0, time.UTC)
+	var r Rounds
+	r.Queue("a", "A", "v1", nil, now)
+	r.Queue("b", "B", "v2", nil, now)
+	r.LookAtChanges()
+	if r.Held != nil || r.MarksSince == nil || r.MarksSince.Text != "v1" {
+		t.Fatalf("after looking: held %+v, marks since %+v", r.Held, r.MarksSince)
+	}
+	if got := len(r.SinceRead()); got != 2 {
+		t.Fatalf("the marks count the comments on the version read: %d", got)
+	}
+	r.Queue("c", "C", "v3", nil, now.Add(time.Minute))
+	if r.Held == nil || r.Held.Text != "v3" || r.MarksSince != nil {
+		t.Fatalf("the next comment holds the plan as shown: held %+v, marks since %+v", r.Held, r.MarksSince)
+	}
+	if got := r.SinceRead(); len(got) != 1 || got[0].Comment != "c" {
+		t.Fatalf("SinceRead = %+v", got)
+	}
+}
+
 func TestRoundsAndAnsweredMarksAreReadFromTheirFiles(t *testing.T) {
 	dir := t.TempDir()
 	statusFile := filepath.Join(dir, "s.md")
 	planFile := filepath.Join(dir, "s.plan")
 	var r Rounds
-	r.Queue("a", "A", nil, time.Now())
+	r.Queue("a", "A", "v1", nil, time.Now())
 	if err := r.Write(planFile); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +78,7 @@ func TestRoundsAndAnsweredMarksAreReadFromTheirFiles(t *testing.T) {
 	if !answered[1] || !answered[3] || len(answered) != 2 {
 		t.Fatalf("Answered = %v", answered)
 	}
-	if round := (&Rounds{}).Queue("b", "B", answered, time.Now()); round.Number != 4 {
+	if round := (&Rounds{}).Queue("b", "B", "v1", answered, time.Now()); round.Number != 4 {
 		t.Fatalf("a new plan's first comment is numbered %d, which a mark left for an earlier plan answers", round.Number)
 	}
 }
