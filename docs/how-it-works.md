@@ -152,7 +152,11 @@ With selection on (Ctrl+R, `/select`, or `PITWALL_SELECTION=on`), `main()` keeps
 
 ### Tabs
 
-`tab_bar()` draws the top line, Status, Plan and Changes, and returns where each tab sits so a click on row 0 can open it; `draw()` takes a header row as a list of segments, each with its own attributes. Which tab is shown is `plan_shown` and `changes_shown`; Ctrl+T steps from the one shown to the next. A rule follows the header in every tab.
+`tab_bar()` draws the top line, Status, Plan, Changes and Later, and returns where each tab sits so a click on row 0 can open it; `draw()` takes a header row as a list of segments, each with its own attributes. Which tab is shown is `plan_shown`, `changes_shown` and `later_shown`; Ctrl+T steps from the one shown to the next. A rule follows the header in every tab.
+
+### Later tab
+
+`repo_ideas_dir()` names the list after the main worktree of the session's working directory, from `git rev-parse --git-common-dir`, so every worktree of a repo shares it; the working directory comes from `SessionChanges`, which reads it from either agent's records. `IdeasEditor` is a `DraftEditor` whose lines show each idea's file through `idea_editor_lines()`, its first line as a `- ` bullet and the rest indented. `save()` cuts the lines into ideas with `idea_blocks()` and matches them to the ideas as last saved with `difflib`, so an edit rewrites only its own idea's file, a bullet with new text gets a file from `add_idea()`, named by the time and created without overwriting, and an emptied or merged idea's file goes to `dropped/` through `drop_idea()`. `read_if_changed()` compares `ideas_listing()`, each file's name and mtime, with the one last read or written, and reads the list again when another writer changed it, the caret staying on its idea. Ctrl+A renames the caret's idea to the next `<id>.plan.draft.<n>` and writes the idea's name beside it in `<draft>.idea`, by which `/discard` and `/stash` put it back under that name; `/ready` forgets it. `move_to_unused_name()` does every move, so none replaces a file. Drafts in Claude Code's old `plan-drafts/` move into the list once per project the pane sees.
 
 ### Changes tab
 

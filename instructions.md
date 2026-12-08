@@ -68,6 +68,12 @@ comment on that file, commit, file in a commit, set of uncommitted changes or re
 while it was shown; act on it as on any other request. A `:<line> ("text")` after the path names a line of it: go by the quoted text,
 since the file may have changed since; `(old)` marks a line number in the version before the commit.
 
+When the user puts something off for later, write it as a new file in the repo's Later list, which the
+pane's Later tab shows: `~/.local/state/pitwall/later/<repo path>/` (under `$XDG_STATE_HOME/pitwall/` when
+that is set), `<repo path>` being the main worktree's absolute path with each `/` as `-`. Name it
+`<YYYY-MM-DD-HHMMSS>.md`, and write the idea as its first line and any details under it, as plain text.
+Never edit or overwrite a file already there.
+
 In Claude Code, your session id is `$CLAUDE_CODE_SESSION_ID`. Requests reach you through the
 pitwall-inbox plugin, `pitwall-inbox-wait` or the pitwall-gate hook. Without the plugin, keep
 `~/.claude/bin/pitwall-inbox-wait <session id>` running with Bash `run_in_background` to be woken

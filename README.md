@@ -168,8 +168,8 @@ Type `/approve`, or press Ctrl+A and Enter, to approve the plan: words after the
 agent with the approval. The pane renames the plan to `<session id>.plan.<n>.approved`, numbered so
 no decided plan replaces another, tells the agent to implement it and shows the status again. The
 session's plans are listed beside the plan, under a `+ New plan` row and the session's drafts (`✎`), the one
-under review first, then the decided ones, newest first, each name wrapped to show in full, and last, under
-`Stashed`, the drafts stashed in the project; ← moves to the list, and a click, → or Enter opens one. On a
+under review first, then the decided ones, newest first, each name wrapped to show in full; ← moves to the
+list, and a click, → or Enter opens one. On a
 pane too narrow for the list beside, ← or a click on ◀ shows it in place of the plan. A paragraph or list item
 wrapped over several lines of the file shows, and is selected and quoted, as one line.
 
@@ -189,15 +189,25 @@ it to the agent, which writes a plan for review from it. The Plan tab then shows
 `<session id>.plan.thoughts`, and moves with the plan when it is decided. While that file holds another plan's
 thoughts, that plan under review or still being written, the draft stays where it is and the agent asks which
 goes first. Ctrl+G or `/thoughts` shows a
-plan's thoughts in its place, and again goes back. `/discard` deletes the draft; `/stash` moves it to
-`plan-drafts/<n>.md` in the project's directory under `~/.claude/projects`, where every session of the
-project lists it. On a plan under review made from a draft, `/stash` stashes its thoughts the same way and
+plan's thoughts in its place, and again goes back. `/discard` deletes the draft; `/stash` moves it into the
+Later list, below. On a plan under review made from a draft, `/stash` moves its thoughts there the same way and
 withdraws the plan: it is kept as `<session id>.plan.<n>.rejected`, and the agent is told not to implement it.
 
-The top line holds three tabs, Status, Plan and Changes, the one shown underlined, each with how many
+The Later tab holds ideas put off for later in the session's repo, the same list in every session of it,
+whichever agent runs it. It is edited as a draft is, saved as you type, but shown as a bullet list: Enter
+starts the next idea, and Tab makes a line a detail of the idea above, indented under it. Underneath, each
+idea is a plain-text file of its own in `~/.local/state/pitwall/later/<repo path>/`, the main worktree's
+path with each `/` as `-`, its first line the idea: an edit rewrites only that idea's file, so one the agent
+adds meanwhile, as the instructions tell it to when you put something off, is never overwritten, and shows
+as soon as it lands. Emptying an idea's line, or `/drop`, moves its file to `dropped/`. Ctrl+A moves the
+idea at the caret into a new draft in the Plan tab, and `/discard` there puts it back. The first time the
+pane opens a Claude Code session, the drafts an older pitwall stashed in the project's `plan-drafts/` move
+into the list.
+
+The top line holds four tabs, Status, Plan, Changes and Later, the one shown underlined, each with how many
 things wait in it: questions in the status, open questions in the plan, comments on the changes.
-Ctrl+T moves to the next tab, round from the last; a click on a tab, or `/status`, `/plan` or
-`/changes`, goes straight to it. In select mode, ↑ from the first line selects the tabs: ←→ show
+Ctrl+T moves to the next tab, round from the last; a click on a tab, or `/status`, `/plan`, `/changes` or
+`/later`, goes straight to it. In select mode, ↑ from the first line selects the tabs: ←→ show
 the one before or after, and ↓ or Enter go back to its lines. The Plan tab is there even before there is a plan. Typing `/` lists the commands that apply, as in Claude Code: ↑/↓ choose, Tab completes, Enter
 runs. `/help` and `/shortcuts`, in the status view too, show what the pane does and its keys in a box
 that any key closes.
