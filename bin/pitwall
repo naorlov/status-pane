@@ -513,7 +513,8 @@ class SessionChanges:
         for root, timestamp in first_touch_by_root.items():
             if str(root) not in starts:
                 # HEAD as it was when the session first touched the repo, from the reflog.
-                when = datetime.fromisoformat(timestamp).strftime("%Y-%m-%d %H:%M:%S %z") if timestamp else "now"
+                # Before 3.11, fromisoformat takes no Z, which the agents' timestamps end with.
+                when = datetime.fromisoformat(timestamp.replace("Z", "+00:00")).strftime("%Y-%m-%d %H:%M:%S %z") if timestamp else "now"
                 start = git(root, "rev-parse", "--verify", "-q", f"HEAD@{{{when}}}").strip() or git(root, "rev-parse", "HEAD").strip()
                 starts[str(root)] = start
                 repos_file.write_text(json.dumps(starts, indent=1))
@@ -1047,7 +1048,7 @@ def idea_editor_lines(text: str) -> list[str]:
     details = sources[first + 1 :]
     while details and not details[-1].strip():
         details.pop()
-    return [f"- {re.sub(r'^#+\s+', '', sources[first].strip())}"] + [f"  {source}" if source.strip() else "" for source in details]
+    return ["- " + re.sub(r"^#+\s+", "", sources[first].strip())] + [f"  {source}" if source.strip() else "" for source in details]
 
 
 def idea_blocks(lines: list[str]) -> list[tuple[int, list[str]]]:
