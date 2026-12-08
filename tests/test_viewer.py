@@ -716,15 +716,22 @@ def fake_command(home: Path, name: str, script: str) -> None:
     command.chmod(0o755)
 
 
+# What a pane needs to read the fake clipboard on Linux, where wl-paste reads it only under Wayland.
+CLIPBOARD_ENV = "REX_BLOCK= WAYLAND_DISPLAY=wayland-0"
+
+
 def fake_clipboard(home: Path, image: bytes | None) -> None:
-    """An osascript that prints ``image`` as AppleScript prints PNG data, or fails as with no image on the clipboard."""
+    """A clipboard holding the PNG ``image``, or none: osascript printing it as AppleScript prints PNG data, or
+    failing; and wl-paste offering it, or only text."""
     fake_command(home, "osascript", f"echo '«data PNGf{image.hex().upper()}»'" if image else "exit 1")
+    octal = "".join(f"\\{byte:03o}" for byte in image or b"")
+    fake_command(home, "wl-paste", f'if [ "$1" = --list-types ]; then echo {"image/png" if image else "text/plain"}; else printf \'{octal}\'; fi')
 
 
 def test_ctrl_v_pastes_the_clipboard_image_and_sends_its_path(home: Path) -> None:
     write_steps(home, 2)
     fake_clipboard(home, b"\x89PNG fake")
-    pane = Pane(home)
+    pane = Pane(home, extra_env=CLIPBOARD_ENV)
     try:
         pane.type("look at ")
         pane.press("C-v")
