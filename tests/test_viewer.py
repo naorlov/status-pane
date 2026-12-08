@@ -2368,7 +2368,7 @@ def test_update_pulls_the_clone_the_viewer_runs_from_and_installs_it(tmp_path: P
 
     upstream, clone = tmp_path / "upstream", tmp_path / "clone"
     (upstream / "bin").mkdir(parents=True)
-    for name in ("bin/pitwall", "bin/pitwall-inbox-wait", "hooks/pitwall-gate.py", "install.sh", "instructions.md", "go.mod"):
+    for name in ("bin/pitwall", "bin/pitwall-inbox-wait", "hooks/pitwall-gate.py", "install.sh", "instructions.md", "go.mod", "go.sum"):
         (upstream / name).parent.mkdir(exist_ok=True)
         (upstream / name).write_bytes((VIEWER.parent.parent / name).read_bytes())
     for name in ("cmd", "internal"):
