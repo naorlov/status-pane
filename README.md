@@ -144,6 +144,12 @@ a commit to the commits, then to the status.
 
 In the plan and the changes, a click selects a line; a click on a selected commit opens it.
 
+A web link anywhere in the pane is underlined, and a click on it opens it in the browser, even
+when it wraps onto more rows: each row opens the whole link. In a draft or the Later tab a click
+places the caret, so a link can still be edited. Where the pane runs over SSH, or on Linux with
+no display, a click doesn't open links; Cmd+click, or the terminal's own link click, opens them
+in a terminal that supports OSC 8 hyperlinks, as Rex, iTerm2, kitty, WezTerm and Ghostty do.
+
 Comments on the changes show only in the Changes tab. `/review-in-status`, or
 `PITWALL_REVIEW_IN_STATUS=on`, shows them in the status too, under a Review heading after the
 steps, grouped by the file or commit they are on, until Claude has them.

@@ -7,14 +7,18 @@ from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
+import fcntl
 import json
 import os
 import pty
 import re
 import shlex
+import select
 import signal
+import struct
 import subprocess
 import sys
+import termios
 import time
 import uuid
 from pathlib import Path
@@ -2558,3 +2562,97 @@ def test_help_prints_how_to_run_it_and_an_unknown_option_is_refused_rather_than_
     assert shown.returncode == 0 and shown.stdout.startswith("usage: pitwall [<session id>]")
     refused = subprocess.run([sys.executable, str(VIEWER), "--kimi"], capture_output=True, text=True)
     assert refused.returncode == 2 and refused.stderr.startswith("pitwall: unknown option --kimi")
+
+
+LONG_URL = "https://example.com/pulls/new/fix/a-branch-whose-name-is-far-too-long-for-one-row"
+SHORT_URL = "https://example.org/x"
+
+
+def write_status_with_urls(home: Path) -> None:
+    status_file(home).write_text(f"# Goal\nTest\n\n# Waiting on you\n- Merge it: {LONG_URL}\n\n# Steps\n- [>] Step 0, see {SHORT_URL}.\n")
+
+
+def fake_openers(home: Path) -> Path:
+    """open and xdg-open, first on the pane's PATH, each writing the URL it was given to a file."""
+    opened = home / "opened"
+    (home / "bin").mkdir(exist_ok=True)
+    for name in ("open", "xdg-open"):
+        script = home / "bin" / name
+        script.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$1\" >> {shlex.quote(str(opened))}\n")
+        script.chmod(0o755)
+    return opened
+
+
+def click_at(row: int, column: int) -> str:
+    return f"\x1b[<0;{column + 1};{row + 1}M\x1b[<0;{column + 1};{row + 1}m"
+
+
+def test_a_click_on_either_row_of_a_wrapped_url_opens_the_whole_url_and_a_click_beside_it_opens_nothing(home: Path) -> None:
+    write_status_with_urls(home)
+    opened = fake_openers(home)
+    pane = Pane(home, extra_env="REX_BLOCK= SSH_CONNECTION= DISPLAY=:0")
+    try:
+        rows = pane.wait_for(lambda text: "https://" in text).splitlines()
+        first = next(y for y, row in enumerate(rows) if LONG_URL[:20] in row)
+        assert LONG_URL not in rows[first], "the URL should wrap"
+        pane.type(click_at(first + 1, rows[first + 1].index(rows[first + 1].strip()[:4]) + 1))
+        pane.wait_for(lambda text: opened.exists() and opened.read_text() == LONG_URL + "\n")
+        pane.type(click_at(first, rows[first].index("https://") + 3))
+        pane.wait_for(lambda text: opened.read_text() == (LONG_URL + "\n") * 2)
+        merge = next(y for y, row in enumerate(rows) if "Merge it:" in row)
+        pane.type(click_at(merge, rows[merge].index("Merge")))
+        step = next(y for y, row in enumerate(rows) if SHORT_URL in row)
+        pane.type(click_at(step, rows[step].index(SHORT_URL) + len(SHORT_URL) - 1))
+        pane.wait_for(lambda text: opened.read_text().splitlines() == [LONG_URL, LONG_URL, SHORT_URL])
+    finally:
+        pane.close()
+
+
+def test_over_ssh_or_in_the_later_tab_a_click_on_a_url_opens_nothing(home: Path) -> None:
+    write_status_with_urls(home)
+    opened = fake_openers(home)
+    pane = Pane(home, extra_env="REX_BLOCK= SSH_CONNECTION=1 DISPLAY=:0")
+    try:
+        rows = pane.wait_for(lambda text: SHORT_URL in text).splitlines()
+        step = next(y for y, row in enumerate(rows) if SHORT_URL in row)
+        pane.type(click_at(step, rows[step].index(SHORT_URL) + 2))
+        time.sleep(1)
+    finally:
+        pane.close()
+    later = ideas_dir_of_session_in(home, home / "work")
+    write_ideas(later, f"Read {SHORT_URL}\n")
+    pane = Pane(home, extra_env="REX_BLOCK= SSH_CONNECTION= DISPLAY=:0")
+    try:
+        open_later_tab(pane)
+        rows = pane.wait_for(lambda text: f"• Read {SHORT_URL}" in text).splitlines()
+        idea = next(y for y, row in enumerate(rows) if SHORT_URL in row)
+        pane.type(click_at(idea, rows[idea].index(SHORT_URL) + 2))
+        pane.type("Z")
+        pane.wait_for(lambda text: f"• Read htZ{SHORT_URL[2:]}" in text)
+    finally:
+        pane.close()
+    assert not opened.exists()
+
+
+def test_each_row_of_a_wrapped_url_is_written_as_a_hyperlink_to_the_whole_url(home: Path) -> None:
+    write_status_with_urls(home)
+    pid, terminal = pty.fork()
+    if pid == 0:
+        fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 17, 60, 0, 0))
+        os.environ.update(HOME=str(home), TERM="xterm-256color", REX_BLOCK="", PITWALL_NOTIFY="off")
+        os.environ.pop("XDG_STATE_HOME", None)
+        os.execvp(sys.executable, [sys.executable, str(VIEWER), status_file(home).stem])
+    output = b""
+    deadline = time.time() + 3
+    try:
+        while time.time() < deadline:
+            if select.select([terminal], [], [], 0.1)[0]:
+                output += os.read(terminal, 65536)
+    finally:
+        os.kill(pid, signal.SIGKILL)
+        os.close(terminal)
+        os.waitpid(pid, 0)
+    pieces = re.findall(r"\x1b\]8;id=pitwall-\d+;([^\x1b]+)\x1b\\(.*?)\x1b\]8;;\x1b\\", output.decode("utf-8", "replace"))
+    texts = {re.sub(r"\x1b\[[0-9;]*m", "", text) for url, text in pieces if url == LONG_URL}
+    assert len(texts) >= 2 and all(text in LONG_URL for text in texts)
+    assert {re.sub(r"\x1b\[[0-9;]*m", "", text) for url, text in pieces if url == SHORT_URL} == {SHORT_URL}

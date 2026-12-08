@@ -101,6 +101,8 @@ What it emits, in order:
 
 `wrapped()` breaks each line to the width of the text area. Continuation rows are indented two columns past the line's own indent. The label and margin note stay on the first row only.
 
+Each row also carries, in `links`, the URLs it shows, found by `urls_in()` and placed by `wrapped_links()`: a URL wrapped onto several rows is in each row as the whole URL, with the columns of its piece. The draft and Later editors do the same in their own layout.
+
 ### visible_rows: what fits, and what stays pinned
 
 Given the scroll offset and the height available, `visible_rows()` decides what to show:
@@ -125,6 +127,16 @@ col 0      4                                                 W-4      W-1
 - Text starts at column 4 and stops four columns short of the right edge, so the labels and margin notes appear or disappear without moving any text.
 - `usable_size()` returns the width less the right margin, and every other width is worked out from it.
 
+### Links
+
+curses can't write OSC 8 hyperlinks: it would print the escape as text. So each frame, after everything is drawn:
+
+1. `draw()` has listed each URL piece of the body it drew. `links_shown()` reads the screen's rows back and keeps the parts still shown, since a box may cover them, and adds any other URL on screen, such as one in a box, as a link of its own. The input area is left out.
+2. `underline_links()` underlines them, keeping their colours, and returns their attributes cell by cell. These curses calls move its cursor, so it is put back before the refresh.
+3. After `screen.refresh()`, `write_hyperlinks()` writes each piece's text again over itself, with the same attributes, inside `ESC ]8;id=…;<url> ESC \`. The characters don't change, so curses' picture of the screen stays true, and the terminal opens the whole URL from any piece. The cursor and attributes are saved and restored around it (`ESC 7`, `ESC 8`), with the cursor hidden meanwhile.
+
+Underlining also keeps a link from outliving its text: a cell that stops being a link loses its underline, so curses writes it again, without the link.
+
 Below the status is the bottom area, fixed to the foot of the pane:
 
 1. Requests that name no item on screen, if any, under a dotted rule.
@@ -143,6 +155,8 @@ When the last `@N` before the cursor names a question, `answer_box_at_cursor()` 
 ### Keys and the mouse
 
 The viewer turns on SGR mouse reports itself, because the curses some Pythons link lacks wheel-down. `read_mouse_report()` reads a report and `parse_mouse_report()` turns it into rows to scroll or a clicked row. A click on a row that `fold_key_by_line` knows opens or folds that run of steps. Ctrl+O opens every fold, or folds them all when all are open.
+
+A press of the left button on a link drawn in the last frame is noted rather than handled; a release on the same cell opens the link with `open`, or `xdg-open` on Linux, as Kimi Code does. `link_opener()` finds that command only where the pane runs on the user's own machine: not over SSH, and on Linux only with a display. In an editor, a click places the caret instead.
 
 The rest goes to `InputLine.press()`: editing keys, ↑/↓ through history, Ctrl+V to paste an image, and Enter to queue the line.
 

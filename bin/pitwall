@@ -150,7 +150,9 @@ class Step:
 class Row(NamedTuple):
     """
     A line of the status as drawn: its text, curses attributes, @N label in the left gutter and margin
-    note in the right margin; and what its wrapped rows start with, when not plain indent.
+    note in the right margin; what its wrapped rows start with, when not plain indent; and ``links``,
+    the URLs on this row, as (start, end, URL) columns of its text: a URL wrapped onto several rows
+    is given whole on each.
     """
 
     text: str
@@ -158,6 +160,7 @@ class Row(NamedTuple):
     label: str = ""
     margin_note: str = ""
     hanging_indent: str | None = None
+    links: tuple[tuple[int, int, str], ...] = ()
 
 
 @dataclass
@@ -1231,7 +1234,8 @@ class DraftEditor:
                     column = rest if row else first
                     runs = [(column + offset - start, source[offset:offset_end], attrs[offset]) for offset, offset_end in attr_runs(attrs, start, end)]
                     caret_line_runs[len(rows)] = runs
-                    rows.append(Row(" " * column + source[start:end], 0))
+                    links = tuple((column + max(s, start) - start, column + min(e, end) - start, url) for s, e, url in urls_in(source) if s < end and e > start)
+                    rows.append(Row(" " * column + source[start:end], 0, links=links))
                     line_of_row.append(index)
                 continue
             if FENCE_PATTERN.match(source):
@@ -1246,7 +1250,8 @@ class DraftEditor:
                 # Wrapped as the caret's line is, so a line keeps its shape when the caret comes to it.
                 item = LIST_ITEM_START_PATTERN.match(source)
                 rest = len(text) - len(text.lstrip()) + (2 if LIST_ITEM_PATTERN.match(source) else len(item[2]) + 1 if item else 0)
-                shown = [Row(part, attr) for part in textwrap.wrap(text, width, subsequent_indent=" " * rest) or [""]]
+                parts = textwrap.wrap(text, width, subsequent_indent=" " * rest) or [""]
+                shown = [Row(part, attr, links=links) for part, links in zip(parts, wrapped_links(text, parts, " " * rest))]
             rows += shown
             line_of_row += [index] * len(shown)
         return EditorLayout(rows, caret_line_runs, line_of_row, caret_row, caret_column)
@@ -2462,6 +2467,53 @@ def clipboard_image() -> tuple[bytes, str] | None:
     return (image, "jpg" if kind == "jpeg" else kind) if image else None
 
 
+URL_PATTERN = re.compile(r"https?://[^\s<>\"'`\x00-\x1f\x7f]+")
+CLOSING_BRACKETS = {")": "(", "]": "[", "}": "{"}
+
+
+def without_span_marks(text: str) -> str:
+    return text.replace(CHANGED_SPAN_START, "").replace(CHANGED_SPAN_END, "")
+
+
+def urls_in(text: str) -> list[tuple[int, int, str]]:
+    """
+    Each http(s) URL in ``text``, as (start, end, URL), without the punctuation that ends a sentence
+    after it or a bracket closed around it.
+    """
+    found = []
+    for match in URL_PATTERN.finditer(text):
+        url = match[0]
+        while url[-1] in ".,;:!?*" or url[-1] in CLOSING_BRACKETS and url.count(url[-1]) > url.count(CLOSING_BRACKETS[url[-1]]):
+            url = url[:-1]
+        if len(url) > url.index("//") + 2:
+            found.append((match.start(), match.start() + len(url), url))
+    return found
+
+
+def wrapped_links(text: str, parts: list[str], indent: str) -> list[tuple[tuple[int, int, str], ...]]:
+    """
+    For each row ``text`` was wrapped into, ``parts``, whose rows after the first start with
+    ``indent``, the URLs it shows, as Row.links has them. Changed-span marks count in neither, as
+    draw() leaves them out.
+    """
+    text = without_span_marks(text)
+    urls = urls_in(text)
+    if not urls:
+        return [()] * len(parts)
+    links, position = [], 0
+    for i, part in enumerate(parts):
+        part = without_span_marks(part)
+        lead = len(indent) if i and part.startswith(indent) else 0
+        start = text.find(part[lead:], position)
+        if start < 0:
+            # Tabs, which wrapping expands, leave a row unmatched; it shows its URLs as text.
+            links.append(())
+            continue
+        position = start + len(part) - lead
+        links.append(tuple((lead + max(s, start) - start, lead + min(e, position) - start, url) for s, e, url in urls if s < position and e > start))
+    return links
+
+
 def wrapped(lines: list[Row], width: int, sources: list[int] | None = None) -> list[Row]:
     """
     The lines as rows that fit ``width``; a line's label and margin note stay with its first row.
@@ -2471,12 +2523,13 @@ def wrapped(lines: list[Row], width: int, sources: list[int] | None = None) -> l
     for index, line in enumerate(lines):
         indent = line.hanging_indent if line.hanging_indent is not None else " " * (len(line.text) - len(line.text.lstrip()) + 2)
         parts = textwrap.wrap(line.text, width - 1, subsequent_indent=indent) or [""]
+        links = wrapped_links(line.text, parts, indent)
         for i in range(len(parts) - 1):
             # A changed span that goes on to the next row ends on this one and starts again there.
             if parts[i].rfind(CHANGED_SPAN_START) > parts[i].rfind(CHANGED_SPAN_END):
                 parts[i] += CHANGED_SPAN_END
                 parts[i + 1] = parts[i + 1].replace(indent, indent + CHANGED_SPAN_START, 1) if parts[i + 1].startswith(indent) else CHANGED_SPAN_START + parts[i + 1]
-        rows += [Row(part, line.attr) if i else line._replace(text=part) for i, part in enumerate(parts)]
+        rows += [Row(part, line.attr, links=links[i]) if i else line._replace(text=part, links=links[0]) for i, part in enumerate(parts)]
         if sources is not None:
             sources += [index] * len(parts)
     return rows
@@ -2884,12 +2937,14 @@ def draw(
     colour_counts: bool = False,
     left: int = 0,
     unique_prefix_lengths: dict[str, int] | None = None,
+    link_pieces: list[tuple[int, int, str, str]] | None = None,
 ) -> list[Row]:
     """
     The status from row ``scroll`` between the fixed ``header_rows`` and the fixed input area, with
     the rows visible_rows pins; returns the rows of ``body`` drawn. With ``colour_counts``, a line's
     closing +/− counts are drawn green and red. The body starts ``left`` columns in, leaving room
     for a panel beside it. Each id in ``unique_prefix_lengths`` has that many of its first characters bold.
+    ``link_pieces`` gets each piece of a URL drawn, as (row, column, text, URL).
     """
     height, width = usable_size(screen)
     screen.erase()
@@ -2910,12 +2965,14 @@ def draw(
             x += len(part)
     shown, next_hidden_row = visible_rows(body, scroll, height - len(bottom) - len(header_rows))
     gutter = left + LABEL_GUTTER_WIDTH
-    for y, (text, attr, label, margin_note, _) in enumerate(shown, len(header_rows)):
+    for y, (text, attr, label, margin_note, _, links) in enumerate(shown, len(header_rows)):
         # The indent, and the mark of an underlined line, are drawn without the underline: under a
         # mark from a fallback font it sits at another height than under the text.
         starts_with_request_mark = text.lstrip()[:1] in REQUEST_MARKS
         plain_width = len(text) - len(text.lstrip()) + (MARK_WIDTH if attr & curses.A_UNDERLINE and starts_with_request_mark else 0)
-        spans_text, text = text, text.replace(CHANGED_SPAN_START, "").replace(CHANGED_SPAN_END, "")
+        spans_text, text = text, without_span_marks(text)
+        if link_pieces is not None:
+            link_pieces += [(y, gutter + start, text[start:end], url) for start, end, url in links]
         screen.addnstr(y, gutter, text[:plain_width], max(width - gutter - 1, 0), attr & ~curses.A_UNDERLINE)
         screen.addnstr(y, gutter + plain_width, text[plain_width:], max(width - gutter - 1 - plain_width, 0), attr)
         for found in re.finditer(f"{CHANGED_SPAN_START}([^{CHANGED_SPAN_END}]*){CHANGED_SPAN_END}", spans_text):
@@ -2952,6 +3009,109 @@ def draw(
         screen.addnstr(y, 0, text, width - 1, attr)
         draw_margin_note(screen, y, "".join(margin_note), curses.A_DIM)
     return shown
+
+
+def links_shown(screen: curses.window, pieces: list[tuple[int, int, str, str]], rows: int) -> list[tuple[int, int, str, str]]:
+    """
+    The links on the screen's first ``rows`` rows, as (row, column, text, URL): the parts of
+    ``pieces`` it still shows, since a box may be drawn over them, and any other URL shown there,
+    such as one in a box, as a link of its own.
+    """
+    width = screen.getmaxyx()[1]
+    texts = [screen.instr(y, 0, width * 4).decode("utf-8", "replace") for y in range(rows)]
+    shown = []
+    for y, x, text, url in pieces:
+        on_screen = texts[y][x : x + len(text)] if y < rows else ""
+        start = None
+        for i in range(len(text) + 1):
+            same = i < len(on_screen) and on_screen[i] == text[i]
+            if same and start is None:
+                start = i
+            elif not same and start is not None:
+                shown.append((y, x + start, text[start:i], url))
+                start = None
+    covered = {(y, x) for y, start, text, _ in shown for x in range(start, start + len(text))}
+    for y, text in enumerate(texts):
+        for start, end, url in urls_in(text):
+            if not any((y, x) in covered for x in range(start, end)):
+                shown.append((y, start, url, url))
+    return shown
+
+
+def underline_links(screen: curses.window, links: list[tuple[int, int, str, str]]) -> list[list[int]]:
+    """Underlines each link, keeping its other attributes; returns each one's attributes, cell by cell."""
+    attrs = []
+    for y, start, text, _ in links:
+        attrs.append([screen.inch(y, x) & curses.A_ATTRIBUTES & ~curses.A_CHARTEXT | curses.A_UNDERLINE for x in range(start, start + len(text))])
+        for x, attr in enumerate(attrs[-1], start):
+            screen.chgat(y, x, 1, attr)
+    return attrs
+
+
+def sgr(attr: int) -> str:
+    """The escape that sets the curses attributes ``attr``, as curses sets them on xterm."""
+    codes = ["0"]
+    for flag, code in ((curses.A_BOLD, "1"), (curses.A_DIM, "2"), (getattr(curses, "A_ITALIC", 0), "3"), (curses.A_UNDERLINE, "4"), (curses.A_REVERSE | curses.A_STANDOUT, "7")):
+        if attr & flag:
+            codes.append(code)
+    if pair := curses.pair_number(attr & curses.A_COLOR):
+        for colour, base, bright, extended in zip(curses.pair_content(pair), (30, 40), (90, 100), (38, 48)):
+            if 0 <= colour < 8:
+                codes.append(str(base + colour))
+            elif 8 <= colour < 16:
+                codes.append(str(bright + colour - 8))
+            elif colour >= 16:
+                codes.append(f"{extended};5;{colour}")
+    return f"\x1b[{';'.join(codes)}m"
+
+
+def write_hyperlinks(links: list[tuple[int, int, str, str]], attrs: list[list[int]], cursor_shown: bool) -> None:
+    """
+    After a refresh, writes each link's text again over itself, with ``attrs``, the attributes curses
+    drew it with, inside an OSC 8 hyperlink, which curses can't write. The terminal then opens the
+    whole URL from any piece of it, and curses' picture of the screen stays true. The cursor and
+    attributes are saved and put back around it.
+    """
+    if not links:
+        return
+    ids: dict[str, int] = {}
+    out = ["\x1b[?25l\x1b7"]
+    for (y, start, text, url), cell_attrs in zip(links, attrs):
+        out.append(f"\x1b[{y + 1};{start + 1}H\x1b]8;id=pitwall-{ids.setdefault(url, len(ids))};{url}\x1b\\")
+        for attr, cells in itertools.groupby(zip(cell_attrs, text), key=lambda cell: cell[0]):
+            out.append(sgr(attr) + "".join(char for _, char in cells))
+        out.append("\x1b]8;;\x1b\\")
+    out.append("\x1b8" + ("\x1b[?25h" if cursor_shown else ""))
+    sys.stdout.write("".join(out))
+    sys.stdout.flush()
+
+
+def link_opener() -> str | None:
+    """
+    The command that opens a link in the browser, when the pane runs on the machine the user sits at:
+    not over SSH, and on Linux only with a display.
+    """
+    if os.environ.get("SSH_CONNECTION"):
+        return None
+    if sys.platform == "darwin":
+        return "open"
+    return "xdg-open" if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY") else None
+
+
+def open_link(opener: str, url: str) -> None:
+    try:
+        process = subprocess.Popen([opener, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        return
+    threading.Thread(target=process.wait, daemon=True).start()
+
+
+def left_button_event(report: str) -> tuple[bool, int, int] | None:
+    """For a press or release of the left button, whether it is a press, and its screen row and column."""
+    fields = report[2:-1].split(";") if report.startswith("[<") and report[-1:] in ("M", "m") else []
+    if len(fields) != 3 or fields[0] != "0":
+        return None
+    return report.endswith("M"), int(fields[2]) - 1, int(fields[1]) - 1
 
 
 def read_mouse_report(screen: curses.window, prefix: str = "") -> str | None:
@@ -3114,6 +3274,7 @@ def main(screen: curses.window) -> None:
     hunk_to_top = False
     # Where the caret was when the view last followed it: the wheel may move the view off it until it moves.
     followed_caret = None
+    opener, pressed_link, shown_links = link_opener(), None, []
     # Whether the list of plans beside the plan has the focus, as the file list beside a diff can.
     plan_list_focused = False
     # The commits opened in the graph to show their files, by full hash; and the graph last built.
@@ -3533,7 +3694,7 @@ def main(screen: curses.window) -> None:
         bottom.append((f"  {footer[3:] if footer.startswith(' · ') else footer}", curses.A_DIM))
         if list_covers_body:
             scroll = 0
-        shown = draw(screen, [] if list_covers_body or plan_list_covers_body else body, bottom, scroll, header_rows, colour_counts=changes_shown, left=left, unique_prefix_lengths=unique_prefix_lengths if changes_shown and changes_scope == "commits" and not opened_change else None)
+        shown = draw(screen, [] if list_covers_body or plan_list_covers_body else body, bottom, scroll, header_rows, colour_counts=changes_shown, left=left, unique_prefix_lengths=unique_prefix_lengths if changes_shown and changes_scope == "commits" and not opened_change else None, link_pieces=(link_pieces := []))
         list_arrow_shown = bool((changes_shown and shown_file and not opened_change or plan_list_available) and not left and not list_covers_body and not plan_list_covers_body)
         if list_arrow_shown:
             # The file list, or the list of plans, is out of sight: an arrow in the corner says ← brings it.
@@ -3587,8 +3748,9 @@ def main(screen: curses.window) -> None:
             for y, (text, attr) in enumerate(menu_rows, max(height - len(bottom) - menu_height, 0)):
                 screen.addstr(y, 0, text, attr)
         # The selected line shows where a comment goes; the cursor shows only once one is typed.
+        cursor_shown = not (typing_inline and not comment_rows or editor_layout and draft_editor.has_focus and not typing_in_draft)
         try:
-            curses.curs_set(0 if typing_inline and not comment_rows or editor_layout and draft_editor.has_focus and not typing_in_draft else 1)
+            curses.curs_set(1 if cursor_shown else 0)
         except curses.error:
             pass
         if editor_layout and typing_in_draft:
@@ -3609,6 +3771,12 @@ def main(screen: curses.window) -> None:
         elif any(row is cursor_row for row in shown):
             y = len(header_rows) + next(y for y, row in enumerate(shown) if row is cursor_row)
             screen.move(y + (line.cursor // draft_width if comment_rows else 0), cursor_x)
+        cursor = screen.getyx()
+        shown_links = links_shown(screen, link_pieces, height - len(bottom))
+        link_attrs = underline_links(screen, shown_links)
+        screen.move(*cursor)
+        screen.refresh()
+        write_hyperlinks(shown_links, link_attrs, cursor_shown)
         # Every key that has already arrived is handled before the next redraw,
         # so a paste is drawn in one redraw, not one key at a time.
         screen.timeout(500)
@@ -3643,6 +3811,17 @@ def main(screen: curses.window) -> None:
             elif key in ("\x1b", curses.KEY_MOUSE):
                 # Newer terminfo maps the SGR mouse prefix "\x1b[<" to KEY_MOUSE.
                 report = read_mouse_report(screen, "[<" if key == curses.KEY_MOUSE else "")
+                if button := left_button_event(report or ""):
+                    # A link opens on a release where it was pressed; in a draft a click places the caret.
+                    pressed, y, x = button
+                    url = next((url for link_y, start, text, url in shown_links if link_y == y and start <= x < start + len(text)), None)
+                    in_editor = editor_shown and len(header_rows) <= y < height - len(bottom)
+                    if url and opener and not in_editor:
+                        if not pressed and pressed_link == (url, y, x):
+                            open_link(opener, url)
+                        pressed_link, report = (url, y, x) if pressed else None, ""
+                    elif not pressed:
+                        pressed_link = None
                 # Esc does one thing: closes the box shown, else steps back one level.
                 if report is None and text_box:
                     text_box = None
