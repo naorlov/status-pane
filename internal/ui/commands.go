@@ -165,7 +165,7 @@ func ReplyNotifications(previous map[string]bool, current []replies.Reply, level
 	var found []string
 	for _, reply := range current {
 		if !previous[reply.Question] {
-			found = append(found, agentName+" replied: "+reply.Question)
+			found = append(found, agentName+" replied to: "+reply.Question)
 		}
 	}
 	return found
