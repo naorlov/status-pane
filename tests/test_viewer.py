@@ -173,11 +173,16 @@ def test_scrolling_stops_at_the_last_step(pane: Pane) -> None:
     assert "Test" in pane.rows()[2]
 
 
+def without_footer_age(text: str) -> str:
+    """The screen less the footer's age, which can tick on while a test acts."""
+    return re.sub(r"updated \d+s ago", "updated", text)
+
+
 def test_scrolling_above_the_top_stays_at_the_top(pane: Pane) -> None:
     before = pane.text()
     pane.type(WHEEL_UP * 3)
     pane.press("PageUp")
-    assert pane.text() == before
+    assert without_footer_age(pane.text()) == without_footer_age(before)
 
 
 def test_wheel_does_not_recall_input_history(home: Path) -> None:
@@ -196,7 +201,7 @@ def test_wheel_does_not_recall_input_history(home: Path) -> None:
 def test_clicks_and_drags_neither_scroll_nor_type(pane: Pane) -> None:
     before = pane.text()
     pane.type(CLICK_ON_DIVIDER + DRAG)
-    assert pane.text() == before
+    assert without_footer_age(pane.text()) == without_footer_age(before)
     assert pane.input_line() == "❯"
 
 
