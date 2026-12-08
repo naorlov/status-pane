@@ -15,6 +15,7 @@ import (
 const usage = `usage: pitwall [session id]
        pitwall gate [--agent claude|kimi]   the Stop, PreToolUse and PostToolUse hook
        pitwall start [--agent claude|kimi]  the SessionStart hook
+       pitwall inbox-wait <session id>      waits for requests queued in the pane, and prints them
        pitwall status --progress            the progress line of the status on stdin`
 
 func main() {
@@ -39,6 +40,10 @@ func run(args []string) int {
 		return hooks.Gate(agent, os.Stdin, os.Stdout, os.Stderr)
 	case "start":
 		return hooks.Start(agentName(args), os.Stdin, os.Stdout)
+	case "inbox-wait":
+		if len(args) == 2 {
+			return hooks.InboxWait(args[1], os.Stdout)
+		}
 	case "status":
 		if slices.Contains(args, "--progress") {
 			text, _ := io.ReadAll(os.Stdin)

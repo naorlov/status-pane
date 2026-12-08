@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -228,3 +229,19 @@ def test_a_new_kimi_session_gets_a_starter_status_file_and_is_told_of_it_as_json
     assert kimi_status_file(home).read_text().startswith("# Goal\n")
     context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
     assert f"live status file, {kimi_status_file(home)}" in context and "~/.kimi-code/AGENTS.md" in context
+
+
+def test_the_inbox_waiter_prints_the_requests_once_some_are_queued_and_empties_the_inbox(home: Path) -> None:
+    status_file(home).write_text(FINISHED_STATUS)
+    env = {key: value for key, value in os.environ.items() if key != "XDG_STATE_HOME"} | {"HOME": str(home)}
+    waiter = subprocess.Popen([pitwall_binary(), "inbox-wait", SESSION], stdout=subprocess.PIPE, text=True, env=env)
+    pid_file = status_file(home).with_suffix(".waiter.pid")
+    deadline = time.monotonic() + 10
+    while not pid_file.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert pid_file.read_text().strip() == str(waiter.pid)
+    status_file(home).with_suffix(".inbox").write_text("also parse dates\n")
+    output, _ = waiter.communicate(timeout=10)
+    assert output == "The user queued these requests in the pitwall pane:\nalso parse dates\n"
+    assert status_file(home).with_suffix(".delivered").read_text() == "also parse dates\n"
+    assert not status_file(home).with_suffix(".inbox").exists() and not pid_file.exists()

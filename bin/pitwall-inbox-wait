@@ -1,12 +1,5 @@
 #!/bin/sh
-# Waits until a session's status inbox has something in it, then takes the requests out and
-# prints them. Claude runs it in the background, so Claude Code wakes the session with them.
-pitwall_state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/pitwall"
-echo $$ > "$pitwall_state_dir/$1.waiter.pid"
-trap 'rm -f "$pitwall_state_dir/$1.waiter.pid" "$pitwall_state_dir/$1.inbox.taken"' EXIT
-until [ -s "$pitwall_state_dir/$1.inbox" ]; do sleep 1; done
-# Renaming first means a line the pane appends meanwhile lands in a fresh inbox, not lost.
-mv "$pitwall_state_dir/$1.inbox" "$pitwall_state_dir/$1.inbox.taken"
-echo "The user queued these requests in the pitwall pane:"
-cat "$pitwall_state_dir/$1.inbox.taken"
-cat "$pitwall_state_dir/$1.inbox.taken" >> "$pitwall_state_dir/$1.delivered"
+# The waiter is now `pitwall inbox-wait`; this path stays for the sessions and instructions that name it.
+binary="$(dirname "$(readlink -f "$0")")/../build/pitwall"
+[ -x "$binary" ] || { echo "pitwall: no binary at $binary; build it with: go build -o build/pitwall ./cmd/pitwall" >&2; exit 1; }
+exec "$binary" inbox-wait "$@"
