@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"pitwall/internal/agents"
+	"pitwall/internal/changes"
 	"pitwall/internal/state"
 	"pitwall/internal/status"
 )
@@ -68,7 +69,44 @@ type Model struct {
 	reloadStateJSON    string
 	planWasUnderReview bool
 
+	// The plan's text as last read, kept while an @ is being typed; nil outside the Plan tab.
+	planText *string
+	// The selected line of the text a tab other than Status shows, by its index among the lines that can be selected.
+	selected int
+	// The plan headings whose sections ← folded, by their text.
+	foldedSections map[string]bool
+	// The plan picked from the list of the session's plans; "" shows the latest.
+	chosenPlan string
+	// A draft opened from + New plan whose first line isn't saved yet: it has no file until then.
+	unsavedNewDraft string
+	// The plan whose thoughts, the draft it was made from, are shown in its place.
+	showingThoughts string
+	// The draft shown, or the Later tab's ideas, as the text being written in it.
+	editor *MarkdownEditor
+	// Drafts handed to the agent while another plan's thoughts were in the thoughts file, which it asks about first.
+	queuedDrafts map[string]bool
+	// Whether the list of plans beside the plan has the focus, as the file list beside a diff can.
+	planListFocused bool
+	// The list beside the plan or the diff, as /split or Ctrl+B last set it; nil leaves it to the width and PITWALL_DIFF.
+	splitView *bool
+	// A line to select once the text it is in is drawn.
+	selectLine string
+	// Whether the selected line, a section or hunk just moved to, goes to the top, so what is under it shows.
+	hunkToTop bool
+	// Where the caret was when the view last followed it: the wheel may move the view off it until it moves.
+	followedCaret editorCaret
+	// The idea /stash has just made, for the Later tab to open with the caret on.
+	ideaToShow string
+	// The project whose plan drafts stashed before the Later tab have been moved into its list.
+	legacyDraftsMovedFor string
+	changes              *changes.Session
+
 	frame frame
+}
+
+type editorCaret struct {
+	file         string
+	line, column int
 }
 
 type pressedLink struct {
@@ -87,6 +125,8 @@ func New(path string) *Model {
 		width:            80,
 		height:           24,
 		openedFolds:      map[string]bool{},
+		foldedSections:   map[string]bool{},
+		queuedDrafts:     map[string]bool{},
 		selectingIn:      map[string]bool{"Status": os.Getenv("PITWALL_SELECTION") == "on", "Plan": true, "Changes": true, "Later": true},
 		centredScrolling: os.Getenv("PITWALL_SCROLL") == "centre",
 		reviewInStatus:   os.Getenv("PITWALL_REVIEW_IN_STATUS") == "on",
@@ -107,7 +147,8 @@ func (m *Model) openSession(path string) {
 	_, isKimi := m.agent.(*agents.KimiProcess)
 	m.line, m.sessionTitle, m.stepTimes = InputLineFor(path), &agents.SessionTitleReader{SessionID: m.sessionID(), IsKimi: isKimi}, StepTimesFor(path)
 	m.scroll, m.status, m.answerBox = 0, nil, nil
-	m.tab = "Status"
+	m.tab, m.planText, m.planWasUnderReview, m.selected = "Status", nil, false, 0
+	m.changes = changes.NewSession(m.sessionID(), isKimi, changes.DefaultDirs())
 }
 
 func (m *Model) Init() tea.Cmd {
@@ -200,5 +241,5 @@ func (m *Model) pauseState() string {
 
 func (m *Model) setTab(tab string) {
 	m.tab = tab
-	m.scroll, m.scrollToSelection = 0, true
+	m.selected, m.scroll, m.scrollToSelection = 0, 0, true
 }

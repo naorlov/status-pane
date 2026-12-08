@@ -17,15 +17,21 @@ type reloadState struct {
 	ReviewInStatus     bool            `json:"review_in_status"`
 	OpenedFolds        []string        `json:"opened_folds"`
 	PlanWasUnderReview bool            `json:"plan_was_under_review"`
+	Selected           int             `json:"selected"`
+	FoldedSections     []string        `json:"folded_sections"`
+	ChosenPlan         string          `json:"chosen_plan"`
 }
 
 const reloadStateVariable = "PITWALL_RELOAD_STATE"
 
 // reload quits, for the binary to start again in its place, with what the pane shows in the environment.
 func (m *Model) reload() {
-	saved := reloadState{m.tab, m.scroll, m.selectingIn, m.selectedKey, m.centredScrolling, m.notifyLevel, m.reviewInStatus, nil, m.planWasUnderReview}
+	saved := reloadState{m.tab, m.scroll, m.selectingIn, m.selectedKey, m.centredScrolling, m.notifyLevel, m.reviewInStatus, nil, m.planWasUnderReview, m.selected, nil, m.chosenPlan}
 	for fold := range m.openedFolds {
 		saved.OpenedFolds = append(saved.OpenedFolds, fold)
+	}
+	for heading := range m.foldedSections {
+		saved.FoldedSections = append(saved.FoldedSections, heading)
 	}
 	data, _ := json.Marshal(saved)
 	m.reloadStateJSON = string(data)
@@ -47,6 +53,10 @@ func (m *Model) restore() {
 	for _, fold := range saved.OpenedFolds {
 		m.openedFolds[fold] = true
 	}
+	for _, heading := range saved.FoldedSections {
+		m.foldedSections[heading] = true
+	}
+	m.selected, m.chosenPlan = saved.Selected, saved.ChosenPlan
 	if indexOf(Tabs, m.tab) < 0 {
 		m.tab = "Status"
 	}

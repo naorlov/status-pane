@@ -1,0 +1,215 @@
+package ui
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"pitwall/internal/later"
+	"pitwall/internal/plans"
+)
+
+// newPlanEntry is the list of plans' first entry, which opens a new draft.
+const newPlanEntry = "/dev/null/New plan"
+
+// readPlanFiles works out which of the session's plans and drafts the list of plans holds and which
+// one the Plan tab shows, and opens the draft shown, or the Later tab's ideas, in the editor.
+func (m *Model) readPlanFiles(f *frame, planFiles []string) {
+	planShown := m.tab == "Plan"
+	if m.unsavedNewDraft != "" && (fileExists(m.unsavedNewDraft) || m.chosenPlan != m.unsavedNewDraft || !planShown || m.planListFocused) {
+		// Left before anything was written in it: dropped, and its number not used up.
+		if m.chosenPlan == m.unsavedNewDraft && !fileExists(m.unsavedNewDraft) {
+			m.chosenPlan = newPlanEntry
+		}
+		m.unsavedNewDraft = ""
+	}
+	if m.unsavedNewDraft != "" {
+		f.draftFiles = []string{m.unsavedNewDraft}
+	}
+	f.draftFiles = append(f.draftFiles, plans.SessionDraftFiles(m.path)...)
+	// Handed over with /ready and the agent's plan not written yet: the plan's page shows the thoughts meanwhile.
+	if !f.planUnderReview && fileExists(plans.ThoughtsFile(f.planFile)) {
+		f.awaitedPlanEntries = []string{f.planFile}
+	}
+	f.planListEntries = slices.Concat([]string{newPlanEntry}, f.draftFiles, f.awaitedPlanEntries, planFiles)
+	switch {
+	case slices.Contains(f.planListEntries, m.chosenPlan):
+		f.shownPlanFile = m.chosenPlan
+	case len(planFiles) > 0:
+		f.shownPlanFile = planFiles[0]
+	default:
+		f.shownPlanFile = newPlanEntry
+	}
+	f.newPlanShown = planShown && f.shownPlanFile == newPlanEntry
+	f.planDraftShown = planShown && slices.Contains(f.draftFiles, f.shownPlanFile)
+	f.hasThoughts = planShown && slices.Contains(planFiles, f.shownPlanFile) && fileExists(plans.ThoughtsFile(f.shownPlanFile))
+	if !f.hasThoughts || m.showingThoughts != f.shownPlanFile {
+		m.showingThoughts = ""
+	}
+	switch {
+	case m.tab == "Later" && f.ideasDir != "":
+		if m.editor == nil || !m.editor.EditsIdeas() || m.editor.File != f.ideasDir {
+			m.editor, m.ideaToShow = OpenIdeasEditor(f.ideasDir, m.ideaToShow), ""
+		} else {
+			m.editor.ReadIfChanged()
+		}
+	case !f.planDraftShown:
+		m.editor = nil
+	case m.editor == nil || m.editor.File != f.shownPlanFile:
+		m.editor = OpenDraftEditor(f.shownPlanFile)
+	}
+	// The draft's or the Later tab's: keys go to the text while it has the focus.
+	f.editorShown = m.editor != nil
+	if m.tab == "Later" && m.editor != nil && m.editor.EditsIdeas() {
+		f.caretIdeaFile = m.editor.CaretIdeaFile()
+	}
+	f.awaitedPlanShown = planShown && slices.Contains(f.awaitedPlanEntries, f.shownPlanFile)
+	f.shownTextFile = f.shownPlanFile
+	if m.showingThoughts != "" || f.awaitedPlanShown {
+		f.shownTextFile = plans.ThoughtsFile(f.shownPlanFile)
+	}
+	f.planExists = fileExists(f.shownTextFile)
+}
+
+// readPlanText is the text the Plan tab shows: the plan, the thoughts shown in its place, or a draft,
+// else a word on what to do.
+func (m *Model) readPlanText(f *frame) string {
+	agentName := m.agent.AgentName()
+	text := strings.ReplaceAll(NewPlanPrompt, "{agent}", agentName)
+	if data, err := os.ReadFile(f.shownTextFile); err == nil {
+		text = string(data)
+	} else if f.planDraftShown {
+		text = ""
+	}
+	if strings.TrimSpace(text) == "" && f.planDraftShown {
+		return strings.ReplaceAll(EmptyDraftHint, "{agent}", agentName)
+	}
+	return text
+}
+
+// currentPlanEntry is the entry of the list of plans the keys act on: the one picked, else the one shown.
+func (m *Model) currentPlanEntry() string {
+	if slices.Contains(m.frame.planListEntries, m.chosenPlan) {
+		return m.chosenPlan
+	}
+	return m.frame.shownPlanFile
+}
+
+// planListMarkAndName are what the list of plans shows for file: its state's mark and its name.
+func planListMarkAndName(f *frame, file string) (string, string) {
+	switch {
+	case file == newPlanEntry:
+		return "+", filepath.Base(newPlanEntry)
+	case slices.Contains(f.draftFiles, file):
+		return "✎", plans.DraftTitle(file)
+	case slices.Contains(f.awaitedPlanEntries, file):
+		thoughts := plans.ThoughtsFile(file)
+		if title := plans.Title(thoughts); title != filepath.Base(thoughts) {
+			return "◌", title
+		}
+		return "◌", "Plan being written"
+	}
+	state, _ := plans.StateOf(file)
+	return state.Mark, plans.Title(file)
+}
+
+// drawPlanList draws the list of plans from row top, each plan's name in full over as many rows as it
+// needs, scrolled to keep the plan shown in the middle; and keeps which plan each row drawn stands for.
+func (m *Model) drawPlanList(f *frame, top, listWidth, listHeight int) {
+	type listRow struct{ file, text string }
+	var rows []listRow
+	var shownRows []int
+	for _, file := range f.planListEntries {
+		mark, name := planListMarkAndName(f, file)
+		parts := Wrap(name, max(listWidth-3, 8), "")
+		if len(parts) == 0 {
+			parts = []string{""}
+		}
+		for i, part := range parts {
+			if i > 0 {
+				mark = " "
+			}
+			if file == f.shownPlanFile {
+				shownRows = append(shownRows, len(rows))
+			}
+			rows = append(rows, listRow{file, " " + mark + " " + part})
+		}
+	}
+	first := 0
+	if len(shownRows) > 0 {
+		first = shownRows[0] + len(shownRows)/2 - listHeight/2
+	}
+	first = max(0, min(first, len(rows)-listHeight))
+	for y, row := range rows[first:min(first+listHeight, len(rows))] {
+		f.shownPlanListFiles = append(f.shownPlanListFiles, row.file)
+		var attr Attr
+		if row.file == f.shownPlanFile && !m.tabsFocused {
+			attr = Bold
+			if m.planListFocused {
+				attr = Reverse
+			}
+		}
+		f.screen.AddNStr(top+y, 0, leftJustify(row.text, listWidth), listWidth, attr)
+	}
+}
+
+// planViewRow is the line above a plan or draft: what state it is in and what to do with it.
+func (m *Model) planViewRow(f *frame, document string, requests []request) []HeaderRow {
+	agentName := m.agent.AgentName()
+	said := func(text string) []HeaderRow {
+		return []HeaderRow{{{strings.Repeat(" ", LabelGutterWidth) + text, Bold}}}
+	}
+	switch {
+	case f.planDraftShown && m.queuedDrafts[f.shownPlanFile] && f.planUnderReview:
+		return said("Handed to " + agentName + " · another plan is under review, so " + agentName + " asks about that one first")
+	case f.planDraftShown && m.queuedDrafts[f.shownPlanFile]:
+		return said("Handed to " + agentName + " · another plan is still being written, so " + agentName + " asks about that one first")
+	case f.planDraftShown:
+		return said("Draft · Ctrl+A or /ready when the thoughts are ready")
+	case m.showingThoughts != "":
+		return said("Thoughts the plan was made from · Ctrl+G back to the plan")
+	case f.awaitedPlanShown:
+		return said(agentName + " is writing a plan from these thoughts; it shows here when it's ready")
+	}
+	planItems := slices.Clone(f.plan.SelectableLines)
+	for _, quote := range m.line.ShortQuotes {
+		planItems = append(planItems, quote)
+	}
+	return planHeaderRows(document, f.planUnderReview && f.shownPlanFile == f.planFile, requests, planItems, UsableWidth(m.width)-1)
+}
+
+// planTitleState is what goes before the plan's title: the state of the plan, or of the text shown in its place.
+func (m *Model) planTitleState(f *frame) string {
+	switch {
+	case f.planDraftShown:
+		return "✎ Draft"
+	case f.awaitedPlanShown:
+		return "◌ Plan being written from"
+	case m.showingThoughts != "":
+		return "Thoughts"
+	}
+	state, _ := plans.StateOf(f.shownPlanFile)
+	return state.Mark + " " + state.Label
+}
+
+// moveIdeaToDraft makes the idea at the caret a new plan draft, which the Plan tab opens.
+func (m *Model) moveIdeaToDraft() {
+	if m.editor == nil || !m.editor.EditsIdeas() {
+		return
+	}
+	idea := m.editor.CaretIdeaFile()
+	if idea == "" {
+		return
+	}
+	draft := plans.NextSessionDraftFile(m.path)
+	if moved, _ := later.MoveWithoutOverwriting(idea, draft); !moved {
+		return
+	}
+	os.WriteFile(plans.LastDraftNumberFile(draft), []byte(strconv.Itoa(plans.DraftNumber(draft))+"\n"), 0o644)
+	os.WriteFile(later.DraftIdeaNamePath(draft), []byte(filepath.Base(idea)+"\n"), 0o644)
+	m.tab, m.planListFocused, m.chosenPlan = "Plan", false, draft
+	m.selected, m.scroll, m.scrollToSelection = 0, 0, true
+	m.selectingIn["Plan"] = false
+}

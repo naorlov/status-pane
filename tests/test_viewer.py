@@ -99,6 +99,13 @@ class Pane:
         subprocess.run(["tmux", "-L", self.socket, "kill-server"], capture_output=True)
 
 
+@pytest.fixture(scope="session", autouse=True)
+def go_viewer_built() -> None:
+    """Built before any test writes a status, so the build's time doesn't age it: "updated 0s ago" stays so."""
+    if os.environ.get("PITWALL_TEST_VIEWER") == "go":
+        pitwall_binary()
+
+
 @pytest.fixture
 def home(tmp_path: Path) -> Path:
     (tmp_path / ".local" / "state" / "pitwall").mkdir(parents=True)

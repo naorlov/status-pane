@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -10,6 +11,8 @@ import (
 	"time"
 
 	"pitwall/internal/agents"
+	"pitwall/internal/changes"
+	"pitwall/internal/later"
 	"pitwall/internal/plans"
 	"pitwall/internal/state"
 	"pitwall/internal/status"
@@ -53,6 +56,39 @@ type frame struct {
 	selecting     bool
 	queued        []string
 	links         []shownLink
+	// The first row under the body.
+	bodyBottom int
+
+	// The text a tab other than Status shows, nil with the status; and how it was drawn.
+	document *string
+	plan     RenderedPlan
+	// Columns left of the body, for the list beside it.
+	left int
+
+	planFile           string
+	planUnderReview    bool
+	draftFiles         []string
+	awaitedPlanEntries []string
+	planListEntries    []string
+	shownPlanFile      string
+	// The file whose text the Plan tab shows: the plan's, or the thoughts shown in its place.
+	shownTextFile    string
+	planExists       bool
+	newPlanShown     bool
+	planDraftShown   bool
+	hasThoughts      bool
+	awaitedPlanShown bool
+	// Which plan each row of the list of plans drawn stands for, from its first shown.
+	shownPlanListFiles []string
+	planListAvailable  bool
+	planListCoversBody bool
+	listArrowShown     bool
+
+	editorShown   bool
+	typingInDraft bool
+	editorWidth   int
+	ideasDir      string
+	caretIdeaFile string
 }
 
 type shownLink struct {
@@ -162,11 +198,16 @@ func (m *Model) render() {
 	f := frame{screen: NewScreen(m.width, m.height), numbered: strings.Contains(m.line.Draft, "@")}
 	// While the input line contains @, the status stops updating so the @N labels don't move.
 	m.readStatus(f.numbered)
-	planFile := state.WithSuffix(m.path, ".plan")
-	planUnderReview := fileExists(planFile)
+	f.planFile = state.WithSuffix(m.path, ".plan")
+	planFiles := plans.SessionPlanFiles(m.path)
+	f.planUnderReview = fileExists(f.planFile)
+	// A plan the agent has just written for review is shown in place of the status.
+	if f.planUnderReview && !m.planWasUnderReview {
+		m.tab, m.selected, m.scrollToSelection, m.chosenPlan = "Plan", 0, true, ""
+	}
 	if !f.numbered {
 		turnEnded := m.notifiedState == agents.StateBusy && m.agent.State() == agents.StateIdle
-		for _, message := range NotificationsToSend(m.notifiedStatus, m.status, planUnderReview && !m.planWasUnderReview && m.notifiedStatus != nil, turnEnded, m.notifyLevel, agentName) {
+		for _, message := range NotificationsToSend(m.notifiedStatus, m.status, f.planUnderReview && !m.planWasUnderReview && m.notifiedStatus != nil, turnEnded, m.notifyLevel, agentName) {
 			Notify(message, agentName)
 			m.pendingBell = true
 		}
@@ -177,7 +218,36 @@ func (m *Model) render() {
 			m.notifiedState = s
 		}
 	}
-	m.planWasUnderReview = planUnderReview
+	m.planWasUnderReview = f.planUnderReview
+
+	sessionChanges := m.changes.Snapshot()
+	if sessionChanges.LatestCwd != "" {
+		f.ideasDir = later.IdeasDir(state.Dir(), sessionChanges.LatestCwd)
+	}
+	if projectDir := filepath.Dir(m.sessionTitle.TranscriptPath); f.ideasDir != "" && m.sessionTitle.TranscriptPath != "" && projectDir != m.legacyDraftsMovedFor {
+		later.MoveLegacyPlanDrafts(projectDir, f.ideasDir)
+		m.legacyDraftsMovedFor = projectDir
+	}
+	m.readPlanFiles(&f, planFiles)
+	if m.tab != "Plan" {
+		m.planText = nil
+	} else if !f.numbered || m.planText == nil {
+		text := m.readPlanText(&f)
+		m.planText = &text
+	}
+	f.document = m.planText
+	// Read in the background, so a slow git never holds up a key; the first read starts with the pane.
+	// Read again while the session's directory isn't known, which /stash needs, and while the Later tab follows it.
+	if m.tab == "Changes" || m.tab == "Later" || !sessionChanges.HasRead || sessionChanges.FirstCwd == "" {
+		m.changes.Refresh(m.path)
+	}
+	if m.tab == "Later" {
+		text := IdeasDirUnknownText
+		if m.editor != nil {
+			text = strings.Join(m.editor.Lines, "\n")
+		}
+		f.document = &text
+	}
 
 	f.queued = readLines(m.line.Inbox)
 	// Requests delivered to the agent stay shown until it rewrites the status after them.
@@ -213,16 +283,85 @@ func (m *Model) render() {
 			requestLinesByItem[item] = append(requestLinesByItem[item], RequestLine{r.mark + " " + words, r.attr, r.marginNote})
 		}
 	}
+	// An @N of plan lines in the draft selects them, and the draft goes under the first.
+	last := m.frame
+	var mentioned []int
+	if f.document != nil {
+		mentioned = plans.MentionedLines(m.line.Draft, len(last.numberedItems)-len(last.plan.SelectableLines)+1, len(last.plan.SelectableLines))
+	}
+	if len(mentioned) > 0 {
+		m.selected = mentioned[0]
+	}
+	selectedPlanLine := ""
+	if m.selected >= 0 && m.selected < len(last.plan.SelectableLines) {
+		selectedPlanLine = last.plan.SelectableLines[m.selected]
+	}
 
 	tab := m.tab
-	f.selecting = m.selectingIn[tab]
+	f.planListAvailable = tab == "Plan"
+	if f.planListAvailable {
+		f.left = changes.ChangesListWidth(width, m.splitView)
+	}
+	m.planListFocused = m.planListFocused && f.planListAvailable
+	// Without room beside the plan, the list of plans takes its place while it has the focus.
+	f.planListCoversBody = m.planListFocused && f.left == 0
+	f.selecting = m.selectingIn[tab] && !m.planListFocused && !f.editorShown
 	// In the status view, an @N in the line being typed selects its item.
-	if reference := referencePattern.FindStringSubmatch(m.line.Draft); f.selecting && reference != nil {
-		if n, _ := strconv.Atoi(reference[1]); n > 0 && n <= len(m.frame.numberedItems) {
-			m.selectedKey = m.frame.numberedItems[n-1]
+	if reference := referencePattern.FindStringSubmatch(m.line.Draft); f.selecting && f.document == nil && reference != nil {
+		if n, _ := strconv.Atoi(reference[1]); n > 0 && n <= len(last.numberedItems) {
+			m.selectedKey = last.numberedItems[n-1]
 		}
 	}
-	if m.status != nil {
+	var lines []Row
+	if f.document != nil {
+		var questionsOnly status.Status
+		if m.status != nil {
+			questionsOnly.WaitingOnYou = m.status.WaitingOnYou
+		}
+		// Only the status shows the questions, but they keep their numbers, so an @N names the same line in every tab.
+		f.render = RenderStatus(questionsOnly, StatusRenderOptions{
+			Width: width - f.left - LabelGutterWidth, Numbered: f.numbered, RequestLinesByItem: requestLinesByItem, PickedOptions: pickedOptions,
+		})
+		f.render.Selectable, f.render.SelectableByLine = nil, nil
+		folded := m.foldedSections
+		if f.planDraftShown || m.showingThoughts != "" {
+			folded = nil
+		}
+		renderPlan := func() RenderedPlan {
+			selected := -1
+			if f.selecting && !m.tabsFocused {
+				selected = m.selected
+			}
+			return RenderPlan(*f.document, slices.Clone(f.render.NumberedItems), PlanRenderOptions{
+				Numbered: f.numbered, RequestLinesByItem: requestLinesByItem, Selected: selected, Mentioned: mentioned, FoldedSections: folded,
+				PlainSubheadings: tab == "Changes", IsDiff: tab == "Changes",
+			})
+		}
+		f.plan = renderPlan()
+		if m.selectLine != "" && slices.Contains(f.plan.SelectableLines, m.selectLine) {
+			m.selected, m.selectLine, selectedPlanLine, m.scrollToSelection = indexOf(f.plan.SelectableLines, m.selectLine), "", "", true
+			f.selecting, m.selectingIn[tab] = true, true
+			f.plan = renderPlan()
+		}
+		if f.selecting && selectedPlanLine != "" && len(f.plan.SelectableLines) > 0 && f.plan.SelectableLines[max(f.plan.Selected, 0)] != selectedPlanLine {
+			// The agent rewrote the plan: the selection, and the comment being typed under it, stay on their line.
+			if movedTo, ok := plans.LineMovedTo(selectedPlanLine, m.selected, f.plan.SelectableLines); ok {
+				m.selected, m.scrollToSelection = movedTo, true
+				f.plan = renderPlan()
+			}
+		}
+		if f.selecting && !m.tabsFocused {
+			m.selected = f.plan.Selected
+		} else {
+			m.selected = min(m.selected, max(len(f.plan.SelectableLines)-1, 0))
+		}
+		if tab == "Plan" && f.planExists && len(f.plan.SelectableLineRows) > 0 && strings.HasPrefix(f.plan.SelectableLines[0], "# ") {
+			title := &f.plan.Rows[f.plan.SelectableLineRows[0]]
+			title.Text = m.planTitleState(&f) + " · " + title.Text
+		}
+		lines = f.plan.Rows
+		f.numberedItems = f.plan.NumberedItems
+	} else if m.status != nil {
 		options := StatusRenderOptions{
 			Width: width - LabelGutterWidth, Numbered: f.numbered, RequestLinesByItem: requestLinesByItem, OpenedFolds: m.openedFolds,
 			Durations: m.stepTimes.Durations(*m.status, time.Now()), PickedOptions: pickedOptions,
@@ -249,10 +388,23 @@ func (m *Model) render() {
 			options.Selected = m.selectedKey
 			f.render = RenderStatus(*m.status, options)
 		}
+		lines = f.render.Rows
+		f.numberedItems = f.render.NumberedItems
 	}
-	f.numberedItems = f.render.NumberedItems
-	body := Wrapped(f.render.Rows, width-LabelGutterWidth, &f.sources)
-	if m.reviewInStatus {
+	body := Wrapped(lines, width-f.left-LabelGutterWidth, &f.sources)
+	f.editorWidth = max(width-f.left-LabelGutterWidth-1, 8)
+	var layout EditorLayout
+	f.typingInDraft = m.editor != nil && m.editor.HasFocus && !m.planListFocused && !m.tabsFocused
+	if m.editor != nil {
+		layout = m.editor.Layout(f.editorWidth, "✎ Draft · ")
+		body, f.sources = layout.Rows, slices.Clone(layout.LineOfRow)
+		if len(m.editor.Lines) == 1 && m.editor.Lines[0] == "" {
+			hint := Wrapped([]Row{{Text: "  " + strings.ReplaceAll(m.editor.EmptyHint, "{agent}", agentName), Attr: Dim}}, f.editorWidth+1, nil)
+			body = append(append(body, Row{}), hint...)
+			f.sources = append(f.sources, slices.Repeat([]int{-1}, len(hint)+1)...)
+		}
+	}
+	if m.reviewInStatus && f.document == nil {
 		extra := reviewRows(requests, width-LabelGutterWidth)
 		body = append(body, extra...)
 		f.sources = append(f.sources, slices.Repeat([]int{-1}, len(extra))...)
@@ -265,7 +417,7 @@ func (m *Model) render() {
 	cursorRow, cursorX, draftWidth := -1, 0, 1
 	if draftAt >= 0 {
 		draftIndent := len(body[draftAt].MarginNote)
-		draftWidth = max(width-LabelGutterWidth-1-draftIndent-MarkWidth, 1)
+		draftWidth = max(width-f.left-LabelGutterWidth-1-draftIndent-MarkWidth, 1)
 		if m.line.Draft != "" && typingInline {
 			for i, part := range chunks(m.line.Draft, draftWidth) {
 				mark := "❯"
@@ -277,24 +429,46 @@ func (m *Model) render() {
 		}
 		body = slices.Concat(body[:draftAt], commentRows, body[draftAt+1:])
 		f.sources = slices.Concat(f.sources[:draftAt], slices.Repeat(f.sources[draftAt:draftAt+1], len(commentRows)), f.sources[draftAt+1:])
-		cursorRow, cursorX = draftAt-1, LabelGutterWidth+draftIndent-2
+		cursorRow, cursorX = draftAt-1, f.left+LabelGutterWidth+draftIndent-2
 		if len(commentRows) > 0 {
 			runes := []rune(m.line.Draft)
 			lineStart := m.line.Cursor / draftWidth * draftWidth
-			cursorRow, cursorX = draftAt, LabelGutterWidth+draftIndent+MarkWidth+DisplayWidth(string(runes[lineStart:m.line.Cursor]))
+			cursorRow, cursorX = draftAt, f.left+LabelGutterWidth+draftIndent+MarkWidth+DisplayWidth(string(runes[lineStart:m.line.Cursor]))
 		}
 	}
 	m.line.ShortQuotes = map[string]string{}
+	if f.document != nil && tab != "Changes" {
+		for _, item := range f.plan.SelectableLines {
+			if quote := plans.ShortQuote(item); quote != item {
+				m.line.ShortQuotes[item] = quote
+			}
+		}
+	}
 
-	// A request naming no item shown goes under the text, above the input line.
+	// A comment on the plan shows only with the plan, and any other request only with the status;
+	// a request naming no item shown goes under the text, above the input line.
 	shownItems := map[string]bool{}
 	for _, item := range f.numberedItems {
 		shownItems[item] = true
 	}
-	planLines := m.planLineTexts()
+	// A comment on a long plan line names it by its short quote.
+	for _, quote := range m.line.ShortQuotes {
+		shownItems[quote] = true
+	}
+	planSource := ""
+	if f.document != nil {
+		planSource = *f.document
+	} else if text, err := os.ReadFile(f.shownTextFile); err == nil {
+		planSource = string(text)
+	}
+	planLines := map[string]bool{}
+	for _, line := range plans.Lines(planSource, tab != "Changes") {
+		text := strings.TrimSpace(line.Text)
+		planLines[text], planLines[plans.ShortQuote(text)] = true, true
+	}
 	var unplaced []request
 	for _, r := range requests {
-		if changeReferencePattern.MatchString(r.text) {
+		if tab == "Changes" || changeReferencePattern.MatchString(r.text) {
 			continue
 		}
 		namesShown, namesPlanLine := false, false
@@ -302,7 +476,7 @@ func (m *Model) render() {
 			namesShown = namesShown || shownItems[item]
 			namesPlanLine = namesPlanLine || planLines[item]
 		}
-		if !namesShown && !namesPlanLine {
+		if !namesShown && namesPlanLine == (f.document != nil) {
 			unplaced = append(unplaced, request{WithoutExpansions(r.text, shownItems), r.mark, r.attr, r.marginNote})
 		}
 	}
@@ -324,7 +498,7 @@ func (m *Model) render() {
 	}
 	rule := BottomRow{strings.Repeat("─", width-1), Dim, ""}
 	bottom = append(bottom, rule)
-	if !typingInline {
+	if !typingInline && !f.typingInDraft {
 		bottom = append(bottom, BottomRow{"❯ " + draftRows[0], 0, ""})
 		for _, row := range draftRows[1:] {
 			bottom = append(bottom, BottomRow{"  " + row, 0, ""})
@@ -338,18 +512,39 @@ func (m *Model) render() {
 	}
 	pauseState := m.pauseState()
 	waitingIn := map[string]int{"Status": len(f.openQuestions), "Changes": changeComments}
-	if planUnderReview {
-		if text, err := os.ReadFile(planFile); err == nil {
+	if f.planUnderReview {
+		// The plan may have been decided since it was found, so read it only if it is still there.
+		if text, err := os.ReadFile(f.planFile); err == nil {
 			waitingIn["Plan"] = plans.OpenQuestionCount(string(text))
 		}
 	}
 	tabs, spans := tabBar(tab, waitingIn, m.tabsFocused)
 	f.tabSpans = spans
+	// The tabs, then the pause's line and the plan's, under one rule.
+	var viewRows []HeaderRow
+	if f.document != nil && tab != "Changes" {
+		viewRows = m.planViewRow(&f, *f.document, requests)
+		viewRows = viewRows[:min(len(viewRows), 1)]
+	}
+	// What the tab shown says goes beside the tabs, or under them when the two don't fit on one line.
 	// The divider closes the tabs even with nothing beside them.
-	headerRows := []HeaderRow{append(tabs, Segment{tabDivider, Dim})}
-	headerRows = append(headerRows, PauseRows(pauseState, width-1)[:min(len(PauseRows(pauseState, width-1)), 1)]...)
+	tabs = append(tabs, Segment{tabDivider, Dim})
+	if len(viewRows) > 0 {
+		viewLine := Segment{strings.TrimSpace(viewRows[0][0].Text), viewRows[0][0].Attr}
+		used := DisplayWidth(viewLine.Text)
+		for _, segment := range tabs {
+			used += DisplayWidth(segment.Text)
+		}
+		if used <= width-1 {
+			tabs, viewRows = append(tabs, viewLine), nil
+		}
+	}
+	headerRows := append([]HeaderRow{tabs}, viewRows...)
+	pauseRows := PauseRows(pauseState, width-1)
+	headerRows = append(headerRows, pauseRows[:min(len(pauseRows), 1)]...)
 	headerRows = append(headerRows, HeaderRow{{strings.Repeat("─", width-1), Dim}})
 	f.headerRows = len(headerRows)
+	f.bodyBottom = height - len(bottom)
 	f.bodyHeight = height - len(bottom) - 1 - len(headerRows)
 	m.scroll = max(0, min(m.scroll, ScrollLimit(body, f.bodyHeight)))
 	if draftAt >= 0 && m.scrollToSelection {
@@ -358,11 +553,25 @@ func (m *Model) render() {
 			m.scroll = max(ScrollToCentre(body, draftAt-1, m.scroll, f.bodyHeight), ScrollToShow(body, draftAt-1, draftAt-1+len(commentRows), 0, f.bodyHeight))
 		}
 	}
+	if m.hunkToTop && draftAt >= 0 {
+		m.scroll, m.hunkToTop = max(0, min(draftAt-1, ScrollLimit(body, f.bodyHeight))), false
+	}
+	var caret editorCaret
+	if m.editor != nil && f.typingInDraft {
+		caret = editorCaret{m.editor.File, m.editor.CaretLine, m.editor.CaretColumn}
+		if caret != m.followedCaret {
+			m.scroll = ScrollToShow(body, layout.CaretRow, layout.CaretRow, m.scroll, f.bodyHeight)
+		}
+	}
+	m.followedCaret = caret
 	m.scrollToSelection = false
 
-	footer := "waiting for " + m.path
-	if !m.statusMtime.IsZero() {
-		footer = "updated " + FormatAge(time.Since(m.statusMtime).Seconds()) + " ago"
+	footer := ""
+	if f.document == nil {
+		footer = "waiting for " + m.path
+		if !m.statusMtime.IsZero() {
+			footer = "updated " + FormatAge(time.Since(m.statusMtime).Seconds()) + " ago"
+		}
 	}
 	if words, ok := agents.StateWords[m.agent.State()]; ok {
 		footer += " · " + agentName + " is " + words
@@ -371,7 +580,9 @@ func (m *Model) render() {
 		footer += fmt.Sprintf(" · %d not yet seen by %s", len(f.queued), agentName)
 	}
 	f.context = CommandContext{
-		PlanUnderReview: planUnderReview, Selecting: f.selecting, CentredScrolling: m.centredScrolling, Queued: len(f.queued) > 0,
+		PlanUnderReview: f.planUnderReview && f.shownPlanFile == f.planFile, PlanShown: tab == "Plan", Selecting: f.selecting,
+		CentredScrolling: m.centredScrolling, ChangesShown: tab == "Changes", Queued: len(f.queued) > 0, PlanDraftShown: f.planDraftShown,
+		HasThoughts: f.hasThoughts, LaterShown: tab == "Later", IdeaAtCaret: f.caretIdeaFile != "",
 		PauseState: pauseState, NotifyLevel: m.notifyLevel, AgentName: agentName,
 	}
 	if commandPrefixPattern.MatchString(m.line.Draft) {
@@ -395,28 +606,37 @@ func (m *Model) render() {
 		}
 	case f.numbered && !m.statusMtime.IsZero():
 		footer += " · not updating while the input has @"
-	case m.status != nil:
-		// At most four keys, those that do something here and now; / lists the rest.
-		var keys []string
-		switch {
-		case m.tabsFocused:
-			keys = []string{"←→ tab", "↓ back to the tab"}
-		case f.selecting:
-			keys = []string{"↑↓ pick", "type to comment", "←→ fold", "Esc stops"}
-		default:
-			if len(f.openQuestions) > 0 {
-				keys = append(keys, "Tab answers")
-			}
-			keys = append(keys, "@N names an item", "Ctrl+R select", "Ctrl+T next tab")
-		}
-		footer += " · " + strings.Join(append(keys[:min(len(keys), 4)], "/ more"), " · ")
+	case f.document != nil || m.status != nil:
+		footer += " · " + strings.Join(append(m.footerKeys(&f), "/ more"), " · ")
 	}
 	bottom = append(bottom, BottomRow{"  " + strings.TrimPrefix(footer, " · "), Dim, ""})
 
 	screen := f.screen
 	var pieces []LinkPiece
-	f.shown = Draw(screen, body, bottom, m.scroll, headerRows, DrawOptions{LinkPieces: &pieces})
+	drawnBody := body
+	if f.planListCoversBody {
+		drawnBody = nil
+	}
+	f.shown = Draw(screen, drawnBody, bottom, m.scroll, headerRows, DrawOptions{ColourCounts: tab == "Changes", ListWidth: f.left, LinkPieces: &pieces})
 	f.body = body
+	f.listArrowShown = f.planListAvailable && f.left == 0 && !f.planListCoversBody
+	if f.listArrowShown {
+		// The list of plans is out of sight: an arrow in the corner says ← brings it.
+		screen.AddStr(len(headerRows), 0, "◀", Dim)
+	}
+	if (f.left > 0 || f.planListCoversBody) && f.planListAvailable {
+		listWidth := width - 1
+		if f.left > 0 {
+			listWidth = f.left - 1
+		}
+		listHeight := height - len(bottom) - len(headerRows)
+		m.drawPlanList(&f, len(headerRows), listWidth, listHeight)
+		if f.left > 0 {
+			for y := len(headerRows); y < len(headerRows)+listHeight; y++ {
+				screen.AddStr(y, f.left-1, "│", Dim)
+			}
+		}
+	}
 	if m.answerBox != nil {
 		DrawBox(screen, m.answerBox.Rows(width-1), height-len(bottom))
 	}
@@ -433,8 +653,27 @@ func (m *Model) render() {
 		}
 	}
 	// The selected line shows where a comment goes; the cursor shows only once one is typed.
-	f.cursorShown = !(typingInline && len(commentRows) == 0)
+	f.cursorShown = !(typingInline && len(commentRows) == 0 || m.editor != nil && m.editor.HasFocus && !f.typingInDraft)
 	switch {
+	case m.editor != nil && f.typingInDraft:
+		// The caret's line, styled run by run over the row Draw wrote, and the caret on it.
+		textLeft := f.left + LabelGutterWidth
+		caretY := -1
+		for y, row := range f.shown {
+			for _, run := range layout.CaretLineRuns[row.Index] {
+				if textLeft+run.Column < width-1 {
+					screen.AddNStr(len(headerRows)+y, textLeft+run.Column, run.Text, width-1-textLeft-run.Column, run.Attr)
+				}
+			}
+			if row.Index == layout.CaretRow {
+				caretY = len(headerRows) + y
+			}
+		}
+		if caretY < 0 {
+			f.cursorShown = false
+		} else {
+			screen.Move(caretY, min(textLeft+layout.CaretColumn, width-1))
+		}
 	case !typingInline:
 		runes := []rune(m.line.Draft)
 		row := m.line.Cursor / rowWidth
@@ -449,6 +688,51 @@ func (m *Model) render() {
 	}
 	f.links = showLinks(screen, pieces, height-len(bottom))
 	m.frame = f
+}
+
+// footerKeys are the keys the footer offers: at most four, those that do something here and now; / lists the rest.
+func (m *Model) footerKeys(f *frame) []string {
+	var keys []string
+	switch {
+	case m.tabsFocused:
+		keys = []string{"←→ tab", "↓ back to the tab"}
+	case m.planListFocused:
+		keys = []string{"↑↓ plan", "→ open plan", "Ctrl+B hide list"}
+	case f.newPlanShown:
+		keys = []string{"Enter or → opens a draft", "← plans"}
+	case m.tab == "Later" && f.editorShown && f.typingInDraft:
+		keys = []string{"Ctrl+R requests and commands", "Ctrl+A to a plan draft", "Tab makes it a detail"}
+	case m.tab == "Later" && f.editorShown:
+		keys = []string{"typing sends a request", "Ctrl+R back to the list", "/drop"}
+	case f.planDraftShown && f.typingInDraft:
+		keys = []string{"Esc commands", "Ctrl+A ready", "Tab indents an item", "← at the start: plans"}
+	case f.planDraftShown:
+		keys = []string{"Enter edits", "Ctrl+A ready", "← plans"}
+	case m.showingThoughts != "":
+		keys = []string{"Ctrl+R select", "Ctrl+G back to the plan", "← plans"}
+		if f.selecting {
+			keys[0] = "↑↓ pick"
+		}
+	case f.document != nil && f.selecting:
+		third, fourth := "Shift+←→ fold", "type to comment"
+		if f.planUnderReview && f.shownPlanFile == f.planFile {
+			third = "Ctrl+A approve"
+		}
+		if f.planListAvailable {
+			fourth = "← plans"
+		}
+		keys = []string{"↑↓ pick", "Shift+↑↓ section", third, fourth}
+	case f.document != nil:
+		keys = []string{"typing sends a request", "↑↓ history", "Ctrl+R select"}
+	case f.selecting:
+		keys = []string{"↑↓ pick", "type to comment", "←→ fold", "Esc stops"}
+	default:
+		if len(f.openQuestions) > 0 {
+			keys = append(keys, "Tab answers")
+		}
+		keys = append(keys, "@N names an item", "Ctrl+R select", "Ctrl+T next tab")
+	}
+	return keys[:min(len(keys), 4)]
 }
 
 // showLinks makes links of the parts of pieces the screen's first rows still show, since a box may
@@ -495,23 +779,4 @@ func showLinks(screen *Screen, pieces []LinkPiece, rows int) []shownLink {
 		screen.SetLink(link.y, link.x, link.n, link.url)
 	}
 	return shown
-}
-
-// planLineTexts are the lines of the plan the Plan tab would show, and their short quotes: a request
-// naming one is a comment on the plan, which the status leaves out.
-func (m *Model) planLineTexts() map[string]bool {
-	texts := map[string]bool{}
-	files := plans.SessionPlanFiles(m.path)
-	if len(files) == 0 {
-		return texts
-	}
-	source, err := os.ReadFile(files[0])
-	if err != nil {
-		return texts
-	}
-	for _, line := range plans.Lines(string(source), true) {
-		text := strings.TrimSpace(line.Text)
-		texts[text], texts[plans.ShortQuote(text)] = true, true
-	}
-	return texts
 }

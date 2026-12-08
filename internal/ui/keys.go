@@ -1,13 +1,18 @@
 package ui
 
 import (
+	"fmt"
 	"math"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
+	"pitwall/internal/later"
+	"pitwall/internal/plans"
 	"pitwall/internal/status"
 )
 
@@ -17,6 +22,7 @@ var jumpPattern = regexp.MustCompile(`^@(\d+)$`)
 func (m *Model) press(key Key) {
 	f := &m.frame
 	tab := m.tab
+	items := f.plan.SelectableLines
 	// Any key but ←→ leaves the tabs, and ↓ or Enter do nothing else.
 	leavingTabs := m.tabsFocused && (key.Is("down") || key.IsEnter())
 	m.tabsFocused = m.tabsFocused && key.Is("left", "right")
@@ -33,11 +39,36 @@ func (m *Model) press(key Key) {
 		m.textBox = nil
 	case m.textBox != nil && !key.Is("esc"):
 		m.textBox = nil
+	case f.editorShown && m.editor.HasFocus && !m.planListFocused && !m.tabsFocused &&
+		!(key.Is("left") && f.planDraftShown && m.editor.CaretLine == 0 && m.editor.CaretColumn == 0) &&
+		m.editor.Press(key, f.editorWidth, f.bodyHeight-2):
+		// Emptied, a draft stays open, as a new draft does until it is left.
+		if f.planDraftShown && !fileExists(m.editor.File) {
+			m.unsavedNewDraft = m.editor.File
+		}
 	case key.Is("ctrl+up", "ctrl+down"):
 		// Ctrl+↑/↓ walk the history in either mode, since ↑↓ move the selection in select mode.
 		m.line.Press(Key{Name: strings.TrimPrefix(key.Name, "ctrl+")}, f.numberedItems)
 	case key.Is("esc"):
 		m.escape()
+	case key.Is("ctrl+o") && f.document != nil:
+		// Every section open if any is folded, else every section but the first folded.
+		anyFolded := slices.ContainsFunc(items, func(item string) bool { return m.foldedSections[item] })
+		if anyFolded {
+			for _, item := range items {
+				delete(m.foldedSections, item)
+			}
+		} else {
+			for _, heading := range f.plan.HeadingOf[min(1, len(f.plan.HeadingOf)):] {
+				if heading > 0 {
+					m.foldedSections[items[heading]] = true
+				}
+			}
+			if m.selected < len(f.plan.HeadingOf) && f.plan.HeadingOf[m.selected] >= 0 {
+				m.selected = f.plan.HeadingOf[m.selected]
+			}
+		}
+		m.scrollToSelection = true
 	case key.Is("ctrl+o"):
 		folds := map[string]bool{}
 		for _, fold := range f.render.FoldKeyByLine {
@@ -61,12 +92,86 @@ func (m *Model) press(key Key) {
 		m.line.Set(completed, utf8.RuneCountInString(completed))
 	case key.IsEnter() && m.commandToRun() != "":
 		m.run(m.commandToRun())
+	case key.Is("ctrl+a") && tab == "Later":
+		m.moveIdeaToDraft()
+	case key.Is("ctrl+a") && f.planUnderReview && f.shownPlanFile == f.planFile && tab != "Changes":
+		m.line.Set("/approve", len("/approve"))
+		m.commandChoice = 0
+	case key.Is("ctrl+a") && f.planDraftShown:
+		if m.editor != nil {
+			m.editor.HasFocus = false
+		}
+		m.line.Set("/ready", len("/ready"))
+		m.commandChoice = 0
+	case key.Is("ctrl+g") && f.hasThoughts:
+		m.toggleThoughts()
 	case m.tabsFocused && key.Is("left", "right"):
 		m.setTab(Tabs[min(max(indexOf(Tabs, tab)+direction(key), 0), len(Tabs)-1)])
-	case key.Is("up") && m.line.Draft == "" && m.answerBox == nil && f.selecting && indexOf(f.render.Selectable, m.selectedKey) <= 0:
+	case key.Is("up") && m.line.Draft == "" && m.answerBox == nil && (f.selecting || m.planListFocused) &&
+		(m.planListFocused && m.currentPlanEntry() == f.planListEntries[0] ||
+			f.selecting && !m.planListFocused && len(items) > 0 && m.selected == 0 ||
+			f.selecting && !m.planListFocused && len(items) == 0 && indexOf(f.render.Selectable, m.selectedKey) <= 0):
 		m.tabsFocused = true
+	case m.planListFocused && m.answerBox == nil && key.Is("up", "down"):
+		index := indexOf(f.planListEntries, m.currentPlanEntry()) + direction(key)
+		m.chosenPlan = f.planListEntries[min(max(index, 0), len(f.planListEntries)-1)]
+		m.selected, m.scroll, m.scrollToSelection = 0, 0, true
+	case m.planListFocused && key.Is("ctrl+f") || (m.planListFocused || f.newPlanShown) && strings.TrimSpace(m.line.Draft) == "" && (key.Is("right") || key.IsEnter()):
+		m.planListFocused = false
+		// A draft opens in its editor, the caret at the end of the text.
+		m.editor = nil
+		if m.currentPlanEntry() == newPlanEntry {
+			m.openNewDraft()
+		}
+	case f.newPlanShown && key.Printable() && !strings.HasPrefix(m.line.Draft+key.Text, "/"):
+		// + New plan takes no request: it has to be opened first.
+	case f.editorShown && key.IsEnter() && !strings.HasPrefix(m.line.Draft, "/") && (f.planDraftShown || strings.TrimSpace(m.line.Draft) == ""):
+		// Back into the text; in a draft, what was typed in the input line goes in at the caret.
+		if strings.TrimSpace(m.line.Draft) != "" {
+			m.editor.Insert(m.line.Draft)
+			if f.planDraftShown && !fileExists(m.editor.File) {
+				m.unsavedNewDraft = m.editor.File
+			}
+		}
+		m.editor.HasFocus = true
+		m.line.Clear()
+	case f.planListAvailable && !m.planListFocused && m.answerBox == nil && (key.Is("ctrl+f") || m.line.Draft == "" && key.Is("left")):
+		// The list of plans: beside the plan on a wide pane, else in its place.
+		m.planListFocused = true
+	case tab == "Plan" && len(items) > 0 && m.answerBox == nil && key.Is("shift+down", "shift+up"):
+		// The next or previous section.
+		forward, at := key.Is("shift+down"), -1
+		if f.selecting {
+			at = m.selected
+		}
+		var sections []int
+		for i, item := range items {
+			if plans.HeadingPattern.MatchString(item) && (forward && i > at || !forward && i < at) {
+				sections = append(sections, i)
+			}
+		}
+		m.selectingIn[tab] = true
+		if len(sections) > 0 {
+			m.selected = sections[len(sections)-1]
+			if forward {
+				m.selected = sections[0]
+			}
+			m.scrollToSelection, m.hunkToTop = true, true
+		}
+	case (tab == "Changes" || tab == "Plan") && key.Is("ctrl+b"):
+		beside := f.left == 0
+		m.splitView, m.planListFocused = &beside, false
+	case key.Is("ctrl+r") && tab == "Later" && m.editor != nil && !m.tabsFocused:
+		// Between the list and the input line, where a line is a request to the agent or a command.
+		m.editor.HasFocus = !m.editor.HasFocus
 	case key.Is("ctrl+r"):
-		m.selectingIn[tab] = !f.selecting
+		// From a list, to the input line; else between it and selecting lines.
+		if m.planListFocused {
+			m.planListFocused = false
+			m.selectingIn[tab] = false
+		} else {
+			m.selectingIn[tab] = !f.selecting
+		}
 		m.scrollToSelection = true
 	case f.selecting && len(f.render.Selectable) > 0 && m.answerBox == nil && key.Is("up", "down"):
 		index := max(indexOf(f.render.Selectable, m.selectedKey), 0)
@@ -80,6 +185,7 @@ func (m *Model) press(key Key) {
 		delete(m.openedFolds, fold)
 		m.selectedKey = status.FoldSelectionKey(fold)
 	case f.selecting && len(f.render.Selectable) > 0 && strings.TrimSpace(m.line.Draft) == "" && key.IsEnter() && slices.Contains(f.numberedItems, m.selectedKey):
+		// Enter on an option picks it; on a question it opens the answer box.
 		reference := "@" + strconv.Itoa(indexOf(f.numberedItems, m.selectedKey)+1)
 		if _, isQuestion := optionsOf(f.openQuestions, m.selectedKey); isQuestion {
 			m.line.Set(reference+" ", utf8.RuneCountInString(reference)+1)
@@ -89,21 +195,41 @@ func (m *Model) press(key Key) {
 			m.line.Queue(reference, f.numberedItems)
 		}
 	case key.Is("up") && m.line.Draft == "" && len(f.queued) > 0 && !f.selecting && m.answerBox == nil && m.line.UnqueueLastRequest(f.numberedItems):
+		// Up on an empty line takes back the last request the agent hasn't read yet, before it walks the history.
 	case key.Is("ctrl+t"):
+		// The next tab, round from the last to the first.
 		m.setTab(Tabs[(indexOf(Tabs, tab)+1)%len(Tabs)])
+	case f.selecting && len(items) > 0 && m.line.Draft == "" && key.Is("left", "shift+left") && m.selected < len(f.plan.HeadingOf) && f.plan.HeadingOf[m.selected] >= 0:
+		m.selected = f.plan.HeadingOf[m.selected]
+		m.foldedSections[items[m.selected]] = true
+		m.scrollToSelection = true
+	case f.selecting && len(items) > 0 && m.line.Draft == "" && key.Is("right", "shift+right"):
+		delete(m.foldedSections, items[min(m.selected, len(items)-1)])
+	case f.selecting && len(items) > 0 && m.answerBox == nil && key.Is("up", "down"):
+		m.selected = min(max(m.selected+direction(key), 0), len(items)-1)
+		m.scrollToSelection = true
 	case key.Is("pgup", "pgdown"):
+		// A page, less two rows kept from the last one; the selection moves about as far, so ↑↓ go on from there.
 		page := max(1, f.bodyHeight-2)
 		if key.Is("pgup") {
 			page = -page
 		}
 		m.scroll += page
-		if f.selecting && len(f.render.Selectable) > 0 {
-			step := int(math.RoundToEven(float64(page*len(f.render.Selectable)) / float64(max(len(f.body), 1))))
+		count := len(items)
+		if count == 0 {
+			count = len(f.render.Selectable)
+		}
+		if f.selecting && count > 0 {
+			step := int(math.RoundToEven(float64(page*count) / float64(max(len(f.body), 1))))
 			if step == 0 {
 				step = page / abs(page)
 			}
-			index := max(indexOf(f.render.Selectable, m.selectedKey), 0)
-			m.selectedKey = f.render.Selectable[min(max(index+step, 0), len(f.render.Selectable)-1)]
+			if len(items) > 0 {
+				m.selected = min(max(m.selected+step, 0), len(items)-1)
+			} else {
+				index := max(indexOf(f.render.Selectable, m.selectedKey), 0)
+				m.selectedKey = f.render.Selectable[min(max(index+step, 0), len(f.render.Selectable)-1)]
+			}
 			m.scrollToSelection = true
 		}
 	case m.answerBox != nil && len(m.answerBox.Options) > 0 && key.Is("up", "down"):
@@ -135,22 +261,46 @@ func direction(key Key) int {
 	return -1
 }
 
+// openNewDraft opens a new draft, which has no file until its first line is written.
+func (m *Model) openNewDraft() {
+	m.unsavedNewDraft = plans.NextSessionDraftFile(m.path)
+	m.chosenPlan, m.selected, m.scroll, m.scrollToSelection = m.unsavedNewDraft, 0, 0, true
+	// Nothing to select in an empty draft: typing adds its first line.
+	m.selectingIn["Plan"] = false
+}
+
+// toggleThoughts shows the thoughts the plan shown was made from in its place, or the plan again.
+func (m *Model) toggleThoughts() {
+	if m.showingThoughts != "" {
+		m.showingThoughts = ""
+	} else {
+		m.showingThoughts = m.frame.shownPlanFile
+	}
+	m.selected, m.scroll, m.scrollToSelection = 0, 0, true
+}
+
 // typeKey types the key into the line: a comment on the selected item, an @N that selects one, or a request.
 func (m *Model) typeKey(key Key) {
 	f := &m.frame
 	draft := m.line.Draft
+	items := f.plan.SelectableLines
 	selectedNumber := 0
-	if f.selecting {
+	switch {
+	case !f.selecting || f.newPlanShown:
+	case len(items) > 0:
+		selectedNumber = len(f.numberedItems) - len(items) + m.selected + 1
+	default:
 		selectedNumber = indexOf(f.numberedItems, m.selectedKey) + 1
 	}
 	if selectedNumber > 0 && key.IsEnter() && strings.TrimSpace(draft) != "" && !referencePattern.MatchString(draft) && !strings.HasPrefix(draft, "/") {
+		// A comment goes to the agent as an @N of the selected line.
 		reference := "@" + strconv.Itoa(selectedNumber) + " "
 		m.line.Draft, m.line.Cursor = reference+draft, m.line.Cursor+len(reference)
 	}
-	// In select mode an @N alone selects its item once it can name no other: a key that can't
-	// continue it, or a digit after which no item has that many.
+	// In the status's select mode an @N alone selects its item once it can name no other: a key that
+	// can't continue it, or a digit after which no item has that many.
 	jump := func() int {
-		if found := jumpPattern.FindStringSubmatch(m.line.Draft); f.selecting && found != nil {
+		if found := jumpPattern.FindStringSubmatch(m.line.Draft); f.selecting && f.document == nil && found != nil {
 			n, _ := strconv.Atoi(found[1])
 			return n
 		}
@@ -181,15 +331,21 @@ func (m *Model) typeKey(key Key) {
 
 // escape does one thing: closes the box shown, else steps back one level.
 func (m *Model) escape() {
+	f := &m.frame
 	switch {
 	case m.textBox != nil:
 		m.textBox = nil
 	case m.answerBox != nil:
 		m.answerBox, m.answerBoxHidden = nil, true
+	case f.editorShown && m.editor.HasFocus && !m.planListFocused:
+		// Out of the text, to the input line, where the draft's commands are typed.
+		m.editor.HasFocus = false
 	case m.line.Draft != "":
 		m.line.Clear()
-	case m.frame.selecting && m.tab == "Status":
+	case f.selecting && f.document == nil:
 		m.selectingIn[m.tab] = false
+	case m.planListFocused:
+		m.planListFocused = false
 	case m.tab != "Status":
 		m.setTab("Status")
 	}
@@ -212,6 +368,9 @@ func (m *Model) commandToRun() string {
 func (m *Model) run(command string) {
 	f := &m.frame
 	agentName := m.agent.AgentName()
+	_, note, _ := strings.Cut(m.line.Draft, " ")
+	note = strings.TrimSpace(note)
+	typed := strings.TrimSpace(m.line.Draft)
 	switch command {
 	case "/edit":
 		m.line.Draft, m.line.Cursor = "", 0
@@ -254,6 +413,47 @@ func (m *Model) run(command string) {
 			paragraphs[i] = strings.ReplaceAll(paragraph, "{agent}", agentName)
 		}
 		m.textBox = &TextBox{title, paragraphs}
+	case "/approve", "/reject":
+		decision, order := "approved", "implement it"
+		if command == "/reject" {
+			decision, order = "rejected", "don't implement it"
+		}
+		decided := m.decidePlan(decision)
+		sent := fmt.Sprintf("The plan is %s: %s. It is now in %s.", decision, order, decided)
+		if note != "" {
+			sent += " " + ExpandReferences(ExpandImages(note, m.line.ImagesDir()), f.numberedItems, m.line.ShortQuotes)
+		}
+		m.line.Send(sent, typed)
+		m.tab = "Status"
+	case "/ready":
+		m.handOverDraft(note, typed)
+	case "/new-plan":
+		m.tab, m.planListFocused = "Plan", false
+		m.openNewDraft()
+	case "/discard":
+		nameFile := later.DraftIdeaNamePath(f.shownPlanFile)
+		if fileExists(nameFile) && fileExists(f.shownPlanFile) {
+			// Made from an idea, which goes back to the list rather than away.
+			if f.ideasDir == "" {
+				m.textBox = &TextBox{"Can't put the idea back yet", []string{"The session's repo isn't known yet; the draft is kept."}}
+			} else {
+				later.MoveToUnusedName(f.shownPlanFile, f.ideasDir, firstLineOf(nameFile))
+				os.Remove(nameFile)
+			}
+		} else {
+			os.Remove(f.shownPlanFile)
+			os.Remove(nameFile)
+		}
+		m.unsavedNewDraft, m.chosenPlan = "", ""
+		m.selected, m.scroll, m.scrollToSelection = 0, 0, true
+	case "/stash":
+		m.stash(typed)
+	case "/drop":
+		if f.caretIdeaFile != "" {
+			later.DropIdea(f.caretIdeaFile)
+		}
+	case "/thoughts":
+		m.toggleThoughts()
 	default:
 		m.setTab(map[string]string{"/plan": "Plan", "/changes": "Changes", "/later": "Later"}[command])
 		if m.tab == "" {
@@ -261,4 +461,90 @@ func (m *Model) run(command string) {
 		}
 	}
 	m.line.Clear()
+}
+
+func firstLineOf(file string) string {
+	text, err := os.ReadFile(file)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(text))
+}
+
+// decidePlan moves the plan under review, and the thoughts it was made from, to where a decided plan
+// is kept, numbered so that no decided plan replaces another; and touches it, as the newest decided.
+func (m *Model) decidePlan(decision string) string {
+	planFile := m.frame.planFile
+	decided := plans.DecidedPlanFile(planFile, decision)
+	os.Rename(planFile, decided)
+	now := time.Now()
+	os.Chtimes(decided, now, now)
+	if thoughts := plans.ThoughtsFile(planFile); fileExists(thoughts) {
+		os.Rename(thoughts, plans.ThoughtsFile(decided))
+	}
+	return decided
+}
+
+// handOverDraft hands the draft shown to the agent to make a plan of. It is kept as the thoughts of
+// that plan, unless another plan's thoughts are already there.
+func (m *Model) handOverDraft(note, typed string) {
+	f := &m.frame
+	thoughts := plans.ThoughtsFile(f.planFile)
+	if !fileExists(f.shownPlanFile) {
+		m.textBox = &TextBox{"The draft is empty", []string{"Write a thought in it first."}}
+		return
+	}
+	os.Remove(later.DraftIdeaNamePath(f.shownPlanFile))
+	draft := f.shownPlanFile
+	if !fileExists(thoughts) && os.Rename(f.shownPlanFile, thoughts) == nil {
+		draft = thoughts
+	}
+	sent := fmt.Sprintf("@draft %d ready: make a plan of it. The draft is %s.", plans.DraftNumber(f.shownPlanFile), draft)
+	if note != "" {
+		sent += " " + ExpandImages(note, m.line.ImagesDir())
+	}
+	m.line.Send(sent, typed)
+	// The plan's page, showing the thoughts until the agent's plan takes their place; with another
+	// plan's thoughts there, the draft stays where it is, and so does the pane.
+	if draft == thoughts {
+		m.chosenPlan = f.planFile
+	} else {
+		m.queuedDrafts[draft] = true
+		if m.editor != nil {
+			m.editor.HasFocus = false
+		}
+	}
+	m.selected, m.scroll, m.scrollToSelection = 0, 0, true
+}
+
+// stash puts the draft shown, or the thoughts of the plan under review, which is withdrawn, in the
+// Later list, and shows it there.
+func (m *Model) stash(typed string) {
+	f := &m.frame
+	file := plans.ThoughtsFile(f.planFile)
+	if f.planDraftShown {
+		file = f.shownPlanFile
+	}
+	nameFile := later.DraftIdeaNamePath(file)
+	if f.ideasDir == "" {
+		m.textBox = &TextBox{"Can't stash the draft", []string{"The session's repo isn't known yet."}}
+		return
+	}
+	if !fileExists(file) {
+		return
+	}
+	stashed, err := later.MoveToUnusedName(file, f.ideasDir, firstLineOf(nameFile))
+	if err != nil {
+		return
+	}
+	os.Remove(nameFile)
+	m.tab, m.chosenPlan, m.ideaToShow = "Later", "", stashed
+	if !f.planDraftShown {
+		// Kept as rejected, as every decided plan is kept.
+		rejected := plans.DecidedPlanFile(f.planFile, "rejected")
+		os.Rename(f.planFile, rejected)
+		now := time.Now()
+		os.Chtimes(rejected, now, now)
+		m.line.Send(fmt.Sprintf("The plan is withdrawn: don't implement it. It is now in %s, and the thoughts it was made from are in the Later list, at %s.", rejected, stashed), typed)
+	}
 }
