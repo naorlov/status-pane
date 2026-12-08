@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -60,11 +61,16 @@ type Session struct {
 	startedAt        string
 	firstTouched     map[string]string
 	rootOfDirectory  map[string]string
+	// What the last full read was made from, and when: a read finding the same reads git no further.
+	lastFingerprint string
+	fullReadAt      time.Time
 
 	mu            sync.Mutex
 	readAt        time.Time
 	readerRunning bool
-	snapshot      Snapshot
+	// Set by MarkStale, for the next read to be a full one.
+	stale    bool
+	snapshot Snapshot
 }
 
 func NewSession(id string, isKimi bool, dirs Dirs) *Session {
@@ -100,11 +106,65 @@ func (s *Session) Refresh(statusFile string) {
 	}()
 }
 
-// MarkStale lets the next Refresh read again however recent the last read.
+// MarkStale lets the next Refresh read again however recent the last read, and read everything.
 func (s *Session) MarkStale() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.readAt = time.Time{}
+	s.readAt, s.stale = time.Time{}, true
+}
+
+// A full read happens at least this often, for what the fingerprint misses, such as a base branch that moved.
+const fullReadInterval = 30 * time.Second
+
+// fingerprint is what a full read depends on that is cheap to look at: each repo's status, with the
+// time and size of each file it lists, and the session's own files that a read takes in.
+func fingerprint(statusFile string, firstTouchByRoot map[string]string, touchedFileCount int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d files touched\n", touchedFileCount)
+	for _, suffix := range []string{".reviewed", ".base", ".repos"} {
+		if info, err := os.Stat(withSuffix(statusFile, suffix)); err == nil {
+			fmt.Fprintf(&b, "%s %d %d\n", suffix, info.ModTime().UnixNano(), info.Size())
+		}
+	}
+	for _, root := range slices.SortedFunc(maps.Keys(firstTouchByRoot), comparePaths) {
+		// Without optional locks, so the check never holds the index lock the agent's git may want.
+		gitStatus := Git(root, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all")
+		fmt.Fprintf(&b, "%s %s\x00%s", root, firstTouchByRoot[root], gitStatus)
+		for _, path := range gitStatusPaths(gitStatus) {
+			if info, err := os.Stat(filepath.Join(root, path)); err == nil {
+				fmt.Fprintf(&b, "%s %d %d\x00", path, info.ModTime().UnixNano(), info.Size())
+			}
+		}
+	}
+	return b.String()
+}
+
+// gitStatusPaths are the paths `git status --porcelain=v2 -z` lists, renamed files by their new path.
+func gitStatusPaths(gitStatus string) []string {
+	var paths []string
+	entries := strings.Split(gitStatus, "\x00")
+	for i := 0; i < len(entries); i++ {
+		entry := entries[i]
+		switch {
+		case strings.HasPrefix(entry, "1 "):
+			if fields := strings.SplitN(entry, " ", 9); len(fields) == 9 {
+				paths = append(paths, fields[8])
+			}
+		case strings.HasPrefix(entry, "2 "):
+			if fields := strings.SplitN(entry, " ", 10); len(fields) == 10 {
+				paths = append(paths, fields[9])
+			}
+			// The path it was renamed from comes next.
+			i++
+		case strings.HasPrefix(entry, "u "):
+			if fields := strings.SplitN(entry, " ", 11); len(fields) == 11 {
+				paths = append(paths, fields[10])
+			}
+		case strings.HasPrefix(entry, "? "):
+			paths = append(paths, entry[2:])
+		}
+	}
+	return paths
 }
 
 func branchBaseOf(root, baseRef string) BranchBase {
@@ -365,6 +425,15 @@ func (s *Session) Read(statusFile string, now time.Time) []RepoChanges {
 			firstTouchByRoot[root] = s.startedAt
 		}
 	}
+	s.mu.Lock()
+	stale, hasRead := s.stale, s.snapshot.HasRead
+	s.stale = false
+	s.mu.Unlock()
+	currentFingerprint := fingerprint(statusFile, firstTouchByRoot, len(s.firstTouched))
+	if !stale && hasRead && currentFingerprint == s.lastFingerprint && now.Sub(s.fullReadAt) < fullReadInterval {
+		return s.Snapshot().Repos
+	}
+	s.lastFingerprint, s.fullReadAt = currentFingerprint, now
 	reposFile := withSuffix(statusFile, ".repos")
 	starts := map[string]string{}
 	if text, err := os.ReadFile(reposFile); err != nil || json.Unmarshal(text, &starts) != nil || starts == nil {

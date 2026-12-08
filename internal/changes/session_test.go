@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -335,5 +336,17 @@ func TestTheBranchScopeComparesWithMainFirst(t *testing.T) {
 	session.Read(f.statusFile, time.Now())
 	if title := BranchScopeTitle(session.Snapshot().BranchBases); title != "Since main" {
 		t.Errorf("title = %q", title)
+	}
+}
+
+func TestGitStatusPathsListsEveryPathAndARenamedFileByItsNewPath(t *testing.T) {
+	status := "# branch.oid 1234\x00# branch.head main\x00" +
+		"1 .M N... 100644 100644 100644 aaaa aaaa a file.go\x00" +
+		"2 R. N... 100644 100644 100644 bbbb bbbb R100 new name.go\x00old name.go\x00" +
+		"u UU N... 100644 100644 100644 100644 cccc dddd eeee both.go\x00" +
+		"? scratch.txt\x00"
+	want := []string{"a file.go", "new name.go", "both.go", "scratch.txt"}
+	if got := gitStatusPaths(status); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
