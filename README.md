@@ -126,13 +126,17 @@ uncommitted work together. It shows the first file you haven't reviewed.
 - `/side-by-side`, or `PITWALL_SIDE_BY_SIDE=on`, shows the old lines on the left and the new on the
   right, each run of removed lines beside the added lines after it; a comment on a row names its new
   line, or its old one when it has none.
-- Ctrl+S, or `/scope since_review`, `/scope uncommitted`, `/scope commits`, shows instead the uncommitted
+- Ctrl+S, or `/scope since_review`, `/scope uncommitted`, `/scope commits`, `/scope branch`, shows instead the uncommitted
   changes against HEAD, or the session's commits as a graph, as `jj log` draws it, from the commit
   before the session's first. Each commit shows its change id (in a jj repo) and its hash, the first
   characters that tell each apart in bold, then its description; → lists its files under it and ←
   folds them, and Shift+↑↓ move from commit to commit. Enter on a commit opens it: the message, then
   each file and hunk; Ctrl+Y on a commit marks each file it touched reviewed as it was in it. A
   comment on a commit's description is `@commit <hash>:message …`.
+- The fourth scope, `/scope branch`, shows what a pull request would: every file that differs from
+  where HEAD forked from `main`, else `master`, else the remote's default branch, uncommitted changes
+  included. `/base <ref>` compares with any branch, tag or commit instead, and `/base` alone with the
+  default again; the choice is kept in `<session id>.base`.
 
 Select a line of a diff and type to comment on it: the comment goes to Claude as
 `@file <path>:<line> ("the line") …`, or `@commit <hash> <path>:<line> …` in a commit, and shows under

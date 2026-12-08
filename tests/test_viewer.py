@@ -1923,7 +1923,7 @@ def test_alt_y_reviews_every_file(home: Path) -> None:
         pane.close()
 
 
-def test_ctrl_s_shows_the_uncommitted_changes_then_the_commits(home: Path) -> None:
+def test_ctrl_s_shows_the_uncommitted_changes_the_commits_then_the_branch(home: Path) -> None:
     write_steps(home, 2)
     _, session_commit = session_with_changes(home)
     pane = Pane(home)
@@ -1937,7 +1937,10 @@ def test_ctrl_s_shows_the_uncommitted_changes_then_the_commits(home: Path) -> No
         text = pane.wait_for(lambda text: "Commits in 1 repo" in text and session_commit in text and "Add the parser" in text)
         # The commit the session started from shows too, as context.
         assert "Before the session" in text
+        # The repo's own branch, main or master as git's config names it, so only what is uncommitted differs.
         pane.press("Down", "C-y", "C-s")
+        pane.wait_for(lambda text: re.search(r"Since ma(in|ster) · 2 files · \+1 −0", text))
+        pane.press("C-s")
         pane.wait_for(lambda text: "Since review" in text and "+three" in text and "+two" not in text)
     finally:
         pane.close()
@@ -1954,6 +1957,40 @@ def test_a_commit_message_too_long_for_the_pane_wraps_with_the_graph_line_carrie
         rows = pane.wait_for(lambda text: "zebra" in text).split("\n")
         wrapped_row = next(row for row in rows if "zebra" in row)
         assert "Add the parser" not in wrapped_row and wrapped_row.strip().startswith("│")
+    finally:
+        pane.close()
+
+
+def test_the_branch_scope_shows_what_differs_from_main_and_slash_base_picks_another_ref(home: Path) -> None:
+    write_steps(home, 2)
+    repo, _ = session_with_changes(home)
+
+    def run(*args: str) -> str:
+        return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args], capture_output=True, text=True, check=True).stdout
+
+    run("checkout", "-q", "-b", "feature")
+    for branch in ("main", "master"):
+        subprocess.run(["git", "-C", str(repo), "branch", "-q", "-D", branch], capture_output=True)
+    run("branch", "master", run("rev-list", "--max-parents=0", "HEAD").strip())
+    pane = Pane(home)
+    try:
+        pane.press("C-t", "C-t")
+        pane.wait_for(lambda text: "Since review" in text)
+        pane.press("C-s", "C-s", "C-s")
+        # A line committed in the session and one not yet, and the new file, whose lines aren't counted.
+        pane.wait_for(lambda text: "Since master · 2 files · +2 −0" in text and "+two" in text and "+three" in text)
+        pane.type("/base main")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "No main in repo" in text)
+        pane.type("/base HEAD")
+        pane.press("Enter")
+        text = pane.wait_for(lambda text: "Since HEAD · 2 files · +1 −0" in text and "+three" in text)
+        assert "+two" not in text
+        assert status_file(home).with_suffix(".base").read_text() == "HEAD\n"
+        pane.type("/base")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "Since master" in text)
+        assert not status_file(home).with_suffix(".base").exists()
     finally:
         pane.close()
 

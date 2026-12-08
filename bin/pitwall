@@ -251,6 +251,8 @@ class RepoChanges:
     commits: list[Commit]
     # Every file changed since the session's start, or since its review, diffed from ``base`` of each.
     files_since_review: list["ChangesTabFile"] = field(default_factory=list)
+    # Every file that differs from where HEAD forked from the base branch, as a pull request shows it.
+    branch_files: list["ChangesTabFile"] = field(default_factory=list)
 
 
 @dataclass
@@ -269,8 +271,10 @@ class ChangesTabFile:
     ever_reviewed: bool = False
 
 
-SCOPES = ("since_review", "uncommitted", "commits")
-SCOPE_TITLES = {"since_review": "Since review", "uncommitted": "Uncommitted", "commits": "Commits"}
+SCOPES = ("since_review", "uncommitted", "commits", "branch")
+SCOPE_TITLES = {"since_review": "Since review", "uncommitted": "Uncommitted", "commits": "Commits", "branch": "Branch"}
+# What the Branch scope compares a repo with when /base hasn't named a ref, the first the repo has.
+DEFAULT_BASES = ("main", "master")
 
 
 def reviewed_versions(status_file: Path) -> dict[str, str]:
@@ -404,6 +408,30 @@ class SessionChanges:
     reader: threading.Thread | None = None
     # Counts the reads, so what is drawn from them is redone only after a new one.
     generation: int = 0
+    # The ref /base set, kept in <session id>.base; "" for each repo's main branch.
+    base_ref: str = ""
+    # Each repo's base for the Branch scope: the ref, and the commit HEAD forked from it at, "" when the repo lacks the ref.
+    branch_bases: dict[Path, tuple[str, str]] = field(default_factory=dict)
+
+    def branch_base_of(self, root: Path) -> tuple[str, str]:
+        """The ref the Branch scope compares the repo with, and where HEAD forked from it; the merge base is "" if the repo has no such ref."""
+        remote_default = git(root, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD").strip()
+        candidates = [self.base_ref] if self.base_ref else [*DEFAULT_BASES, remote_default]
+        for ref in filter(None, candidates):
+            if merge_base := git(root, "merge-base", ref, "HEAD").strip():
+                return ref, merge_base
+        return candidates[0], ""
+
+    def read_branch_files(self, root: Path, merge_base: str, uncommitted: list[ChangedFile], reviewed: dict[str, str]) -> list[ChangesTabFile]:
+        """The repo's files that differ from the merge base, uncommitted ones too, each marked reviewed if it is as last reviewed."""
+        changed = numstat_files(git(root, "diff", "--numstat", merge_base))
+        changed += [file for file in uncommitted if file.added == "new" and file.path not in {known.path for known in changed}]
+        files = [ChangesTabFile(root, file.path, file.added, file.removed, "" if file.added == "new" else merge_base) for file in changed]
+        ever_reviewed = [file for file in files if f"{root}\t{file.path}" in reviewed]
+        on_disk = store_blobs_on_disk(ever_reviewed)
+        for file in ever_reviewed:
+            file.ever_reviewed, file.reviewed = True, on_disk.get((root, file.path)) == reviewed[f"{root}\t{file.path}"]
+        return files
 
     def read_files_since_review(self, root: Path, start: str, uncommitted: list[ChangedFile], reviewed: dict[str, str]) -> list[ChangesTabFile]:
         """The repo's files changed since the session's start, each diffed from its last reviewed version if it has one."""
@@ -518,7 +546,9 @@ class SessionChanges:
                 start = git(root, "rev-parse", "--verify", "-q", f"HEAD@{{{when}}}").strip() or git(root, "rev-parse", "HEAD").strip()
                 starts[str(root)] = start
                 repos_file.write_text(json.dumps(starts, indent=1))
-        repos = []
+        base_file = status_file.with_suffix(".base")
+        self.base_ref = base_file.read_text().strip() if base_file.exists() else ""
+        repos, branch_bases = [], {}
         for root in sorted(first_touch_by_root):
             uncommitted = numstat_files(git(root, "diff", "--numstat", "HEAD"))
             # Of the untracked files, only the session's own: others are often build output or scratch files.
@@ -531,9 +561,12 @@ class SessionChanges:
                 header, _, files = entry.partition("\n")
                 commit_hash, _, subject = header.partition("\t")
                 commits.append(Commit(commit_hash, subject, numstat_files(files)))
-            if uncommitted or commits:
-                repos.append(RepoChanges(root, uncommitted, commits, self.read_files_since_review(root, start, uncommitted, reviewed_versions(status_file))))
-        self.repos, self.start_commits, self.has_read = repos, starts, True
+            reviewed = reviewed_versions(status_file)
+            branch_bases[root] = ref, merge_base = self.branch_base_of(root)
+            branch_files = self.read_branch_files(root, merge_base, uncommitted, reviewed) if merge_base else []
+            if uncommitted or commits or branch_files:
+                repos.append(RepoChanges(root, uncommitted, commits, self.read_files_since_review(root, start, uncommitted, reviewed), branch_files))
+        self.repos, self.branch_bases, self.start_commits, self.has_read = repos, branch_bases, starts, True
         self.generation += 1
         return self.repos
 
@@ -2090,8 +2123,15 @@ def change_reference_of(request: str, references: Collection[str]) -> str | None
     return max((reference for reference in references if request == reference or request.startswith(reference + " ")), key=len, default=None)
 
 
+def branch_scope_title(branch_bases: dict[Path, tuple[str, str]]) -> str:
+    """What the Branch scope compares with, ``Since main``, and each repo that lacks its base."""
+    found = sorted({ref for ref, merge_base in branch_bases.values() if merge_base})
+    missing = [f"No {ref} in {root.name}" for root, (ref, merge_base) in sorted(branch_bases.items()) if not merge_base]
+    return " · ".join([f"Since {', '.join(found)}"] * bool(found) + missing)
+
+
 def changes_status_rows(
-    scope: str, files: list[ChangesTabFile], repo_count: int, comment_count: int, width: int, opened: tuple[Path, str] | None = None
+    scope: str, files: list[ChangesTabFile], repo_count: int, comment_count: int, width: int, opened: tuple[Path, str] | None = None, title: str = ""
 ) -> list[tuple[str, int]]:
     """The line above the changes, or an opened commit: what is shown, how many comments Claude hasn't answered, how to leave."""
     if opened:
@@ -2101,7 +2141,7 @@ def changes_status_rows(
     else:
         added = sum(int(file.added) for file in files if file.added.isdigit())
         removed = sum(int(file.removed) for file in files if file.removed.isdigit())
-        parts = [f"{SCOPE_TITLES[scope]} · {len(files)} file{'s' * (len(files) != 1)} ·{GLUE}+{added}{GLUE}−{removed}"]
+        parts = [f"{title or SCOPE_TITLES[scope]} · {len(files)} file{'s' * (len(files) != 1)} ·{GLUE}+{added}{GLUE}−{removed}"]
     parts += [f"{comment_count} open comment{'s' * (comment_count > 1)}"] if comment_count else []
     parts += ["Esc back to the list" if opened else "Esc back to the status"]
     return [(" " * LABEL_GUTTER_WIDTH + " · ".join(parts), curses.A_BOLD), ("─" * width, curses.A_DIM)]
@@ -2264,7 +2304,7 @@ def slash_commands(
     found += [("/status", "Switch to the status")] if plan_shown or changes_shown or later_shown else []
     found += [] if plan_shown else [("/plan", "Switch to the plan")]
     found.append(("/new-plan", "Open a new draft to write thoughts for a plan in"))
-    found += [("/scope", "Show the changes since review, the uncommitted ones or the commits: /scope commits"), ("/review-all", "Mark every file shown reviewed"), ("/split", "Show the file list beside the diff, or the diff alone"), ("/side-by-side", "Show the old lines beside the new, or one under the other")] if changes_shown else [("/changes", f"Switch to the files and commits {agent_name} changed")]
+    found += [("/scope", "Show the changes since review, the uncommitted ones, the commits or the branch: /scope branch"), ("/base", "Compare the branch with a ref, or with main again: /base v1.2"), ("/review-all", "Mark every file shown reviewed"), ("/split", "Show the file list beside the diff, or the diff alone"), ("/side-by-side", "Show the old lines beside the new, or one under the other")] if changes_shown else [("/changes", f"Switch to the files and commits {agent_name} changed")]
     found += [("/edit", f"Take back the last request {agent_name} hasn't read yet, to edit it")] if queued else []
     found += [] if later_shown else [("/later", "Switch to the ideas put off for later")]
     found += [("/review-in-status", "Show comments on the changes in the status too, or stop")] if not plan_shown and not changes_shown and not later_shown else []
@@ -2354,7 +2394,7 @@ SHORTCUTS_TEXT = [
     "Shift+↑↓    Changes: the previous or next hunk, on into the next file",
     "Ctrl+Y      Changes: mark the hunk reviewed in a file's diff; the file, directory or commit elsewhere",
     "Alt+Y       Changes: mark every file reviewed; Ctrl+Shift+Y too where the terminal tells it apart",
-    "Ctrl+S      Changes: since review, uncommitted, commits",
+    "Ctrl+S      Changes: since review, uncommitted, commits, branch",
     "↑           on an empty line, take back the last request {agent} hasn't read, to edit",
     "PgUp PgDn   scroll a page, taking the selection along; the wheel scrolls too",
     "Esc         one step back: hide a box, clear the line, leave a list or a commit, then to the status",
@@ -3405,7 +3445,7 @@ def main(screen: curses.window) -> None:
                 for repo in repos
                 # By path, so Ctrl+N goes through the files in the order of the tree.
                 for file in sorted(
-                    repo.files_since_review if changes_scope == "since_review" else [ChangesTabFile(repo.root, f.path, f.added, f.removed, "HEAD") for f in repo.uncommitted],
+                    repo.files_since_review if changes_scope == "since_review" else repo.branch_files if changes_scope == "branch" else [ChangesTabFile(repo.root, f.path, f.added, f.removed, "HEAD") for f in repo.uncommitted],
                     key=lambda file: file.path,
                 )
             ]
@@ -3435,7 +3475,17 @@ def main(screen: curses.window) -> None:
                 plan_text, change_lines = "Reading the session's changes…", {}
             elif changes_scope != "commits":
                 if shown_file is None:
-                    plan_text, change_lines = ("Everything is reviewed." if all_reviewed else "Nothing changed since the session started." if changes_scope == "since_review" else "Nothing uncommitted."), {}
+                    plan_text, change_lines = (
+                        "Everything is reviewed."
+                        if all_reviewed
+                        else "Nothing changed since the session started."
+                        if changes_scope == "since_review"
+                        else "Nothing uncommitted."
+                        if changes_scope == "uncommitted"
+                        else f"Nothing differs from {', '.join(sorted({ref for ref, merge_base in session_changes.branch_bases.values() if merge_base}))}."
+                        if any(merge_base for _, merge_base in session_changes.branch_bases.values())
+                        else "No repo has a base to compare with; /base names one."
+                    ), {}
                 else:
                     # Read again only after the changes are; a file's diff is one git call.
                     # Each half of a side-by-side row: the diff's width, less the gutter, the code indent and the divider.
@@ -3605,7 +3655,7 @@ def main(screen: curses.window) -> None:
         view_rows = []
         if plan_text is not None:
             view_rows = (
-                changes_status_rows(changes_scope, files_in_scope, sum(bool(repo.commits) for repo in repos), change_comment_count, width - 1, opened_change)
+                changes_status_rows(changes_scope, files_in_scope, sum(bool(repo.commits) for repo in repos), change_comment_count, width - 1, opened_change, branch_scope_title(session_changes.branch_bases) if changes_scope == "branch" else "")
                 if changes_shown
                 else [(" " * LABEL_GUTTER_WIDTH + f"Handed to {agent.agent_name} · another plan is under review, so {agent.agent_name} asks about that one first", curses.A_BOLD)]
                 if plan_draft_shown and shown_plan_file in queued_drafts and plan_under_review
@@ -3988,6 +4038,16 @@ def main(screen: curses.window) -> None:
                 elif command == "/scope":
                     named = line.draft.split()[1:2]
                     changes_scope = named[0] if named and named[0] in SCOPES else SCOPES[(SCOPES.index(changes_scope) + 1) % len(SCOPES)]
+                    current_file, list_focused, opened_change, selected, scroll, scroll_to_selection = None, False, None, 0, 0, True
+                    line.draft, line.cursor = "", 0
+                    line.save_draft()
+                elif command == "/base":
+                    base_file = path.with_suffix(".base")
+                    if named := line.draft.split()[1:2]:
+                        base_file.write_text(named[0] + "\n")
+                    else:
+                        base_file.unlink(missing_ok=True)
+                    session_changes.read_at, changes_scope = 0, "branch"
                     current_file, list_focused, opened_change, selected, scroll, scroll_to_selection = None, False, None, 0, 0, True
                     line.draft, line.cursor = "", 0
                     line.save_draft()
