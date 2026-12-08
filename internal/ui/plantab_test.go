@@ -68,7 +68,7 @@ func TestACommentIsTypedUnderTheSelectedLineAndQueuedWithItsText(t *testing.T) {
 	checkCommentUnder(t, p.Rows(), "❯ why apart?", "Keep the plan apart from the status.")
 	p.Press("Enter")
 	checkCommentUnder(t, strings.Split(p.WaitFor(contains("▶ why apart?")), "\n"), "▶ why apart?", "Keep the plan apart from the status.")
-	p.inboxIs(`@3 ("Keep the plan apart from the status.") why apart?` + "\n")
+	p.inboxIs(`@plan-comment 1: @3 ("Keep the plan apart from the status.") why apart?` + "\n")
 }
 
 func TestTypingASlashListsTheCommands(t *testing.T) {
@@ -131,7 +131,7 @@ func TestAtNumbersOfPlanLinesSelectThemAndTheCommentGoesUnderTheFirst(t *testing
 	}
 	p.Press("Enter")
 	p.WaitFor(func(text string) bool { return !strings.Contains(text, "❯ @5") })
-	p.inboxIs(`@5 ("- [ ] Keep every approved plan?") and @3 ("Keep the plan apart from the status.") both` + "\n")
+	p.inboxIs(`@plan-comment 1: @5 ("- [ ] Keep every approved plan?") and @3 ("Keep the plan apart from the status.") both` + "\n")
 }
 
 func TestCtrlTWithoutAPlanOffersANewPlan(t *testing.T) {

@@ -87,6 +87,15 @@ func ThoughtsFile(plan string) string {
 	return plan + ".thoughts"
 }
 
+// RoundsFile is where the rounds of comments on a plan are kept: <session id>.plan.rounds.json, or
+// .plan.<n>.rounds.json beside a decided plan.
+func RoundsFile(plan string) string {
+	if s := suffix(plan); s == ".approved" || s == ".rejected" {
+		return withSuffix(plan, ".rounds.json")
+	}
+	return plan + ".rounds.json"
+}
+
 // DraftTitle is a draft's first heading, else Draft <n>.
 func DraftTitle(file string) string {
 	title := ""

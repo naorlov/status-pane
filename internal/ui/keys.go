@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"pitwall/internal/changes"
@@ -640,14 +639,14 @@ func readTrimmed(file string) string {
 	return strings.TrimSpace(string(text))
 }
 
-// decidePlan moves the plan under review, and the thoughts it was made from, to where a decided plan
-// is kept, numbered so that no decided plan replaces another; and touches it, as the newest decided.
+// decidePlan moves the plan under review, its rounds and the thoughts it was made from to where a
+// decided plan is kept, numbered so that no decided plan replaces another; and touches it, as the
+// newest decided. The comments on it not handed over yet go to the agent first.
 func (m *Model) decidePlan(decision string) string {
 	planFile := m.frame.planFile
 	decided := plans.DecidedPlanFile(planFile, decision)
-	os.Rename(planFile, decided)
-	now := time.Now()
-	os.Chtimes(decided, now, now)
+	m.handOverWaitingPlanComments(planFile)
+	movePlan(planFile, decided)
 	if thoughts := plans.ThoughtsFile(planFile); fileExists(thoughts) {
 		os.Rename(thoughts, plans.ThoughtsFile(decided))
 	}
@@ -711,9 +710,7 @@ func (m *Model) stash(typed string) {
 	if !f.planDraftShown {
 		// Kept as rejected, as every decided plan is kept.
 		rejected := plans.DecidedPlanFile(f.planFile, "rejected")
-		os.Rename(f.planFile, rejected)
-		now := time.Now()
-		os.Chtimes(rejected, now, now)
+		movePlan(f.planFile, rejected)
 		m.line.Send(fmt.Sprintf("The plan is withdrawn: don't implement it. It is now in %s, and the thoughts it was made from are in the Later list, at %s.", rejected, stashed), typed)
 	}
 }

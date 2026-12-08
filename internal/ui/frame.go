@@ -16,6 +16,7 @@ import (
 	"pitwall/internal/later"
 	"pitwall/internal/plans"
 	"pitwall/internal/replies"
+	"pitwall/internal/rounds"
 	"pitwall/internal/state"
 	"pitwall/internal/status"
 )
@@ -90,6 +91,8 @@ type frame struct {
 	planListAvailable  bool
 	planListCoversBody bool
 	listArrowShown     bool
+	// The comments on the plan under review, each with the plan's text before and after it was answered.
+	planRounds rounds.Rounds
 
 	editorShown   bool
 	typingInDraft bool
@@ -293,6 +296,9 @@ func (m *Model) render() {
 		f.document = &text
 	}
 
+	if f.planUnderReview {
+		f.planRounds = m.handOverPlanComments(f.planFile)
+	}
 	f.queued = readLines(m.line.Inbox)
 	// Requests delivered to the agent stay shown until it rewrites the status after them.
 	deliveredFile := state.WithSuffix(m.path, ".delivered")
@@ -306,6 +312,10 @@ func (m *Model) render() {
 	}
 	for _, text := range f.queued {
 		requests = append(requests, request{text, "▶", Pair(QueuedColor), ""})
+	}
+	// The comments on the plan the pane hasn't handed over yet, as queued as those in the inbox.
+	for _, round := range f.planRounds.Waiting() {
+		requests = append(requests, request{round.Comment, "▶", Pair(QueuedColor), ""})
 	}
 	if m.status != nil {
 		f.openQuestions = m.status.Questions()

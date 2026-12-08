@@ -21,7 +21,10 @@ const (
 	InboxHeader         = "The user queued these requests in the pitwall pane:"
 	RequestInstructions = "Turn each into plan changes in the status file: steps added, changed or ticked, or a " +
 		"question under Waiting on you; or, for a question that only asks for information, a reply in the " +
-		"replies file. Never quote the user or say who asked for a step."
+		"replies file. Never quote the user or say who asked for a step. A request starting `@plan-comment <n>:` " +
+		"is a comment on the plan under review: change the plan for that comment only, or ask about it, then " +
+		"add <n> on a line of its own to `<session id>.plan.answered`, beside the status file; the pane hands " +
+		"you the next comment only then."
 )
 
 // Gate is the Stop hook: in a session with a live status file, a turn that did work beyond reading

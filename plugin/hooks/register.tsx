@@ -107,7 +107,7 @@ function editedFile(output: EditOutput): string | undefined {
 }
 
 const REQUEST_INSTRUCTIONS =
-  'Turn each into plan changes in the status file: steps added, changed or ticked, or a question under Waiting on you; or, for a question that only asks for information, a reply in the replies file. Never quote the user or say who asked for a step.'
+  'Turn each into plan changes in the status file: steps added, changed or ticked, or a question under Waiting on you; or, for a question that only asks for information, a reply in the replies file. Never quote the user or say who asked for a step. A request starting `@plan-comment <n>:` is a comment on the plan under review: change the plan for that comment only, or ask about it, then add <n> on a line of its own to `<session id>.plan.answered`, beside the status file; the pane hands you the next comment only then.'
 // A pause can end the turn only after these: tool.run hears just the tools a hook names.
 const PAUSABLE_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'Grep', 'Glob', 'Agent', 'WebFetch', 'WebSearch', 'NotebookEdit', 'Skill'] as const
 // What the viewer appends to a request for Claude: the text of each @N item and the path of each pasted image.

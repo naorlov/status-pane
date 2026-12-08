@@ -54,10 +54,13 @@ When the user asks for a plan to review, or a design should be agreed before you
 it as markdown, ADR-like (context, decision, consequences), to `~/.local/state/pitwall/<session id>.plan`,
 always that name, even after earlier plans were decided: the pane numbers a plan once it is decided. Keep
 the status file current as usual. The pane shows the plan in place of the status, and the
-user comments on its lines: a comment arrives as a request whose `@N` is followed by the plan line
-it is about, cut to its first sentence when it is long. Answer it by editing the plan, or with a question. Ask either under Waiting on you, or
+user comments on its lines: a comment arrives as a request `@plan-comment <n>:`, then an `@N` followed by
+the plan line it is about, cut to its first sentence when it is long. Answer it by editing the plan, or with a question. Ask either under Waiting on you, or
 as a `- [ ]` item in the plan's `## Open questions` section, ticked `- [x]` once settled; the pane
-counts the unticked ones. Don't implement until a request says the plan is approved: the pane has
+counts the unticked ones. Change the plan for that one comment only, then, even if you only asked, add
+`<n>` on a line of its own at the end of `<session id>.plan.answered`, beside the status file. The pane
+hands you the comments one at a time, in the order they were written, the next only once the last is
+marked, and keeps the plan as it was at each mark, to show the user what each comment changed. Don't implement until a request says the plan is approved: the pane has
 then moved it to the file the approval names, `<session id>.plan.<n>.approved`, and the user can
 reopen it there. Each decided plan is kept, so a new plan never replaces an earlier one.
 

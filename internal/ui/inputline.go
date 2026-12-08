@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"pitwall/internal/rounds"
 	"pitwall/internal/state"
 )
 
@@ -60,6 +61,9 @@ type InputLine struct {
 	Cursor       int
 	// The shorter text an @N of a long plan line is sent with, by the line's text.
 	ShortQuotes map[string]string
+	// TakePlanComment, if set, keeps a request that comments on the plan under review for the pane
+	// to hand over in its turn, and says whether it did; the others go to the inbox.
+	TakePlanComment func(sent string) bool
 }
 
 func InputLineFor(statusFile string) *InputLine {
@@ -122,7 +126,12 @@ func (l *InputLine) replaceImageFilePaths() {
 }
 
 func (l *InputLine) Queue(typed string, numberedItems []string) {
-	l.Send(ExpandReferences(ExpandImages(typed, l.ImagesDir()), numberedItems, l.ShortQuotes), typed)
+	sent := ExpandReferences(ExpandImages(typed, l.ImagesDir()), numberedItems, l.ShortQuotes)
+	if l.TakePlanComment != nil && l.TakePlanComment(sent) {
+		l.keep(typed)
+		return
+	}
+	l.Send(sent, typed)
 }
 
 func appendLine(path, text string) {
@@ -137,6 +146,11 @@ func appendLine(path, text string) {
 // Send queues sent for the agent, keeps typed in the history and empties the line.
 func (l *InputLine) Send(sent, typed string) {
 	appendLine(l.Inbox, sent)
+	l.keep(typed)
+}
+
+// keep keeps typed in the history and empties the line.
+func (l *InputLine) keep(typed string) {
 	appendLine(strings.TrimSuffix(l.Inbox, ".inbox")+".history", typed)
 	l.History = append(l.History, typed)
 	l.HistoryIndex = len(l.History)
@@ -152,7 +166,8 @@ func (l *InputLine) UnqueueLastRequest(numberedItems []string) bool {
 		return false
 	}
 	queued := splitLines(string(text))
-	if len(queued) == 0 {
+	// A comment on the plan handed over in its turn is the agent's already: its round has started.
+	if _, _, isPlanComment := rounds.NumberOf(queued[max(len(queued)-1, 0)]); len(queued) == 0 || isPlanComment {
 		return false
 	}
 	if len(queued) > 1 {
