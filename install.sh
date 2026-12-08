@@ -9,9 +9,19 @@ else
     git clone -q https://github.com/naorlov/status-pane "$dir"
 fi
 
+# Symlinks each file into the directory, unless what is there already resolves to that file, so a
+# relative link, such as one a dotfiles repo tracks, isn't rewritten as absolute.
+link_into() {
+    destination=$1
+    shift
+    for file; do
+        [ "$destination/${file##*/}" -ef "$file" ] || ln -sf "$file" "$destination/"
+    done
+}
+
 mkdir -p ~/.claude/bin ~/.claude/hooks "${XDG_STATE_HOME:-$HOME/.local/state}/pitwall"
-ln -sf "$dir/bin/pitwall" "$dir/bin/pitwall-inbox-wait" ~/.claude/bin/
-ln -sf "$dir/hooks/pitwall-gate.py" "$dir/hooks/pitwall-start.sh" ~/.claude/hooks/
+link_into ~/.claude/bin "$dir/bin/pitwall" "$dir/bin/pitwall-inbox-wait"
+link_into ~/.claude/hooks "$dir/hooks/pitwall-gate.py" "$dir/hooks/pitwall-start.sh"
 
 # Also on PATH, so `pitwall` runs from anywhere: the first of these that is on PATH and
 # writable, never with sudo.
@@ -20,7 +30,7 @@ for candidate in /usr/local/bin "$HOME/.local/bin" "$HOME/bin"; do
     case ":$PATH:" in *":$candidate:"*) [ -w "$candidate" ] && bin_dir=$candidate && break ;; esac
 done
 if [ -n "$bin_dir" ]; then
-    ln -sf "$dir/bin/pitwall" "$dir/bin/pitwall-inbox-wait" "$bin_dir/"
+    link_into "$bin_dir" "$dir/bin/pitwall" "$dir/bin/pitwall-inbox-wait"
 else
     echo "No writable directory on PATH among /usr/local/bin, ~/.local/bin and ~/bin; run pitwall as ~/.claude/bin/pitwall, or add ~/.claude/bin to PATH."
 fi
