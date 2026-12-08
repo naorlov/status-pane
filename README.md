@@ -353,6 +353,10 @@ for the end-of-turn check and for waking an idle session with a request.
     isn't `[x]` although all its substeps are, or a step is `[x]` while a substep is still
     `[>]` or `[~]`. The viewer
     marks such steps with a red `!`.
+
+  The plugin holds a subagent handed a step to its file in `<session id>.agents/` in the same way: it
+  can't end while the file is missing or behind its work, its steps contradict themselves, or a step
+  is still `[>]`.
 - `plugin/` is the `pitwall-inbox` plugin. It hands what you type in the pane to the session
   as a prompt the moment the agent's turn ends, even while a background agent runs. It draws each write or edit of a status file in the chat as one line, `● Status
   1/3 ◼ Build it › Write the code`: top-level steps done out of the total, then the current step

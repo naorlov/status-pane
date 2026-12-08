@@ -1,6 +1,7 @@
 package status
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,4 +55,17 @@ func stateFollowing(steps []Step) string {
 		return "x"
 	}
 	return " "
+}
+
+// SubagentStopReasons are why a subagent may not stop with its file reading so: each way its steps
+// contradict themselves, and each step it left in progress, which it should tick if done or pause
+// with a substep saying why it stopped.
+func (s Status) SubagentStopReasons() []string {
+	reasons := s.Contradictions()
+	for _, step := range s.Steps {
+		if step.State == ">" {
+			reasons = append(reasons, fmt.Sprintf("`%s` is still [>]: tick it [x] if it is done, or mark it [~] with a substep saying why you stopped", step.Text))
+		}
+	}
+	return reasons
 }

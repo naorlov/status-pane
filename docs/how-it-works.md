@@ -50,6 +50,8 @@ Each way moves the requests to `<id>.delivered`, so the pane can tell what Claud
 
 It uses the viewer's own `status.Parse()` and `Contradictions()`, not copies of them.
 
+A subagent handed a step is held to its own file the same way, by the plugin rather than the Stop hook. Its `agent.spawn` hook keeps, by the new subagent's id, the file under `<id>.agents/` its brief names; its `tool.call` hook counts that subagent's calls, noting the last that wrote the file and the last that did more than read; and its `classic.SubagentStop` hook, the SubagentStop event under its classic name, blocks the subagent's end once, with the reasons, when the file is missing, is behind its work, or `pitwall status --subagent-stop` finds its steps contradict themselves or a step still `[>]`. Claude Code gives SubagentStop the same id `agent.spawn` returned, for a background fork and any other background subagent alike.
+
 The checks are the same for every agent. `--agent` picks the adapter that reads the turn's tool calls and gives the block: `Claude` reads the transcript Claude Code names and prints `{"decision":"block"}`, and `Kimi` reads Kimi Code's `wire.jsonl` and exits with code 2 and the reasons on stderr. A turn the user paused from the pane is not gated.
 
 ## Kimi Code

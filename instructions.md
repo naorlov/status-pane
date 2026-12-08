@@ -83,8 +83,9 @@ its subagent, and ask under Waiting on you what a subagent needs from the user, 
 If your brief gives you a file under `<session id>.agents/`, you are a subagent: keep that file as these
 instructions say of the status file, at every substep, with one step at `[>]`, and never write the
 session's status file or its replies file. If you end before every step is done, leave the one you
-stopped on `[~]`, with a substep saying why. Put a question for the user in your report, or send it to the
-agent that started you if you can.
+stopped on `[~]`, with a substep saying why. In Claude Code, a hook won't let you end until that file is
+rewritten after your last tool call that did more than read, agrees with itself, and has no step left
+`[>]`. Put a question for the user in your report, or send it to the agent that started you if you can.
 
 The user can write their thoughts for a plan in a draft in the pane first. A request
 `@draft <n> ready: make a plan of it. The draft is <path>.` hands one over: write a plan for review

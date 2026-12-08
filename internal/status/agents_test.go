@@ -80,3 +80,17 @@ func mustRead(t *testing.T, path string) string {
 	}
 	return string(text)
 }
+
+func TestASubagentMayNotStopWithAStepInProgressOrStepsThatContradictThemselves(t *testing.T) {
+	reasons := Parse("# Steps\n- [x] Harness\n- [>] Status tests\n- [ ] Docs\n  - [x] README\n").SubagentStopReasons()
+	want := []string{
+		"`Docs` is not [x] although all its substeps are [x]",
+		"`Status tests` is still [>]: tick it [x] if it is done, or mark it [~] with a substep saying why you stopped",
+	}
+	if strings.Join(reasons, "\n") != strings.Join(want, "\n") {
+		t.Errorf("reasons:\n%s", strings.Join(reasons, "\n"))
+	}
+	if reasons := Parse("# Steps\n- [x] Harness\n- [~] Status tests\n  - [ ] Stopped: the fixtures are missing\n").SubagentStopReasons(); len(reasons) != 0 {
+		t.Errorf("a paused step is how a subagent stops early: %v", reasons)
+	}
+}
