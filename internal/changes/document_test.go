@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"pitwall/internal/plans"
 )
 
 func lineOf(t *testing.T, lines ChangeLines, heading, item string, occurrence int) ChangeLine {
@@ -231,5 +233,23 @@ func TestALineStartingLikeADiffHeaderIsPartOfItsHunk(t *testing.T) {
 	want := "\n## query.sql\n\n### query.sql:1\n```\n--- old comment\n+++ new line\n select 1;\n```\n"
 	if !strings.Contains(document.Text, want) {
 		t.Errorf("document lacks %q:\n%s", want, document.Text)
+	}
+}
+
+func TestAFenceOnAContextLineStaysInsideTheSideBySideCodeBlock(t *testing.T) {
+	file := &ScopedFile{Root: "/r", Path: "doc.md"}
+	diff := "@@ -1,4 +1,4 @@\n intro\n ```\n-old\n+new\n ```\n"
+	document := FileDiffDocument(file, diff, func(string) string { return "doc.md" }, 8)
+	var code []string
+	for _, line := range plans.Lines(document.Text, false) {
+		if line.InCode {
+			code = append(code, line.Text)
+		}
+	}
+	if len(code) != 4 {
+		t.Fatalf("code lines = %q in\n%s", code, document.Text)
+	}
+	if line := lineOf(t, document.Lines, "### doc.md:1", strip(code[3]), 1); line.Reference != "@file doc.md:4 (\"```\")" {
+		t.Errorf("the last fence's reference = %q", line.Reference)
 	}
 }

@@ -299,6 +299,11 @@ func addSideBySideHunks(text []string, lines *ChangeLines, rows []string, path, 
 		oldLine, _ := strconv.Atoi(hunk[1])
 		newLine, _ := strconv.Atoi(hunk[2])
 		for _, row := range SideBySideRows(hunkRows, oldLine, newLine, halfWidth) {
+			// A fence inside the diff would end the code block it is drawn in; the zero-width space
+			// goes after the mark, which the viewer finds the row by.
+			if fencePattern.MatchString(row.Text) {
+				row.Text = SideBySideMark + "\u200b" + strings.TrimPrefix(row.Text, SideBySideMark)
+			}
 			text = append(text, row.Text)
 			quoted := strings.ReplaceAll(prefixRunes(strip(row.LineText), 80), `"`, "'")
 			lines.Add(hunkHeading, strip(row.Text), ChangeLine{Reference: fmt.Sprintf(`%s:%s ("%s")`, fileReference, row.WhereInFile, quoted), Root: root})
