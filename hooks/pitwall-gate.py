@@ -71,6 +71,7 @@ class ClaudeAdapter:
     """Claude Code: the turn's tool calls from its transcript, and a block as JSON on stdout."""
 
     reading_tools = {"Read", "Grep", "Glob"}
+    own_todo_tools: set[str] = set()
 
     @staticmethod
     def turn_tool_calls(hook_input: dict) -> list[ToolCall] | None:
@@ -106,6 +107,8 @@ class KimiAdapter:
     """Kimi Code: the turn's tool calls from its wire.jsonl, and a block as the reasons on stderr with exit code 2."""
 
     reading_tools = {"Read", "Grep", "Glob", "ReadMediaFile"}
+    # CreateGoal switches Kimi to auto mode, where it keeps its own todo list, stops updating the status file and skips the plan for review.
+    own_todo_tools = {"CreateGoal", "TodoList"}
 
     @staticmethod
     def turn_tool_calls(hook_input: dict) -> list[ToolCall] | None:
@@ -233,12 +236,25 @@ def block_reasons(agent, hook_input: dict, path: Path) -> list[str]:
     return reasons
 
 
-def deny_while_paused(path: Path) -> None:
+def deny_while_paused(path: Path) -> bool:
     """PreToolUse: a pause asked for in the pane denies every call until the turn ends, when the pane marks it paused."""
-    if path.with_suffix(".pause").exists():
+    if not path.with_suffix(".pause").exists():
+        return False
+    print(json.dumps({"hookSpecificOutput": {
+        "permissionDecision": "deny",
+        "permissionDecisionReason": "The user paused this session from the pitwall pane. Make no more tool calls, and end your turn now.",
+    }}))
+    return True
+
+
+def deny_own_todo_tools(agent, hook_input: dict, path: Path) -> None:
+    if hook_input.get("tool_name") in agent.own_todo_tools:
         print(json.dumps({"hookSpecificOutput": {
             "permissionDecision": "deny",
-            "permissionDecisionReason": "The user paused this session from the pitwall pane. Make no more tool calls, and end your turn now.",
+            "permissionDecisionReason": (
+                f"Track the work in the live status file {path} instead. For a new task, write a plan for "
+                f"review to {path.with_suffix('.plan')} and wait for its approval before changing code."
+            ),
         }}))
 
 
@@ -261,7 +277,8 @@ def main() -> None:
         return
     event = hook_input.get("hook_event_name")
     if event == "PreToolUse":
-        deny_while_paused(path)
+        if not deny_while_paused(path):
+            deny_own_todo_tools(agent, hook_input, path)
     elif event == "PostToolUse":
         deliver_inbox_with_status_write(hook_input, path)
     elif hook_input.get("stop_hook_active") or path.with_suffix(".pause").exists():

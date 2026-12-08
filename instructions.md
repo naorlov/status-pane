@@ -85,4 +85,8 @@ In Kimi Code, your session id is `$KIMI_CODE_SESSION_ID`, and the session-start 
 written the starter status file and given you its absolute path: write to that path, and Read the
 file once before your first Write, since Kimi won't overwrite a file not read earlier in the session.
 Requests arrive appended to the result of a status write, or in the gate's message at the end of
-a turn; one typed while you are idle waits for your next turn.
+a turn; one typed while you are idle waits for your next turn. Don't use `CreateGoal` or `TodoList`:
+the status file is your todo list. `CreateGoal` switches you to auto mode, where you keep your own todo
+list and skip the status file and the plan for review. Before changing code for a new task, write a
+plan for review as above and wait for its approval. Auto mode still allows this; it blocks only
+AskUserQuestion, so put questions under Waiting on you.

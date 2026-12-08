@@ -204,6 +204,15 @@ def test_kimi_a_pause_from_the_pane_denies_every_tool_call(home: Path) -> None:
     assert json.loads(run_kimi_hook(home, read).stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
+@pytest.mark.parametrize("tool_name", ["CreateGoal", "TodoList"])
+def test_kimi_create_goal_and_todo_list_are_denied(home: Path, tool_name: str) -> None:
+    kimi_status_file(home).write_text(FINISHED_STATUS)
+    call = json.loads(kimi_fixture(home, "hooks/PreToolUse.json")) | {"tool_name": tool_name, "tool_input": {}}
+    output = json.loads(run_kimi_hook(home, call).stdout)["hookSpecificOutput"]
+    assert output["permissionDecision"] == "deny"
+    assert str(kimi_status_file(home).with_suffix(".plan")) in output["permissionDecisionReason"]
+
+
 START_HOOK = GATE.parent / "pitwall-start.sh"
 
 
