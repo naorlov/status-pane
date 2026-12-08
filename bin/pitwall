@@ -1627,8 +1627,8 @@ HUNK_PATTERN = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)")
 def diff_document(root: Path, commit: str, shown_path) -> tuple[str, ChangeLines]:
     """
     A commit, or with ``commit`` "" the uncommitted changes, as Markdown for render_plan: the
-    message, then a heading for each file and for each of its hunks, the hunk's lines in a code
-    block; and what each line is, so a comment names the file and line it is on.
+    message and a commit's files, then a heading for each file and for each of its hunks, the
+    hunk's lines in a code block; and what each line is, so a comment names the file and line it is on.
     """
     where = str(root).replace(str(Path.home()), "~", 1)
     change_lines: ChangeLines = {}
@@ -1648,6 +1648,12 @@ def diff_document(root: Path, commit: str, shown_path) -> tuple[str, ChangeLines
         lines.append(body_line)
         if body_line.strip():
             add_change_line(change_lines, title, body_line.strip(), ChangeLine(commit_reference, root))
+    if commit:
+        lines.append("")
+        for file in numstat_files(git(root, "diff-tree", "--root", "--no-commit-id", "--numstat", "-r", commit)):
+            file_item = f"- {file.path} ·{GLUE}{counts(file)}"
+            lines.append(file_item)
+            add_change_line(change_lines, title, file_item, ChangeLine(f"{commit_reference} {shown_path(root / file.path)}", root))
     # The diff file by file: its paths come from the ---/+++ lines, since a new or deleted file has /dev/null on one side.
     for file_diff_text in re.split(r"^(?=diff --git )", diff, flags=re.M):
         rows = file_diff_text.splitlines()

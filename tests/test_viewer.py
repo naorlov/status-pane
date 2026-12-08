@@ -1996,7 +1996,7 @@ def test_enter_opens_a_commit_whose_lines_take_comments_and_esc_goes_back(home: 
         pane.press("Down")
         pane.press("Enter")
         pane.wait_for(lambda text: f"Commit {session_commit}" in text and "+two" in text)
-        pane.press("Down", "Down", "Down", "Down")
+        pane.press("Down", "Down", "Down", "Down", "Down")
         pane.type("why two?")
         pane.press("Enter")
         rows = pane.wait_for(lambda text: "▶ why two?" in text).split("\n")
@@ -2005,6 +2005,25 @@ def test_enter_opens_a_commit_whose_lines_take_comments_and_esc_goes_back(home: 
         assert re.fullmatch(rf'@commit {session_commit}\w* parser.py:2 \("two"\) why two\?\n', status_file(home).with_suffix(".inbox").read_text())
         pane.press("Escape")
         pane.wait_for(lambda text: "Commits in 1 repo" in text)
+    finally:
+        pane.close()
+
+
+def test_an_opened_commit_lists_its_files_under_its_message_and_a_comment_on_one_names_the_file(home: Path) -> None:
+    write_steps(home, 2)
+    _, session_commit = session_with_changes(home)
+    pane = Pane(home)
+    try:
+        pane.press("C-t", "C-t", "C-s", "C-s")
+        pane.wait_for(lambda text: session_commit in text and "Add the parser" in text)
+        pane.press("Down", "Enter")
+        rows = pane.wait_for(lambda text: "• parser.py · +1 −0" in text).split("\n")
+        assert next(i for i, row in enumerate(rows) if "• parser.py" in row) < next(i for i, row in enumerate(rows) if "+two" in row)
+        pane.press("Down")
+        pane.type("why this file?")
+        pane.press("Enter")
+        pane.wait_for(lambda text: "▶ why this file?" in text)
+        assert re.fullmatch(rf"@commit {session_commit}\w* parser.py why this file\?\n", status_file(home).with_suffix(".inbox").read_text())
     finally:
         pane.close()
 
