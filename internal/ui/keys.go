@@ -110,7 +110,8 @@ func (m *Model) press(key Key) {
 	case key.Is("ctrl+g") && f.hasThoughts:
 		m.toggleThoughts()
 	case m.tabsFocused && key.Is("left", "right"):
-		m.setTab(Tabs[min(max(indexOf(Tabs, tab)+direction(key), 0), len(Tabs)-1)])
+		tabs := shownTabs(tab, len(f.answers) > 0)
+		m.setTab(tabs[min(max(indexOf(tabs, tab)+direction(key), 0), len(tabs)-1)])
 	case key.Is("up") && m.line.Draft == "" && m.answerBox == nil && (f.selecting || m.fileListFocused || m.planListFocused) &&
 		(m.fileListFocused && m.currentListKey() == fileListRowKeys(f.filesInScope)[0] ||
 			m.planListFocused && m.currentPlanEntry() == f.planListEntries[0] ||
@@ -246,6 +247,8 @@ func (m *Model) press(key Key) {
 		m.selected, m.scroll, m.scrollToSelection = 0, 0, true
 	case tab == "Changes" && key.Is("ctrl+y"):
 		m.markSelectionReviewed()
+	case (tab == "Answers" || tab == "Status") && key.Is("ctrl+y"):
+		m.toggleAnswerDismissed()
 	case key.Is("ctrl+r") && tab == "Later" && m.editor != nil && !m.tabsFocused:
 		// Between the list and the input line, where a line is a request to the agent or a command.
 		m.editor.HasFocus = !m.editor.HasFocus
@@ -286,7 +289,8 @@ func (m *Model) press(key Key) {
 		m.openChange(line)
 	case key.Is("ctrl+t"):
 		// The next tab, round from the last to the first.
-		m.setTab(Tabs[(indexOf(Tabs, tab)+1)%len(Tabs)])
+		tabs := shownTabs(tab, len(f.answers) > 0)
+		m.setTab(tabs[(indexOf(tabs, tab)+1)%len(tabs)])
 	case f.selecting && len(items) > 0 && m.line.Draft == "" && key.Is("left", "shift+left") && m.selected < len(f.plan.HeadingOf) && f.plan.HeadingOf[m.selected] >= 0:
 		m.selected = f.plan.HeadingOf[m.selected]
 		m.foldedSections[items[m.selected]] = true
@@ -610,8 +614,10 @@ func (m *Model) run(command string) {
 		}
 	case "/thoughts":
 		m.toggleThoughts()
+	case "/dismiss":
+		m.toggleAnswerDismissed()
 	default:
-		m.tab = map[string]string{"/plan": "Plan", "/changes": "Changes", "/later": "Later"}[command]
+		m.tab = map[string]string{"/answers": "Answers", "/plan": "Plan", "/changes": "Changes", "/later": "Later"}[command]
 		if m.tab == "" {
 			m.tab = "Status"
 		}

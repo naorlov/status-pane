@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"pitwall/internal/agents"
+	"pitwall/internal/answers"
 	"pitwall/internal/changes"
 	"pitwall/internal/later"
 	"pitwall/internal/plans"
@@ -64,7 +65,10 @@ type frame struct {
 
 	// The text a tab other than Status shows, nil with the status; and how it was drawn.
 	document *string
-	plan     RenderedPlan
+	// The agent's answers, oldest first, and the questions of those dismissed.
+	answers          []answers.Answer
+	dismissedAnswers map[string]bool
+	plan             RenderedPlan
 	// Columns left of the body, for the list beside it.
 	left int
 
@@ -113,11 +117,11 @@ type shownLink struct {
 
 // tabBar is the top line: each tab, the current one bold and underlined, reversed while ↑ has moved
 // the selection up to the tabs, with how many things wait in it; and where each tab is, for a click.
-func tabBar(current string, waiting map[string]int, focused bool) (HeaderRow, []tabSpan) {
+func tabBar(tabs []string, current string, waiting map[string]int, focused bool) (HeaderRow, []tabSpan) {
 	segments := HeaderRow{{strings.Repeat(" ", LabelGutterWidth), 0}}
 	column := LabelGutterWidth
 	var spans []tabSpan
-	for _, tab := range Tabs {
+	for _, tab := range tabs {
 		if len(segments) > 1 {
 			segments = append(segments, Segment{"   ", 0})
 			column += 3
@@ -272,6 +276,14 @@ func (m *Model) render() {
 			f.commitRows = m.graph.CommitRows
 		}
 	}
+	f.answers, f.dismissedAnswers = answers.Read(m.path), answers.Dismissed(m.path)
+	if m.tab == "Answers" {
+		text := NoAnswersText
+		if len(f.answers) > 0 {
+			text = answers.Document(f.answers)
+		}
+		f.document = &text
+	}
 	if m.tab == "Later" {
 		text := IdeasDirUnknownText
 		if m.editor != nil {
@@ -370,6 +382,15 @@ func (m *Model) render() {
 		folded := m.foldedSections
 		if f.planDraftShown || m.thoughtsShownFor != "" {
 			folded = nil
+		}
+		if tab == "Answers" {
+			// A dismissed answer is folded to its question.
+			folded = maps.Clone(m.foldedSections)
+			for _, answer := range f.answers {
+				if f.dismissedAnswers[answer.Question] {
+					folded[answer.Heading()] = true
+				}
+			}
 		}
 		renderPlan := func() RenderedPlan {
 			selected := -1
@@ -579,20 +600,21 @@ func (m *Model) render() {
 		os.Rename(m.pauseFile(), state.WithSuffix(m.path, ".paused"))
 	}
 	pauseState := m.pauseState()
-	waitingIn := map[string]int{"Status": len(f.openQuestions), "Changes": changeRequests}
+	waitingIn := map[string]int{"Status": len(f.openQuestions), "Answers": len(answers.NotDismissed(f.answers, f.dismissedAnswers)), "Changes": changeRequests}
 	if f.planUnderReview {
 		// The plan may have been decided since it was found, so read it only if it is still there.
 		if text, err := os.ReadFile(f.planFile); err == nil {
 			waitingIn["Plan"] = plans.OpenQuestionCount(string(text))
 		}
 	}
-	tabs, spans := tabBar(tab, waitingIn, m.tabsFocused)
+	tabs, spans := tabBar(shownTabs(tab, len(f.answers) > 0), tab, waitingIn, m.tabsFocused)
 	f.tabSpans = spans
 	// The tabs, then the pause's line and the plan's or the changes', under one rule.
 	var headerLineRows []HeaderRow
 	switch {
 	case tab == "Changes":
 		headerLineRows = m.changesHeaderLine(&f, sessionChanges, changeComments)
+	case tab == "Answers":
 	case f.document != nil:
 		headerLineRows = m.planHeaderLine(&f, *f.document, requests)
 		headerLineRows = headerLineRows[:min(len(headerLineRows), 1)]
@@ -653,7 +675,8 @@ func (m *Model) render() {
 	f.context = CommandContext{
 		PlanUnderReview: f.planUnderReview && f.shownPlanFile == f.planFile, PlanShown: tab == "Plan", Selecting: f.selecting,
 		CentredScrolling: m.centredScrolling, ChangesShown: tab == "Changes", Queued: len(f.queued) > 0, PlanDraftShown: f.planDraftShown,
-		HasThoughts: f.hasThoughts, LaterShown: tab == "Later", IdeaAtCaret: f.caretIdeaFile != "",
+		HasThoughts: f.hasThoughts, LaterShown: tab == "Later", IdeaAtCaret: f.caretIdeaFile != "", AnswersShown: tab == "Answers",
+		HasAnswers: len(f.answers) > 0, AnswersNotDismissed: waitingIn["Answers"],
 		PauseState: pauseState, NotifyLevel: m.notifyLevel, AgentName: agentName,
 	}
 	if commandPrefixPattern.MatchString(m.line.Draft) {
@@ -808,6 +831,8 @@ func (m *Model) footerKeys(f *frame) []string {
 		if f.selecting {
 			keys[0] = "↑↓ pick"
 		}
+	case m.tab == "Answers" && f.selecting:
+		keys = []string{"↑↓ pick", "Ctrl+Y dismiss or bring back", "Shift+←→ fold", "type to comment"}
 	case f.document != nil && f.selecting:
 		third, fourth := "Shift+←→ fold", "type to comment"
 		if f.planUnderReview && f.shownPlanFile == f.planFile {

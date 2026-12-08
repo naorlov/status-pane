@@ -14,6 +14,7 @@ import (
 const (
 	EmptyLaterText      = "Nothing put off for later in this repo yet. Type an idea; it is saved as you type, and Enter starts the next."
 	IdeasDirUnknownText = "The session's working directory isn't known yet, so neither is its repo's list."
+	NoAnswersText       = "No answers yet. A question typed here that only asks for information is answered in this tab."
 	NewPlanPrompt       = "Enter or → opens a new draft: write down your thoughts for a plan, then hand them to {agent} to make one."
 	EmptyDraftHint      = "Write your thoughts here; they are saved as you type. Ctrl+A or /ready hands them to {agent} to make a plan of; after Esc, /stash puts them in the Later list and /discard throws them away."
 	listMarkerGroup     = 2

@@ -3,6 +3,7 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,7 +16,15 @@ import (
 	"pitwall/internal/status"
 )
 
-var Tabs = []string{"Status", "Plan", "Changes", "Later"}
+var Tabs = []string{"Status", "Answers", "Plan", "Changes", "Later"}
+
+// shownTabs are the tabs in the tab bar: Answers only once the agent has answered a question, or while it is open.
+func shownTabs(current string, hasAnswers bool) []string {
+	if hasAnswers || current == "Answers" {
+		return Tabs
+	}
+	return slices.DeleteFunc(slices.Clone(Tabs), func(tab string) bool { return tab == "Answers" })
+}
 
 const tabDivider = "  │  "
 
@@ -181,7 +190,7 @@ func New(path string) *Model {
 		openedCommits:    map[string]bool{},
 		reviewedAt:       map[changes.FileKey]time.Time{},
 		openedDiffs:      map[changes.OpenedChange]openedDiff{},
-		selectingIn:      map[string]bool{"Status": os.Getenv("PITWALL_SELECTION") == "on", "Plan": true, "Changes": true, "Later": true},
+		selectingIn:      map[string]bool{"Status": os.Getenv("PITWALL_SELECTION") == "on", "Answers": true, "Plan": true, "Changes": true, "Later": true},
 		centredScrolling: os.Getenv("PITWALL_SCROLL") == "centre",
 		reviewInStatus:   os.Getenv("PITWALL_REVIEW_IN_STATUS") == "on",
 		notifyLevel:      notifyLevel,

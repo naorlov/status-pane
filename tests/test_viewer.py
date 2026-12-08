@@ -1584,6 +1584,27 @@ def test_a_new_question_or_plan_is_notified_and_slash_notify_turns_it_off(home: 
         pane.close()
 
 
+def test_the_answers_tab_shows_the_newest_answer_first_and_ctrl_y_folds_a_dismissed_one(home: Path) -> None:
+    write_steps(home, 2)
+    answers = status_file(home).with_suffix(".answers.md")
+    answers.write_text("## Why are the tests slow?\n\nThe disk.\n\n## Which tab draws it?\n\nThe plan's.\n")
+    dismissed = status_file(home).with_suffix(".answers.dismissed")
+    pane = Pane(home)
+    try:
+        pane.wait_for(lambda text: "Answers ·2" in text)
+        pane.type("/answers")
+        pane.press("Enter")
+        text = pane.wait_for(lambda text: "The disk." in text and "The plan's." in text)
+        assert text.index("Which tab draws it?") < text.index("Why are the tests slow?")
+        pane.press("C-y")
+        pane.wait_for(lambda text: "Answers ·1" in text and "The plan's." not in text and "Which tab draws it?" in text and "The disk." in text)
+        assert dismissed.read_text() == "Which tab draws it?\n"
+        pane.press("C-y")
+        pane.wait_for(lambda text: "Answers ·2" in text and "The plan's." in text)
+    finally:
+        pane.close()
+
+
 def test_in_rex_a_new_question_is_notified_through_the_terminal_not_osascript(home: Path) -> None:
     write_steps(home, 2)
     notified = home / "notified"

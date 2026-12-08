@@ -24,9 +24,10 @@ func nextNotifyLevel(level string) string {
 
 // CommandContext is what decides which slash commands apply now.
 type CommandContext struct {
-	PlanUnderReview, PlanShown, Selecting, CentredScrolling, ChangesShown, Queued bool
-	PlanDraftShown, HasThoughts, LaterShown, IdeaAtCaret                          bool
-	PauseState, NotifyLevel, AgentName                                            string
+	PlanUnderReview, PlanShown, Selecting, CentredScrolling, ChangesShown, Queued  bool
+	PlanDraftShown, HasThoughts, LaterShown, IdeaAtCaret, AnswersShown, HasAnswers bool
+	PauseState, NotifyLevel, AgentName                                             string
+	AnswersNotDismissed                                                            int
 }
 
 // SlashCommands are the slash commands that apply now, with what each does.
@@ -53,8 +54,16 @@ func SlashCommands(c CommandContext) []Command {
 	if c.LaterShown && c.IdeaAtCaret {
 		found = append(found, Command{"/drop", "Move the idea at the caret out of the list, into dropped/"})
 	}
-	if c.PlanShown || c.ChangesShown || c.LaterShown {
+	if c.PlanShown || c.ChangesShown || c.LaterShown || c.AnswersShown {
 		found = append(found, Command{"/status", "Switch to the status"})
+	}
+	if !c.AnswersShown && c.HasAnswers {
+		found = append(found, Command{"/answers", "Switch to " + agent + "'s answers to the questions asked here"})
+	}
+	if c.AnswersShown {
+		found = append(found, Command{"/dismiss", "Dismiss the answer selected, or bring it back"})
+	} else if c.AnswersNotDismissed > 0 && !c.PlanShown && !c.ChangesShown && !c.LaterShown {
+		found = append(found, Command{"/dismiss", "Dismiss the newest answer"})
 	}
 	if !c.PlanShown {
 		found = append(found, Command{"/plan", "Switch to the plan"})
@@ -73,7 +82,7 @@ func SlashCommands(c CommandContext) []Command {
 	if !c.LaterShown {
 		found = append(found, Command{"/later", "Switch to the ideas put off for later"})
 	}
-	if !c.PlanShown && !c.ChangesShown && !c.LaterShown {
+	if !c.PlanShown && !c.ChangesShown && !c.LaterShown && !c.AnswersShown {
 		found = append(found, Command{"/review-in-status", "Show comments on the changes in the status too, or stop"})
 	}
 	if c.CentredScrolling {
@@ -82,7 +91,7 @@ func SlashCommands(c CommandContext) []Command {
 		found = append(found, Command{"/centre", "Keep the selected line in the middle as the text scrolls"})
 	}
 	found = append(found, Command{"/notify", map[string]string{"questions": "Notify on questions only", "all": "Also notify when " + agent + " stops with steps left", "off": "Stop notifying"}[nextNotifyLevel(c.NotifyLevel)]})
-	if !c.PlanShown && !c.ChangesShown && !c.LaterShown {
+	if !c.PlanShown && !c.ChangesShown && !c.LaterShown && !c.AnswersShown {
 		if c.Selecting {
 			found = append(found, Command{"/select", "Stop selecting items"})
 		} else {
