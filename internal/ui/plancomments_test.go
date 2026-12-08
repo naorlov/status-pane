@@ -284,3 +284,73 @@ func TestTheRoundsViewDrawsOldWordsOnRedAndNewOnGreen(t *testing.T) {
 		t.Fatalf("the new word is drawn %v, not on green: %q", attr, rows[new])
 	}
 }
+
+// paneWithChangesToReview is a pane showing the latest version of the plan, which the agent changed
+// for a comment: a line changed, one added and one removed, each marked.
+func paneWithChangesToReview(t *testing.T) *testPane {
+	p := paneReadingAnOlderVersion(t)
+	p.Write(p.SessionFile(".plan"), strings.Replace(answeredPlan, "- [ ] Keep every approved plan?\n", "- [ ] Keep every approved plan?\n- [ ] Keep the drafts too?\n", 1))
+	p.Press("C-d", "C-d")
+	p.WaitFor(contains("Your 1 comment changed 3 lines"))
+	return p
+}
+
+// isSelected is whether the row with text on it is drawn selected.
+func (p *testPane) isSelected(text string) bool {
+	p.t.Helper()
+	return p.AttrOf(yOfRowWith(p.t, p.Rows(), text), text)&Reverse != 0
+}
+
+func TestCtrlYReviewsTheSelectedLineAndMovesToTheNextMarkedOne(t *testing.T) {
+	p := paneWithChangesToReview(t)
+	p.Press("Up", "C-y")
+	p.WaitFor(contains("Your 1 comment changed 3 lines"))
+	p.Press("Down")
+	if !strings.Contains(p.Text(), "Ctrl+Y reviewed") {
+		t.Fatalf("the key hints don't offer Ctrl+Y on a marked line:\n%s", p.Text())
+	}
+	p.Press("C-y")
+	rows := strings.Split(p.WaitFor(contains("Your 1 comment changed 2 lines")), "\n")
+	if row := rows[yOfRowWith(t, rows, "status file.")]; strings.Contains(row, ChangedLineBar) {
+		t.Fatalf("the line reviewed is still marked: %q", row)
+	}
+	if reviewed := rounds.Read(p.SessionFile(".plan")).Reviewed.Text; !strings.Contains(reviewed, "status file.") || !strings.Contains(reviewed, "Name of the file") {
+		t.Fatalf("the reviewed version doesn't take just that line:\n%s", reviewed)
+	}
+	if !p.isSelected("Name of the file") {
+		t.Fatalf("the next marked line, the one removed, isn't selected:\n%s", p.Text())
+	}
+	p.Press("C-y")
+	p.WaitFor(func(text string) bool {
+		return strings.Contains(text, "Your 1 comment changed 1 line") && !strings.Contains(text, "Name of the file")
+	})
+	if !p.isSelected("drafts too?") {
+		t.Fatalf("the line added isn't selected next:\n%s", p.Text())
+	}
+	p.Press("C-y")
+	text := p.WaitFor(func(text string) bool { return !strings.Contains(text, "comment changed") })
+	if strings.Contains(text, ChangedLineBar) || strings.Contains(text, "comment changed") {
+		t.Fatalf("with every line reviewed, marks or the header stay:\n%s", text)
+	}
+}
+
+func TestReviewAllInThePlanTabReviewsEveryMarkedLine(t *testing.T) {
+	p := paneWithChangesToReview(t)
+	p.Type("/review")
+	if !strings.Contains(p.Text(), "Mark every line changed") {
+		t.Fatalf("/review-all isn't offered:\n%s", p.Text())
+	}
+	p.Type("-all")
+	p.Press("Enter")
+	text := p.WaitFor(func(text string) bool { return !strings.Contains(text, "Name of the file") })
+	if strings.Contains(text, ChangedLineBar) || strings.Contains(text, "comment changed") {
+		t.Fatalf("/review-all leaves marks:\n%s", text)
+	}
+	if reviewed := rounds.Read(p.SessionFile(".plan")).Reviewed.Text; reviewed != p.Read(p.SessionFile(".plan")) {
+		t.Fatalf("the reviewed version isn't the plan shown:\n%s", reviewed)
+	}
+	p.Type("/review")
+	if text := p.Text(); strings.Contains(text, "/review-all") && strings.Contains(text, "Mark every") {
+		t.Fatalf("/review-all is offered with nothing to review:\n%s", text)
+	}
+}

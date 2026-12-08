@@ -96,6 +96,9 @@ type frame struct {
 	// The comments on the plan shown, under review or decided; and whether the rounds view shows them in its place.
 	shownPlanRounds rounds.Rounds
 	roundsShown     bool
+	// The lines of the plan under review, as shown, changed since the version the user reviewed; nil
+	// before their first comment, and while another plan or the rounds view is shown.
+	planChanges *rounds.Comparison
 
 	editorShown   bool
 	typingInDraft bool
@@ -430,8 +433,8 @@ func (m *Model) render() {
 			}
 		}
 		var changeMarks *ChangeMarks
-		if changes := m.planChangesSinceReviewed(&f); changes != nil && !changes.IsRewrite() {
-			changeMarks = changeMarksOf(*changes)
+		if f.planChanges = m.planChangesSinceReviewed(&f); f.planChanges != nil && !f.planChanges.IsRewrite() {
+			changeMarks = changeMarksOf(*f.planChanges)
 		}
 		renderPlan := func() RenderedPlan {
 			selected := -1
@@ -732,8 +735,9 @@ func (m *Model) render() {
 	f.context = CommandContext{
 		PlanUnderReview: f.planUnderReview && f.shownPlanFile == f.planFile, PlanShown: tab == "Plan", Selecting: f.selecting,
 		CentredScrolling: m.centredScrolling, ChangesShown: tab == "Changes", Queued: len(f.queued) > 0, PlanDraftShown: f.planDraftShown,
-		HasRounds:   tab == "Plan" && len(f.shownPlanRounds.Rounds) > 0 && m.thoughtsShownFor == "",
-		HasThoughts: f.hasThoughts, LaterShown: tab == "Later", IdeaAtCaret: f.caretIdeaFile != "", RepliesShown: tab == "Replies",
+		HasRounds:           tab == "Plan" && len(f.shownPlanRounds.Rounds) > 0 && m.thoughtsShownFor == "",
+		PlanChangesToReview: f.planChanges != nil && len(f.planChanges.Changes) > 0,
+		HasThoughts:         f.hasThoughts, LaterShown: tab == "Later", IdeaAtCaret: f.caretIdeaFile != "", RepliesShown: tab == "Replies",
 		HasReplies: len(f.replies) > 0, NotDismissedReplyCount: waitingIn["Replies"],
 		PauseState: pauseState, NotifyLevel: m.notifyLevel, AgentName: agentName,
 	}
@@ -905,6 +909,9 @@ func (m *Model) footerKeys(f *frame) []string {
 			fourth = "← plans"
 		}
 		keys = []string{"↑↓ pick", "Shift+↑↓ section", third, fourth}
+		if m.selectedPlanChange() != nil {
+			keys[1] = "Ctrl+Y reviewed"
+		}
 	case f.document != nil:
 		keys = []string{"typing sends a request", "↑↓ history", "Ctrl+R select"}
 	case f.selecting:

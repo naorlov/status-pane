@@ -250,6 +250,8 @@ func (m *Model) press(key Key) {
 		m.selected, m.scroll, m.scrollToSelection = 0, 0, true
 	case tab == "Changes" && key.Is("ctrl+y"):
 		m.markSelectionReviewed()
+	case tab == "Plan" && f.selecting && key.Is("ctrl+y"):
+		m.reviewSelectedPlanLine()
 	case (tab == "Replies" || tab == "Status") && key.Is("ctrl+y"):
 		m.toggleReplyDismissed()
 	case key.Is("ctrl+r") && tab == "Later" && m.editor != nil && !m.tabsFocused:
@@ -534,6 +536,10 @@ func (m *Model) run(command string) {
 		m.selectingIn[m.tab] = !f.selecting
 		m.scrollToSelection = true
 	case "/review-all":
+		if m.tab == "Plan" {
+			m.reviewAllPlanChanges()
+			break
+		}
 		// Every file in the list, as it is on disk now.
 		m.markFilesReviewed(f.filesInScope)
 	case "/side-by-side":

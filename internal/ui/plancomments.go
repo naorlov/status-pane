@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"os"
 	"slices"
 	"strconv"
@@ -238,4 +239,58 @@ func (m *Model) roundsHeaderParts(f *frame) []string {
 		parts = append(parts, "Ctrl+D shows what each comment changed")
 	}
 	return parts
+}
+
+// selectedPlanChange is the change of the line selected in the plan under review, if it is marked.
+func (m *Model) selectedPlanChange() *rounds.LineChange {
+	f := &m.frame
+	if f.planChanges == nil || f.planChanges.IsRewrite() || !f.selecting || m.selected < 0 || m.selected >= len(f.plan.SelectableLines) {
+		return nil
+	}
+	item, removed := f.plan.SelectableLines[m.selected], f.plan.RemovedLines[m.selected]
+	for i, change := range f.planChanges.Changes {
+		if removed && change.Kind == rounds.Removed && change.Old == item || !removed && change.Kind != rounds.Removed && change.New == item {
+			return &f.planChanges.Changes[i]
+		}
+	}
+	return nil
+}
+
+// reviewSelectedPlanLine takes the change of the line selected into the reviewed version, which
+// drops its mark, and selects the next line marked, else the one before.
+func (m *Model) reviewSelectedPlanLine() {
+	f := &m.frame
+	change := m.selectedPlanChange()
+	r := rounds.Read(f.planFile)
+	if change == nil || r.Reviewed == nil {
+		return
+	}
+	r.Reviewed.Text = rounds.WithLineReviewed(r.Reviewed.Text, *f.document, *change)
+	if left := comparePlans(r.Reviewed.Text, *f.document).Changes; len(left) == 0 {
+		// The next comment's changes are counted afresh.
+		r.Reviewed.Time = m.now()
+	}
+	if r.Write(f.planFile) != nil {
+		return
+	}
+	changes := f.planChanges.Changes
+	at := slices.IndexFunc(changes, func(c rounds.LineChange) bool { return c == *change })
+	next := at + 1
+	if next >= len(changes) {
+		next = at - 1
+	}
+	if next >= 0 {
+		m.pendingSelectedLine = cmp.Or(changes[next].New, changes[next].Old)
+	}
+}
+
+// reviewAllPlanChanges makes the plan under review, as shown, the reviewed version: no line is marked.
+func (m *Model) reviewAllPlanChanges() {
+	f := &m.frame
+	r := rounds.Read(f.planFile)
+	if r.Reviewed == nil || f.document == nil {
+		return
+	}
+	r.Reviewed = &rounds.PlanVersion{Text: *f.document, Time: m.now()}
+	r.Write(f.planFile)
 }

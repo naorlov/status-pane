@@ -200,13 +200,15 @@ reading, so it doesn't change under you while you read on and comment: "Reading 
 place of the plan: each comment, newest first, under the line it was on as you saw it, then what the agent
 changed for it: each line changed, its old text dimmed above the new and the words that changed on red in
 the old and on green in the new; the lines added; and the lines removed, dimmed and struck through. A comment still being answered or
-waiting its turn says so. Ctrl+D again shows the plan as it is now, every line changed since the version you
-read with a bar in the margin, its changed words on green, and the lines removed as one dim line,
-`‹ 2 lines removed ›`, where they were: "Your 7 comments changed 9 lines". A line that only moved isn't a
-change. When the agent kept fewer than half of the lines it is a new plan rather than nearly every line
+waiting its turn says so. Ctrl+D again shows the plan as it is now, every line changed since you last
+reviewed it with a bar in the margin, its changed words on green, and the lines removed where they were, red
+and struck through: "Your 7 comments changed 9 lines". A line that only moved isn't a change. Ctrl+Y marks
+the selected line reviewed, which drops its mark, and moves on to the next one marked; `/review-all` marks
+them all. A comment on a removed line goes to the agent at once, as a request quoting it. When the agent kept fewer than half of the lines it is a new plan rather than nearly every line
 changed: the plan shows unmarked under "Rewritten after your comment", and the view of what each comment
-changed folds the plan as it was before the rewrite under the comment, for → to open. The bars and changed words stay until your
-next comment, and from it the version you read stays shown again. Approving while you read a version the
+changed folds the plan as it was before the rewrite under the comment, for → to open. The marks stay until
+you review them, also through your next comment, from which the version you read stays shown again, marked
+too. Approving while you read a version the
 agent has changed since shows the latest one first, its changes marked, for Enter to approve it.
 
 `/reject` saves the plan as `<session id>.plan.<n>.rejected` and tells the agent not to implement it.
