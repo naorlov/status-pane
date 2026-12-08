@@ -122,8 +122,8 @@ HEADING_PATTERN = re.compile(r"^(#{1,6})\s+(.*)$")
 LIST_ITEM_PATTERN = re.compile(r"^(\s*)[-*+] (?:\[([ xX])\] )?(.*)$")
 PLAN_OPEN_QUESTION_PATTERN = re.compile(r"^\s*[-*+] \[ \] ")
 COMMAND_PREFIX_PATTERN = re.compile(r"^/\S*$")
-NEW_PLAN_PROMPT = "Enter or → opens a new draft: write down your thoughts for a plan, then hand them to Claude to make one."
-EMPTY_DRAFT_HINT = "Write your thoughts here; they are saved as you type. Ctrl+A or /ready hands them to Claude to make a plan of; after Esc, /stash puts them in the Later list and /discard throws them away."
+NEW_PLAN_PROMPT = "Enter or → opens a new draft: write down your thoughts for a plan, then hand them to {agent} to make one."
+EMPTY_DRAFT_HINT = "Write your thoughts here; they are saved as you type. Ctrl+A or /ready hands them to {agent} to make a plan of; after Esc, /stash puts them in the Later list and /discard throws them away."
 # Stand-in path for the list of plans' first row, + New plan; it never exists on disk.
 NEW_PLAN_ENTRY = Path("/dev/null/New plan")
 # Where /stash kept drafts before the Later tab, under Claude Code's project directory; moved into the Later list.
@@ -1755,7 +1755,7 @@ def plan_status_rows(
     return [(" " * LABEL_GUTTER_WIDTH + " · ".join(parts), curses.A_BOLD), ("─" * width, curses.A_DIM)]
 
 
-NO_CHANGES_TEXT = "No changes in this session yet: none in its working directory's repo or a repo Claude edited a file in."
+NO_CHANGES_TEXT = "No changes in this session yet: none in its working directory's repo or a repo {agent} edited a file in."
 
 
 def counts(file: ChangedFile) -> str:
@@ -2240,26 +2240,26 @@ def plan_open_question_count(text: str) -> int:
 
 def slash_commands(
     plan_under_review: bool, plan_shown: bool, pause_state: str, selecting: bool, notify_level: str, centred_scrolling: bool, changes_shown: bool = False, queued: bool = False,
-    plan_draft_shown: bool = False, has_thoughts: bool = False, later_shown: bool = False, idea_at_caret: bool = False,
+    plan_draft_shown: bool = False, has_thoughts: bool = False, later_shown: bool = False, idea_at_caret: bool = False, agent_name: str = "Claude",
 ) -> list[tuple[str, str]]:
     """The slash commands that apply now, with what each does."""
-    pause = ("/resume", "Let Claude carry on") if pause_state else ("/pause", "Stop Claude after the tool call it is running")
-    drafts = [("/ready", "Hand the draft to Claude to make a plan of it"), ("/stash", "Put the draft in the Later list"), ("/discard", "Delete the draft, or put one made from an idea back in the Later list")]
+    pause = ("/resume", f"Let {agent_name} carry on") if pause_state else ("/pause", f"Stop {agent_name} after the tool call it is running")
+    drafts = [("/ready", f"Hand the draft to {agent_name} to make a plan of it"), ("/stash", "Put the draft in the Later list"), ("/discard", "Delete the draft, or put one made from an idea back in the Later list")]
     found = drafts if plan_draft_shown else []
     found += [("/thoughts", "Show the thoughts the plan was made from, or the plan again")] if has_thoughts else []
-    found += [("/approve", "Approve the plan and have Claude implement it"), ("/reject", "Reject the plan and tell Claude not to implement it")] if plan_under_review and not changes_shown else []
+    found += [("/approve", f"Approve the plan and have {agent_name} implement it"), ("/reject", f"Reject the plan and tell {agent_name} not to implement it")] if plan_under_review and not changes_shown else []
     found += [("/stash", "Put the thoughts the plan was made from in the Later list, and withdraw the plan")] if plan_under_review and has_thoughts and not changes_shown and not later_shown else []
     found += [("/drop", "Move the idea at the caret out of the list, into dropped/")] if later_shown and idea_at_caret else []
     found += [("/status", "Switch to the status")] if plan_shown or changes_shown or later_shown else []
     found += [] if plan_shown else [("/plan", "Switch to the plan")]
     found.append(("/new-plan", "Open a new draft to write thoughts for a plan in"))
-    found += [("/scope", "Show the changes since review, the uncommitted ones or the commits: /scope commits"), ("/review-all", "Mark every file shown reviewed"), ("/split", "Show the file list beside the diff, or the diff alone"), ("/side-by-side", "Show the old lines beside the new, or one under the other")] if changes_shown else [("/changes", "Switch to the files and commits Claude changed")]
-    found += [("/edit", "Take back the last request Claude hasn't read yet, to edit it")] if queued else []
+    found += [("/scope", "Show the changes since review, the uncommitted ones or the commits: /scope commits"), ("/review-all", "Mark every file shown reviewed"), ("/split", "Show the file list beside the diff, or the diff alone"), ("/side-by-side", "Show the old lines beside the new, or one under the other")] if changes_shown else [("/changes", f"Switch to the files and commits {agent_name} changed")]
+    found += [("/edit", f"Take back the last request {agent_name} hasn't read yet, to edit it")] if queued else []
     found += [] if later_shown else [("/later", "Switch to the ideas put off for later")]
     found += [("/review-in-status", "Show comments on the changes in the status too, or stop")] if not plan_shown and not changes_shown and not later_shown else []
     found.append(("/centre", "Scroll the selected line to the edge, as before" if centred_scrolling else "Keep the selected line in the middle as the text scrolls"))
     next_notify_level = NOTIFY_LEVELS[(NOTIFY_LEVELS.index(notify_level) + 1) % len(NOTIFY_LEVELS)]
-    found.append(("/notify", {"questions": "Notify on questions only", "all": "Also notify when Claude stops with steps left", "off": "Stop notifying"}[next_notify_level]))
+    found.append(("/notify", {"questions": "Notify on questions only", "all": f"Also notify when {agent_name} stops with steps left", "off": "Stop notifying"}[next_notify_level]))
     if not plan_shown and not changes_shown and not later_shown:
         found.append(("/select", "Stop selecting items" if selecting else "Select items with ↑↓ to comment on"))
     return found + [pause, ("/history", "Pick one of the last requests to send again"), ("/help", "What the pane does"), ("/shortcuts", "The keys"), ("/dev-update", "Restart the pane on its current code, keeping what it shows")]
@@ -2276,15 +2276,15 @@ def pause_rows(pause_state: str, width: int) -> list[tuple[str, int]]:
 NOTIFY_LEVELS = ("questions", "all", "off")
 
 
-def notify(message: str) -> None:
+def notify(message: str, title: str) -> None:
     """Ring the terminal's bell and, on macOS, show ``message`` as a notification."""
     curses.beep()
     if shutil.which("osascript"):
-        script = f"display notification {json.dumps(message)} with title \"Claude\""
+        script = f"display notification {json.dumps(message)} with title {json.dumps(title)}"
         subprocess.Popen(["osascript", "-e", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def notifications_to_send(previous: Status | None, status: Status | None, plan_newly_under_review: bool, turn_ended: bool, level: str) -> list[str]:
+def notifications_to_send(previous: Status | None, status: Status | None, plan_newly_under_review: bool, turn_ended: bool, level: str, agent_name: str = "Claude") -> list[str]:
     """
     What to tell the user about, at ``level``: new questions under Waiting on you and a plan newly
     written for review; with "all", also a turn that ended with steps left. None on the first read.
@@ -2292,11 +2292,11 @@ def notifications_to_send(previous: Status | None, status: Status | None, plan_n
     if level == "off" or previous is None or status is None:
         return []
     asked = {question for question, _ in questions(previous)}
-    found = [f"Claude asks: {question}" for question, _ in questions(status) if question not in asked]
+    found = [f"{agent_name} asks: {question}" for question, _ in questions(status) if question not in asked]
     if plan_newly_under_review:
-        found.append("Claude wrote a plan for review")
+        found.append(f"{agent_name} wrote a plan for review")
     if level == "all" and turn_ended and any(step.state != "x" for step in status.steps):
-        found.append("Claude stopped with steps left")
+        found.append(f"{agent_name} stopped with steps left")
     return found
 
 
@@ -2313,10 +2313,10 @@ def toggle_pause(pause_file: Path, line: InputLine, typed: str) -> None:
 
 
 HELP_TEXT = [
-    "This pane shows the session's status: its goal, what waits on you, and its steps. A line typed here and sent with Enter waits for Claude, who takes it when its turn ends.",
+    "This pane shows the session's status: its goal, what waits on you, and its steps. A line typed here and sent with Enter waits for {agent}, who takes it when its turn ends.",
     "@N names item N, so the request keeps meaning it after the plan changes. Tab answers a question under Waiting on you.",
-    "When Claude writes a plan for review, it shows here in place of the status: ↑↓ pick a line, and what you type is a comment on it. /approve hands the plan back to be implemented.",
-    "+ New plan in the list of plans, or /new-plan, opens a draft to write your thoughts for a plan in, saved as you type; Esc leaves the text for the commands, and Ctrl+A or /ready hands it to Claude to make a plan of.",
+    "When {agent} writes a plan for review, it shows here in place of the status: ↑↓ pick a line, and what you type is a comment on it. /approve hands the plan back to be implemented.",
+    "+ New plan in the list of plans, or /new-plan, opens a draft to write your thoughts for a plan in, saved as you type; Esc leaves the text for the commands, and Ctrl+A or /ready hands it to {agent} to make a plan of.",
     "Later holds ideas put off for later in this repo, as a list saved as you type: Enter starts the next idea, Tab makes a line a detail of the one above, and Ctrl+A moves the idea at the caret into a new draft. Ctrl+R or Esc goes to the input line for requests and commands. /stash in a draft puts it there.",
     "Typing / lists the commands. /shortcuts lists the keys.",
 ]
@@ -2331,7 +2331,7 @@ SHORTCUTS_TEXT = [
     "Shift+←→    fold or open the section of the selected line in a plan or a commit",
     "←           in a plan, the list of plans",
     "Shift+↑↓    the previous or next section in a plan",
-    "Ctrl+A      approve the plan; /reject rejects it; in a draft, hand it to Claude; in Later, the idea to a draft",
+    "Ctrl+A      approve the plan; /reject rejects it; in a draft, hand it to {agent}; in Later, the idea to a draft",
     "Ctrl+G      a plan's thoughts, the draft it was made from, and back",
     "In a draft  Ctrl+←→ a word, Home/End, Ctrl+W/Ctrl+K delete, Tab/Shift+Tab indent an item, Esc to the commands",
     "Ctrl+T      the next tab: Status, Plan, Changes, Later; or ↑ from the first line, then ←→",
@@ -2344,7 +2344,7 @@ SHORTCUTS_TEXT = [
     "Ctrl+Y      Changes: mark the hunk reviewed in a file's diff; the file, directory or commit elsewhere",
     "Alt+Y       Changes: mark every file reviewed; Ctrl+Shift+Y too where the terminal tells it apart",
     "Ctrl+S      Changes: since review, uncommitted, commits",
-    "↑           on an empty line, take back the last request Claude hasn't read, to edit",
+    "↑           on an empty line, take back the last request {agent} hasn't read, to edit",
     "PgUp PgDn   scroll a page, taking the selection along; the wheel scrolls too",
     "Esc         one step back: hide a box, clear the line, leave a list or a commit, then to the status",
 ]
@@ -3177,8 +3177,8 @@ def main(screen: curses.window) -> None:
             chosen_plan = None
         if not numbered:
             turn_ended = notified_state == "busy" and agent.state == "idle"
-            for message in notifications_to_send(notified_status, status, plan_under_review and not plan_was_under_review and notified_status is not None, turn_ended, notify_level):
-                notify(message)
+            for message in notifications_to_send(notified_status, status, plan_under_review and not plan_was_under_review and notified_status is not None, turn_ended, notify_level, agent.agent_name):
+                notify(message, agent.agent_name)
             notified_status, notified_state = status or notified_status, agent.state or notified_state
         plan_was_under_review = plan_under_review
         # The plan picked from the list, else the one under review, else the last one decided.
@@ -3219,8 +3219,8 @@ def main(screen: curses.window) -> None:
         if not plan_shown:
             plan_text = None
         elif not numbered or plan_text is None:
-            plan_text = shown_text_file.read_text() if plan_exists else "" if plan_draft_shown else NEW_PLAN_PROMPT
-            plan_text = plan_text if plan_text.strip() or not plan_draft_shown else EMPTY_DRAFT_HINT
+            plan_text = shown_text_file.read_text() if plan_exists else "" if plan_draft_shown else NEW_PLAN_PROMPT.format(agent=agent.agent_name)
+            plan_text = plan_text if plan_text.strip() or not plan_draft_shown else EMPTY_DRAFT_HINT.format(agent=agent.agent_name)
         # Read in the background, so a slow git never holds up a key; the first read starts with the pane.
         # Read again while the session's directory isn't known, which /stash needs, and while the Later tab follows it.
         if changes_shown or later_shown or not session_changes.has_read or session_changes.cwd is None:
@@ -3280,7 +3280,7 @@ def main(screen: curses.window) -> None:
                 if commit_graph is None or commit_graph[0] != graph_key:
                     commit_graph = (graph_key, commit_graph_document([repo for repo in repos if repo.commits], session_changes.start_commits, opened_commits, session_changes.shown_path))
                 plan_text, change_lines, commit_rows, unique_prefix_lengths = commit_graph[1]
-                plan_text = plan_text or NO_CHANGES_TEXT
+                plan_text = plan_text or NO_CHANGES_TEXT.format(agent=agent.agent_name)
         if later_shown:
             plan_text = "\n".join(draft_editor.lines) if draft_editor else IDEAS_DIR_UNKNOWN_TEXT
         change_items_by_reference = {line.reference: item for (_, item, _), line in change_lines.items()} if changes_shown else {}
@@ -3373,7 +3373,7 @@ def main(screen: curses.window) -> None:
         if editor_layout:
             body, body_sources = editor_layout.rows, list(editor_layout.line_of_row)
             if draft_editor.lines == [""]:
-                hint = wrapped([Row("  " + draft_editor.empty_hint, curses.A_DIM)], editor_width + 1)
+                hint = wrapped([Row("  " + draft_editor.empty_hint.format(agent=agent.agent_name), curses.A_DIM)], editor_width + 1)
                 body, body_sources = body + [Row("", 0)] + hint, body_sources + [-1] * (len(hint) + 1)
         if review_in_status and plan_text is None:
             extra = review_rows(requests, width - LABEL_GUTTER_WIDTH)
@@ -3438,15 +3438,15 @@ def main(screen: curses.window) -> None:
             view_rows = (
                 changes_status_rows(changes_scope, files_in_scope, sum(bool(repo.commits) for repo in repos), change_comment_count, width - 1, opened_change)
                 if changes_shown
-                else [(" " * LABEL_GUTTER_WIDTH + "Handed to Claude · another plan is under review, so Claude asks about that one first", curses.A_BOLD)]
+                else [(" " * LABEL_GUTTER_WIDTH + f"Handed to {agent.agent_name} · another plan is under review, so {agent.agent_name} asks about that one first", curses.A_BOLD)]
                 if plan_draft_shown and shown_plan_file in queued_drafts and plan_under_review
-                else [(" " * LABEL_GUTTER_WIDTH + "Handed to Claude · another plan is still being written, so Claude asks about that one first", curses.A_BOLD)]
+                else [(" " * LABEL_GUTTER_WIDTH + f"Handed to {agent.agent_name} · another plan is still being written, so {agent.agent_name} asks about that one first", curses.A_BOLD)]
                 if plan_draft_shown and shown_plan_file in queued_drafts
                 else [(" " * LABEL_GUTTER_WIDTH + "Draft · Ctrl+A or /ready when the thoughts are ready", curses.A_BOLD)]
                 if plan_draft_shown
                 else [(" " * LABEL_GUTTER_WIDTH + "Thoughts the plan was made from · Ctrl+G back to the plan", curses.A_BOLD)]
                 if showing_thoughts
-                else [(" " * LABEL_GUTTER_WIDTH + "Claude is writing a plan from these thoughts; it shows here when it's ready", curses.A_BOLD)]
+                else [(" " * LABEL_GUTTER_WIDTH + f"{agent.agent_name} is writing a plan from these thoughts; it shows here when it's ready", curses.A_BOLD)]
                 if awaited_plan_shown
                 else plan_status_rows(plan_text, plan_under_review and shown_plan_file == plan_file, shown_plan_file, requests, [*plan_items, *line.short_quotes.values()], width - 1)
             )[:1]
@@ -3476,7 +3476,7 @@ def main(screen: curses.window) -> None:
             footer += f" · {agent.agent_name} is {AGENT_STATE_WORDS[agent.state]}"
         if queued:
             footer += f" · {len(queued)} not yet seen by {agent.agent_name}"
-        commands = [c for c in slash_commands(plan_under_review and shown_plan_file == plan_file, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued), plan_draft_shown, has_thoughts, later_shown, bool(caret_idea_file)) if c[0].startswith(line.draft)] if COMMAND_PREFIX_PATTERN.match(line.draft) else []
+        commands = [c for c in slash_commands(plan_under_review and shown_plan_file == plan_file, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued), plan_draft_shown, has_thoughts, later_shown, bool(caret_idea_file), agent.agent_name) if c[0].startswith(line.draft)] if COMMAND_PREFIX_PATTERN.match(line.draft) else []
         command_choice = min(command_choice, max(len(commands) - 1, 0))
         if not answer_box_hidden:
             answer_box = answer_box_at_cursor(line, numbered_items, open_questions, answer_box)
@@ -3752,7 +3752,7 @@ def main(screen: curses.window) -> None:
                 line.cursor = len(line.draft)
                 line.save_draft()
             elif key in ("\r", "\n", curses.KEY_ENTER) and (
-                command := commands[command_choice][0] if commands else next((name for name, _ in slash_commands(plan_under_review and shown_plan_file == plan_file, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued), plan_draft_shown, has_thoughts, later_shown, bool(caret_idea_file)) if line.draft.split(" ")[0] == name), None)
+                command := commands[command_choice][0] if commands else next((name for name, _ in slash_commands(plan_under_review and shown_plan_file == plan_file, plan_shown, pause_state, selecting, notify_level, centred_scrolling, changes_shown, bool(queued), plan_draft_shown, has_thoughts, later_shown, bool(caret_idea_file), agent.agent_name) if line.draft.split(" ")[0] == name), None)
             ):
                 note = line.draft.partition(" ")[2].strip()
                 if command == "/edit":
@@ -3824,7 +3824,7 @@ def main(screen: curses.window) -> None:
                     line.draft, line.cursor = "", 0
                     line.save_draft()
                 elif command in ("/help", "/shortcuts"):
-                    text_box = ("Help", HELP_TEXT) if command == "/help" else ("Shortcuts", SHORTCUTS_TEXT)
+                    text_box = ("Help" if command == "/help" else "Shortcuts", [text.format(agent=agent.agent_name) for text in (HELP_TEXT if command == "/help" else SHORTCUTS_TEXT)])
                     line.draft, line.cursor = "", 0
                     line.save_draft()
                 elif command in ("/approve", "/reject"):

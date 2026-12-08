@@ -350,6 +350,10 @@ def test_a_kimi_session_is_followed_through_its_presence_file_and_transcript_and
         with transcript.open("a") as file:
             file.write(json.dumps({"type": "turn.ended", "turnId": 1}) + "\n")
         pane.wait_for(lambda text: "Kimi is idle" in text)
+        # The pane's text names the session's agent.
+        pane.type("/pa")
+        pane.wait_for(lambda text: "Stop Kimi after the tool call" in text)
+        pane.press("Escape")
         # /new moves the process's presence file to the new session.
         (home / ".local" / "state" / "pitwall" / f"{second}.md").write_text("# Goal\nWrite the report\n\n# Steps\n- [>] Outline it\n")
         kimi_session(home, second, "Report")
