@@ -206,3 +206,41 @@ func TestARewriteFoldsThePlanBeforeItInTheRoundsViewAndRightOpensIt(t *testing.T
 		t.Fatalf("Shift+← doesn't fold the plan before again:\n%s", text)
 	}
 }
+
+func TestTheWordsACommentChangedAreDrawnOnGreenOnTheSelectedLineToo(t *testing.T) {
+	p := paneReadingAnOlderVersion(t)
+	p.Press("C-d", "C-d")
+	p.WaitFor(contains("Your 1 comment changed 2 lines"))
+	onGreen := func(attr Attr) bool { return attr.Pair() == AddedColor && attr&Reverse != 0 && attr&Bold != 0 }
+	changed := yOfRowWith(t, p.Rows(), "status file.")
+	if word, rest := p.AttrOf(changed, "file."), p.AttrOf(changed, "Keep"); !onGreen(word) || rest&Reverse == 0 || rest.Pair() != 0 {
+		t.Fatalf("on the selected line, the changed word is drawn %v and the rest %v", word, rest)
+	}
+	p.Press("Up")
+	changed = yOfRowWith(t, p.Rows(), "status file.")
+	if word, rest := p.AttrOf(changed, "file."), p.AttrOf(changed, "Keep"); !onGreen(word) || rest&Reverse != 0 || rest.Pair() != 0 {
+		t.Fatalf("on a line not selected, the changed word is drawn %v and the rest %v", word, rest)
+	}
+}
+
+func TestInWhatEachCommentChangedTheOldWordsAreOnRedAndTheNewOnGreen(t *testing.T) {
+	p := paneWithPlan(t)
+	p.Resize(testWidth, 40)
+	p.commentOn(2, "why apart?")
+	state.TakeInbox(p.StatusFile())
+	p.Write(p.SessionFile(".plan"), strings.Replace(testPlan, "apart from the status.", "apart from the steps.", 1))
+	p.Write(p.SessionFile(".plan.answered"), "1\n")
+	p.Press("C-d")
+	rows := strings.Split(p.WaitFor(contains("Comment 1 · 1 line changed")), "\n")
+	label := yOfRowWith(t, rows, "  changed")
+	old, new := label+1, label+2
+	if attr := p.AttrOf(old, "status"); attr.Pair() != ContradictedColor || attr&Reverse == 0 || attr&Dim != 0 {
+		t.Fatalf("the old word is drawn %v, not on red: %q", attr, rows[old])
+	}
+	if attr := p.AttrOf(old, "Keep"); attr&Dim == 0 || attr.Pair() != 0 {
+		t.Fatalf("the rest of the old text is drawn %v, not dim", attr)
+	}
+	if attr := p.AttrOf(new, "steps"); attr.Pair() != AddedColor || attr&Reverse == 0 {
+		t.Fatalf("the new word is drawn %v, not on green: %q", attr, rows[new])
+	}
+}

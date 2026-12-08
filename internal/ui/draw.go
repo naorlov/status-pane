@@ -258,7 +258,7 @@ func Draw(screen *Screen, body []Row, bottom []BottomRow, scroll int, headerRows
 		screen.AddNStr(y, gutter, plain, max(width-gutter-1, 0), row.Attr&^Underline)
 		plainColumns := DisplayWidth(plain)
 		screen.AddNStr(y, gutter+plainColumns, string(text[min(plainWidth, len(text)):]), max(width-gutter-1-plainColumns, 0), row.Attr)
-		drawChangedSpans(screen, y, gutter, width, spansText, row.Attr)
+		drawChangedSpans(screen, y, gutter, width, spansText, changedWordsAttr(row.Row))
 		textString := string(text)
 		if counts := changeCountsPattern.FindStringSubmatchIndex(textString); options.ColourCounts && strings.HasPrefix(textString, "  "+SideBySideMark) && strings.Contains(textString, SideBySideDivider) {
 			drawSideBySideColours(screen, y, gutter, width, text, row.Attr)
@@ -305,7 +305,20 @@ func Draw(screen *Screen, body []Row, bottom []BottomRow, scroll int, headerRows
 	return shown
 }
 
-// drawChangedSpans draws the words where a changed line differs from its pair, bright and reversed.
+// changedWordsAttr is how the words where a row differs from its pair are drawn: on a diff's coloured
+// line, bright and reversed; in a plan, on green, or on red in a line's old text, selected or not.
+func changedWordsAttr(row Row) Attr {
+	if row.Attr.Pair() != 0 {
+		return (row.Attr&^Dim | Bold) ^ Reverse
+	}
+	pair := AddedColor
+	if row.OldText {
+		pair = ContradictedColor
+	}
+	return row.Attr&^Dim | Bold | Reverse | Pair(pair)
+}
+
+// drawChangedSpans draws the words where a changed line differs from its pair in attr.
 func drawChangedSpans(screen *Screen, y, gutter, width int, spansText string, attr Attr) {
 	for {
 		start := strings.Index(spansText, ChangedSpanStart)
@@ -319,7 +332,7 @@ func drawChangedSpans(screen *Screen, y, gutter, width int, spansText string, at
 		before := withoutSpanMarks(spansText[:start])
 		x := gutter + DisplayWidth(before)
 		if x < width-1 {
-			screen.AddNStr(y, x, spansText[start+1:start+end], width-1-x, (attr&^Dim|Bold)^Reverse)
+			screen.AddNStr(y, x, spansText[start+1:start+end], width-1-x, attr)
 		}
 		spansText = before + spansText[start+1:start+end] + spansText[start+end+1:]
 	}

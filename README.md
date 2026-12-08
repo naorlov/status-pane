@@ -198,10 +198,10 @@ line of the plan goes at once. From your first comment the Plan tab keeps showin
 reading, so it doesn't change under you while you read on and comment: "Reading the version of 01:17 · 3 of
 7 comments answered · Ctrl+D shows the changes". Ctrl+D, or `/comments`, shows what each comment changed, in
 place of the plan: each comment, newest first, under the line it was on as you saw it, then what the agent
-changed for it: each line changed, its old text dimmed above the new and the words that changed standing
-out; the lines added; and the lines removed, dimmed and struck through. A comment still being answered or
+changed for it: each line changed, its old text dimmed above the new and the words that changed on red in
+the old and on green in the new; the lines added; and the lines removed, dimmed and struck through. A comment still being answered or
 waiting its turn says so. Ctrl+D again shows the plan as it is now, every line changed since the version you
-read with a bar in the margin, its changed words standing out, and the lines removed as one dim line,
+read with a bar in the margin, its changed words on green, and the lines removed as one dim line,
 `‹ 2 lines removed ›`, where they were: "Your 7 comments changed 9 lines". A line that only moved isn't a
 change. When the agent kept fewer than half of the lines it is a new plan rather than nearly every line
 changed: the plan shows unmarked under "Rewritten after your comment", and the view of what each comment
