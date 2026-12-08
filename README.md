@@ -16,7 +16,8 @@ contradicts itself.
 <sub>The recording replays a scripted session; run `vhs demo/demo.tape` ([vhs](https://github.com/charmbracelet/vhs)) to regenerate it.</sub>
 
 Works today with Claude Code, in any terminal multiplexer (tmux, Rex, a second terminal
-window). Needs Python 3.8 or newer, so the `python3` that ships with macOS is enough. MIT licensed.
+window). Building it needs Go 1.26 or newer, and the install script needs `python3`, which macOS
+ships. MIT licensed.
 
 ## Install
 
@@ -25,14 +26,14 @@ curl -fsSL https://raw.githubusercontent.com/naorlov/status-pane/main/install.sh
 ```
 
 The script clones the repo to `~/.local/share/pitwall` (set `PITWALL_CLONE_DIR` to change
-that), links the viewer and hook into `~/.claude` and the viewer into the first writable one of
+that), builds `pitwall` in it, links it into `~/.claude/bin` and into the first writable one of
 `/usr/local/bin`, `~/.local/bin` and `~/bin` on your PATH (never with sudo), registers the hooks in
 `~/.claude/settings.json`, imports [`instructions.md`](instructions.md) into
 `~/.claude/CLAUDE.md` with an `@` line, so updating the clone updates the instructions
 without reinstalling, and installs the `pitwall-inbox` and `pitwall-request-view` plugins. Running it again updates
 the clone and skips what's already in place. The `## Live session status` section an earlier
 install copied into `~/.claude/CLAUDE.md` is left alone; delete it and rerun to get the import.
-`pitwall update` does the same from the clone the viewer runs from; panes already open pick up
+`pitwall update` does the same from the clone the binary was built in; panes already open pick up
 the new code with `/dev-update`. The pane and the agent keep each session's files in
 `~/.local/state/pitwall`, or in `$XDG_STATE_HOME/pitwall` when that is set.
 
@@ -70,9 +71,9 @@ for the rest.
 
 ## Reloading the pane's code
 
-`/dev-update` restarts the pane on the current code of `bin/pitwall`, keeping the view, the
-selection, folds and the line being typed. Code that fails to load leaves the pane running and
-shows the error.
+`/dev-update` builds `pitwall` again in the clone it was built in and restarts the pane on it,
+keeping the view, the selection, folds and the line being typed. Code that fails to build leaves
+the pane running and shows the error.
 
 ## Centred scrolling
 
@@ -280,7 +281,7 @@ for the end-of-turn check and for waking an idle session with a request.
 
 ## Files
 
-- `bin/pitwall <session id>` is the viewer, written with Python's curses. It shows
+- `pitwall <session id>` is the viewer. It shows
   `~/.local/state/pitwall/<session id>.md` and folds finished steps into one line, and three or more finished substeps in a row too; click
   a fold line to open it and any of its steps to fold it again, or press Ctrl+O for all of them.
   The right margin marks a fold line with ▶ and an opened fold with ▼, and shows beside each step
@@ -293,7 +294,7 @@ for the end-of-turn check and for waking an idle session with a request.
   scrolls with the mouse wheel and PgUp/PgDn. A line you type is appended
   to `<session id>.inbox`; ←/→ move the cursor within the line and Ctrl+E to its end, ↑/↓
   bring back earlier lines, and a half-typed line survives closing the pane. The footer says
-  `type @ to refer to an item by number`; typing `@` labels the questions under Waiting on you
+  `@N names an item`; typing `@` labels the questions under Waiting on you
   and the steps on screen `@1`, `@2`… in blue, and holds the status still until the `@` is sent
   or deleted, so the labels don't move. `@3` in a line you send reaches Claude followed by item
   3's text, so it still means that item after the status changes, and until Claude answers,
@@ -313,19 +314,19 @@ for the end-of-turn check and for waking an idle session with a request.
   own, and Esc hides the box until you edit the line. `@N` of an option opens the same box with
   that option chosen: a comment typed after it stays with it, and ↑/↓ turn the `@N` into another
   option's. When something waits on you, the footer
-  also says `Tab to answer`: Tab types `@N` of the first question, and Tab or Shift+Tab right
+  also says `Tab answers`: Tab types `@N` of the first question, and Tab or Shift+Tab right
   after it moves to the next or previous one.
-- `hooks/pitwall-start.sh` is a SessionStart hook. It gives every new interactive session (not
+- `pitwall start` is a SessionStart hook. It gives every new interactive session (not
   `claude -p`, not a resumed one) a starter status file and tells the agent to keep it updated, so you can
   type requests into the pane before the agent's first reply.
-- `hooks/pitwall-gate.py` is a Stop hook. Once a session has a status file, the hook blocks the
+- `pitwall gate` is a Stop hook. Once a session has a status file, the hook blocks the
   end of a turn when:
   - the turn did more than read files and the status file wasn't rewritten after the turn's last non-reading tool call;
   - requests are waiting in the inbox: the hook hands them to the agent itself and moves them to
     `<session id>.delivered`, even while the plugin runs, since the plugin delivers only once the
     session goes idle and back-to-back turns can put that off. The chat shows these as a Stop hook
     message rather than as typed;
-  - nothing will deliver requests (neither the plugin nor `pitwall-inbox-wait` is running);
+  - nothing will deliver requests (neither the plugin nor `pitwall inbox-wait` is running);
   - the steps contradict themselves: more than one top-level step is `[>]` or `[~]`, a step
     isn't `[x]` although all its substeps are, or a step is `[x]` while a substep is still
     `[>]` or `[~]`. The viewer
@@ -340,7 +341,7 @@ for the end-of-turn check and for waking an idle session with a request.
   followed by the item text Claude received for it, so you can see what Claude took the `@N` to
   mean, in ctrl+o too. It is a plugin of its own
   because Claude Code doesn't run a plugin's hooks on the rows of the prompts that plugin submits.
-- `bin/pitwall-inbox-wait <session id>` does the same without the plugin: it exits as soon as the
+- `pitwall inbox-wait <session id>` does the same without the plugin: it exits as soon as the
   inbox has something in it, printing the requests. Run as a background command, its exit
   wakes the session.
 
@@ -350,14 +351,21 @@ out and draws the pane.
 ## Tests
 
 `tests/test_viewer.py` runs the viewer inside tmux as an `xterm-256color` terminal, sends it
-keys, wheel turns, clicks and drags, and checks the screen. It needs tmux:
+keys, wheel turns, clicks and drags, and checks the screen. It builds the binary with Go and needs
+tmux:
 
 ```sh
 uv run --no-project --with pytest --with pytest-xdist pytest tests -n 8
 ```
 
 Each test drives a real pane in its own tmux server and waits for the screen, so a run one test at a
-time takes about two minutes; spread over eight workers it takes about twenty seconds.
+time is slow; spread over eight workers it takes about forty seconds.
+
+The Go packages in `internal/` have unit tests of their own:
+
+```sh
+go test ./...
+```
 
 `plugin/hooks/*.test.tsx` and `request-view-plugin/hooks/*.test.tsx` test the plugins' drawing:
 
@@ -385,21 +393,5 @@ One line.
 
 ## Supported systems
 
-Checked on 5 December 2026 with Python as each system packages it. The viewer draws the status,
-the mouse wheel scrolls it, typing queues a request, and the hook blocks a contradictory
-plan.
-
-| System | Version | Python | ncurses |
-| --- | --- | --- | --- |
-| macOS | 27 (built-in `python3`) | 3.9.6 | 6.0 |
-| macOS | 27 (Homebrew) | 3.15.2 | 6.0 |
-| Ubuntu | 20.04, 22.04, 24.04, 26.04 | 3.8.10, 3.10.12, 3.12.3, 3.14.4 | 6.2, 6.3, 6.4, 6.6 |
-| Debian | 12, 13 | 3.11.2, 3.13.5 | 6.4, 6.5 |
-| Fedora | 41, 44 | 3.13.9, 3.14.10 | 6.5, 6.6 |
-| Rocky Linux | 8 (`python39` package), 9 | 3.9.25, 3.9.25 | 6.1, 6.2 |
-| AlmaLinux | 10 | 3.12.16 | 6.4 |
-| Alpine | 3.20, 3.22 | 3.12.13, 3.12.16 | 6.4, 6.5 |
-| Arch Linux | rolling | 3.14.10 | 6.6 |
-
-Not supported: Rocky Linux 8's default `python3` (3.6). Not tested: Debian 11 (its packages
-moved to the archive) and openSUSE Leap 15.6 (installing Python there hung).
+Checked on 8 December 2026: every test passes on macOS 27 and on Fedora 44. pitwall needs a Unix;
+it doesn't build for Windows.
