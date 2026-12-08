@@ -87,6 +87,22 @@ func isFile(path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
+// storedBlobs are which of the objects are blobs stored in the repo, read in one git call.
+func storedBlobs(root string, objects []string) map[string]bool {
+	stored := map[string]bool{}
+	if len(objects) == 0 {
+		return stored
+	}
+	// One line for each object asked about, in order: "<object> blob <size>", or "<object> missing".
+	lines := strings.Split(strings.TrimSpace(runGit(root, strings.Join(objects, "\n")+"\n", 10*time.Second, "cat-file", "--batch-check")), "\n")
+	for i, line := range lines {
+		if fields := strings.Fields(line); i < len(objects) && len(fields) > 1 && fields[1] == "blob" {
+			stored[objects[i]] = true
+		}
+	}
+	return stored
+}
+
 func isBlob(root, object string) bool {
 	return strings.TrimSpace(Git(root, "cat-file", "-t", object)) == "blob"
 }

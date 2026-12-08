@@ -170,21 +170,31 @@ func readFilesSinceReview(root, start string, uncommitted []ChangedFile, reviewe
 	if start != "" {
 		changed = numstatFiles(Git(root, "diff", "--numstat", start))
 	}
+	// Every file's review and its content on disk are looked up in one git call each, not one a file.
+	var reviewedBlobs []string
+	var onDisk []*ScopedFile
+	for _, file := range withNewFiles(changed, uncommitted) {
+		if blob, ok := reviewed[root+"\t"+file.Path]; ok {
+			reviewedBlobs = append(reviewedBlobs, blob)
+			onDisk = append(onDisk, &ScopedFile{Root: root, Path: file.Path})
+		}
+	}
+	stored, currentBlobs := storedBlobs(root, reviewedBlobs), StoreFileBlobs(onDisk)
 	var files []*ScopedFile
 	for _, file := range withNewFiles(changed, uncommitted) {
 		blob, ok := reviewed[root+"\t"+file.Path]
-		if !ok || !isBlob(root, blob) {
+		if !ok || !stored[blob] {
 			files = append(files, newScopedFile(root, file, start))
 			continue
 		}
-		current := StoreFileBlob(root, file.Path)
+		current := currentBlobs[FileKey{root, file.Path}]
 		if current == blob {
 			files = append(files, &ScopedFile{Root: root, Path: file.Path, Added: "0", Removed: "0", Base: blob, Reviewed: true, EverReviewed: true})
 			continue
 		}
 		numstat := []string{"0", "?"}
 		if current != "" {
-			numstat = strings.Split(Git(root, "diff", "--numstat", blob, current), "\t")
+			numstat = blobNumstat(root, blob, current)
 		}
 		removed := "0"
 		if len(numstat) > 1 {
@@ -193,6 +203,32 @@ func readFilesSinceReview(root, start string, uncommitted []ChangedFile, reviewe
 		files = append(files, &ScopedFile{Root: root, Path: file.Path, Added: numstat[0], Removed: removed, Base: blob, EverReviewed: true})
 	}
 	return files
+}
+
+// Two blobs' numstat never changes, so each is read once, not on every read of the changes.
+var (
+	numstats   = map[[3]string][]string{}
+	numstatsMu sync.Mutex
+)
+
+const maxKeptNumstats = 10000
+
+func blobNumstat(root, from, to string) []string {
+	key := [3]string{root, from, to}
+	numstatsMu.Lock()
+	numstat, ok := numstats[key]
+	numstatsMu.Unlock()
+	if ok {
+		return numstat
+	}
+	numstat = strings.Split(Git(root, "diff", "--numstat", from, to), "\t")
+	numstatsMu.Lock()
+	if len(numstats) >= maxKeptNumstats {
+		clear(numstats)
+	}
+	numstats[key] = numstat
+	numstatsMu.Unlock()
+	return numstat
 }
 
 func (s *Session) recordFirstTouch(path, timestamp string) {
