@@ -19,8 +19,8 @@ func strip(s string) string  { return strings.TrimFunc(s, isSpace) }
 func lstrip(s string) string { return strings.TrimLeftFunc(s, isSpace) }
 func rstrip(s string) string { return strings.TrimRightFunc(s, isSpace) }
 
-// splitLines is Python's str.splitlines: it also breaks at \v, \f, \x1c to \x1e, \x85, U+2028 and U+2029.
-func splitLines(text string) []string {
+// SplitLines is Python's str.splitlines: it also breaks at \v, \f, \x1c to \x1e, \x85, U+2028 and U+2029.
+func SplitLines(text string) []string {
 	var lines []string
 	start := 0
 	for i := 0; i < len(text); {

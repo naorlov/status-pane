@@ -39,7 +39,7 @@ type Line struct {
 func Lines(text string, joinWrapped bool) []Line {
 	var found []Line
 	inCode := false
-	for index, source := range splitLines(text) {
+	for index, source := range SplitLines(text) {
 		if FencePattern.MatchString(source) {
 			inCode = !inCode
 			continue

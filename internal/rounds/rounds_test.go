@@ -34,24 +34,35 @@ func TestCommentsAreHandedOverOneAtATimeTheNextOnceTheLastIsMarkedAnswered(t *te
 	}
 }
 
-func TestUnpinMovesThePinnedVersionToLastReadAndTheNextCommentPinsANewOne(t *testing.T) {
+func TestTheFirstCommentSetsTheReviewedVersionWhichStaysThroughUnpinAndTheNextComment(t *testing.T) {
 	now := time.Date(2026, 12, 9, 1, 17, 0, 0, time.UTC)
 	var r Rounds
 	r.Queue("a", "A", "v1", nil, now)
 	r.Queue("b", "B", "v2", nil, now)
-	r.Unpin()
-	if r.Pinned != nil || r.LastRead == nil || r.LastRead.Text != "v1" {
-		t.Fatalf("after Unpin: pinned %+v, last read %+v", r.Pinned, r.LastRead)
+	if r.Reviewed == nil || r.Reviewed.Text != "v1" {
+		t.Fatalf("the first comment doesn't set the reviewed version from the one shown: %+v", r.Reviewed)
 	}
-	if got := len(r.RoundsSinceLastRead()); got != 2 {
-		t.Fatalf("the header counts the comments on the last read version: %d", got)
+	r.Unpin()
+	if r.Pinned != nil || r.Reviewed == nil || r.Reviewed.Text != "v1" {
+		t.Fatalf("after Unpin: pinned %+v, reviewed %+v", r.Pinned, r.Reviewed)
+	}
+	if got := len(r.RoundsSince(r.Reviewed.Time)); got != 2 {
+		t.Fatalf("the header counts the comments since the reviewed version: %d", got)
 	}
 	r.Queue("c", "C", "v3", nil, now.Add(time.Minute))
-	if r.Pinned == nil || r.Pinned.Text != "v3" || r.LastRead != nil {
-		t.Fatalf("the next comment pins the plan as shown: pinned %+v, last read %+v", r.Pinned, r.LastRead)
+	if r.Pinned == nil || r.Pinned.Text != "v3" || r.Reviewed == nil || r.Reviewed.Text != "v1" {
+		t.Fatalf("the next comment pins the plan as shown and keeps the reviewed version: pinned %+v, reviewed %+v", r.Pinned, r.Reviewed)
 	}
-	if got := r.RoundsSinceLastRead(); len(got) != 1 || got[0].Comment != "c" {
-		t.Fatalf("RoundsSinceLastRead = %+v", got)
+	if got := r.RoundsSince(r.Pinned.Time); len(got) != 1 || got[0].Comment != "c" {
+		t.Fatalf("RoundsSince = %+v", got)
+	}
+}
+
+func TestARoundsFileWithTheOldLastReadKeyReadsItAsReviewed(t *testing.T) {
+	planFile := filepath.Join(t.TempDir(), "s.plan")
+	os.WriteFile(File(planFile), []byte(`{"rounds": [], "lastRead": {"text": "v1", "time": "2026-12-09T01:17:00Z"}}`), 0o644)
+	if got := Read(planFile); got.Reviewed == nil || got.Reviewed.Text != "v1" {
+		t.Fatalf("Read = %+v", got)
 	}
 }
 

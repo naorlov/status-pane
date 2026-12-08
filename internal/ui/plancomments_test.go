@@ -93,7 +93,7 @@ func TestTheVersionCommentedOnStaysShownWithHowManyCommentsAreAnswered(t *testin
 	}
 }
 
-func TestCtrlDShowsTheLatestVersionWithTheLinesChangedSinceTheOneRead(t *testing.T) {
+func TestCtrlDShowsTheLatestVersionWithTheLinesChangedSinceTheReviewedOne(t *testing.T) {
 	p := paneReadingAnOlderVersion(t)
 	p.Press("C-d")
 	p.WaitFor(contains("Your comments, newest first"))
@@ -116,10 +116,30 @@ func TestCtrlDShowsTheLatestVersionWithTheLinesChangedSinceTheOneRead(t *testing
 		t.Fatalf("an unchanged line is marked: %q", unchanged)
 	}
 
+}
+
+func TestTheMarksStayThroughTheNextCommentOnThePinnedVersion(t *testing.T) {
+	p := paneReadingAnOlderVersion(t)
+	p.Press("C-d", "C-d")
+	p.WaitFor(contains("Your 1 comment changed 2 lines"))
 	p.commentOn(0, "and the status?")
-	text := p.WaitFor(contains("Reading the version of", "0 of 1 comment answered"))
-	if strings.Contains(text, ChangedLineBar) || strings.Contains(text, "removed ›") {
-		t.Fatalf("the marks stay after the next comment:\n%s", text)
+	p.WaitFor(contains("Reading the version of", "0 of 1 comment answered"))
+	p.Write(p.SessionFile(".plan"), strings.Replace(answeredPlan, "Keep every approved plan?", "Keep every approved plan, and the drafts?", 1))
+	rows := strings.Split(p.WaitFor(contains("Reading the version of", "status file.")), "\n")
+	if changed := rows[yOfRowWith(t, rows, "status file.")]; !strings.Contains(changed, ChangedLineBar) {
+		t.Fatalf("the pinned version loses the marks of the lines changed since the reviewed one:\n%s", strings.Join(rows, "\n"))
+	}
+	if strings.Contains(strings.Join(rows, "\n"), "drafts") {
+		t.Fatal("the pinned version follows the plan")
+	}
+	p.Write(p.SessionFile(".plan.answered"), "1\n2\n")
+	p.Press("C-d", "C-d")
+	text := p.WaitFor(contains("Your 2 comments changed 3 lines", "drafts"))
+	rows = strings.Split(text, "\n")
+	for _, line := range []string{"status file.", "drafts?"} {
+		if row := rows[yOfRowWith(t, rows, line)]; !strings.Contains(row, ChangedLineBar) {
+			t.Fatalf("%q isn't marked:\n%s", line, text)
+		}
 	}
 }
 

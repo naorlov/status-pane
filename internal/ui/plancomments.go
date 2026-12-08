@@ -160,15 +160,15 @@ func (m *Model) readingOlderVersion() bool {
 }
 
 // showLatestVersion unpins the version of the plan under review: the Plan tab shows the plan as it is
-// now, every line changed since the version last read marked, the first of them selected.
+// now, every line changed since the reviewed version marked, the first of them selected.
 func (m *Model) showLatestVersion() {
 	f := &m.frame
 	r := rounds.Read(f.planFile)
 	if r.Pinned == nil {
 		return
 	}
-	if text, err := os.ReadFile(f.planFile); err == nil {
-		for _, change := range comparePlans(r.Pinned.Text, string(text)).Changes {
+	if text, err := os.ReadFile(f.planFile); err == nil && r.Reviewed != nil {
+		for _, change := range comparePlans(r.Reviewed.Text, string(text)).Changes {
 			if change.Kind != rounds.Removed {
 				m.pendingSelectedLine = change.New
 				break
@@ -179,14 +179,14 @@ func (m *Model) showLatestVersion() {
 	r.Write(f.planFile)
 }
 
-// planChangesSinceLastRead are the lines of the plan under review changed since the version the user
-// last read, once they have unpinned it; nil while a version is pinned, or none was.
-func (m *Model) planChangesSinceLastRead(f *frame) *rounds.Comparison {
-	lastRead := f.planRounds.LastRead
-	if !m.planUnderReviewShown(f) || f.document == nil || lastRead == nil || f.planRounds.Pinned != nil {
+// planChangesSinceReviewed are the lines of the plan under review, as the Plan tab shows it, pinned
+// or latest, changed since the version the user reviewed; nil before their first comment on it.
+func (m *Model) planChangesSinceReviewed(f *frame) *rounds.Comparison {
+	reviewed := f.planRounds.Reviewed
+	if !m.planUnderReviewShown(f) || f.document == nil || reviewed == nil {
 		return nil
 	}
-	changes := comparePlans(lastRead.Text, *f.document)
+	changes := comparePlans(reviewed.Text, *f.document)
 	return &changes
 }
 
@@ -199,14 +199,14 @@ func countPhrase(count int, noun string) string {
 
 // roundsHeaderParts are what the header of the plan under review says of the comments on it: the
 // version pinned and how many of the comments on it are answered; or, once it is unpinned, what the
-// comments changed.
+// comments changed that isn't reviewed yet.
 func (m *Model) roundsHeaderParts(f *frame) []string {
 	r := f.planRounds
 	if !m.planUnderReviewShown(f) {
 		return nil
 	}
-	comments := r.RoundsSinceLastRead()
 	if r.Pinned != nil {
+		comments := r.RoundsSince(r.Pinned.Time)
 		answered := 0
 		for _, round := range comments {
 			if round.IsAnswered() {
@@ -219,10 +219,11 @@ func (m *Model) roundsHeaderParts(f *frame) []string {
 			"Ctrl+D shows the changes",
 		}
 	}
-	changes := m.planChangesSinceLastRead(f)
-	if changes == nil {
+	changes := m.planChangesSinceReviewed(f)
+	if changes == nil || len(changes.Changes) == 0 {
 		return nil
 	}
+	comments := r.RoundsSince(r.Reviewed.Time)
 	parts := []string{"Your " + countPhrase(len(comments), "comment") + " changed " + countPhrase(len(changes.Changes), "line")}
 	if changes.IsRewrite() {
 		parts[0] = "Rewritten after your comment"

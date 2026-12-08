@@ -430,7 +430,7 @@ func (m *Model) render() {
 			}
 		}
 		var changeMarks *ChangeMarks
-		if changes := m.planChangesSinceLastRead(&f); changes != nil && !changes.IsRewrite() {
+		if changes := m.planChangesSinceReviewed(&f); changes != nil && !changes.IsRewrite() {
 			changeMarks = changeMarksOf(*changes)
 		}
 		renderPlan := func() RenderedPlan {

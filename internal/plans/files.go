@@ -57,7 +57,7 @@ func Title(file string) string {
 	if err != nil {
 		return filepath.Base(file)
 	}
-	for _, source := range splitLines(string(text)) {
+	for _, source := range SplitLines(string(text)) {
 		if heading := HeadingPattern.FindStringSubmatch(source); heading != nil {
 			return strip(heading[2])
 		}
@@ -68,7 +68,7 @@ func Title(file string) string {
 // OpenQuestionCount is how many unchecked `- [ ]` items are under the plan's Open questions heading.
 func OpenQuestionCount(text string) int {
 	count, inSection := 0, false
-	for _, source := range splitLines(text) {
+	for _, source := range SplitLines(text) {
 		if heading := HeadingPattern.FindStringSubmatch(source); heading != nil {
 			inSection = strings.ToLower(strip(heading[2])) == "open questions"
 		} else if inSection && OpenQuestionPattern.MatchString(source) {

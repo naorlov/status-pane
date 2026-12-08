@@ -46,9 +46,10 @@ type Rounds struct {
 	// Pinned is the version the user reads and comments on, pinned from their first comment until
 	// they unpin it to see the latest; nil while the Plan tab follows the plan as it changes.
 	Pinned *PlanVersion `json:"pinned,omitempty"`
-	// LastRead is the version that was pinned before the user unpinned it: the plan shown marks the
-	// lines changed since, until their next comment pins a new version.
-	LastRead *PlanVersion `json:"lastRead,omitempty"`
+	// Reviewed is the plan as the user has reviewed it: the plan shown, pinned or latest, marks the
+	// lines changed since, and the user takes each change into it once reviewed. The first comment
+	// sets it from the version shown; nil before.
+	Reviewed *PlanVersion `json:"reviewed,omitempty"`
 }
 
 // File is where a plan's rounds are kept.
@@ -62,6 +63,13 @@ func Read(planFile string) Rounds {
 	var found Rounds
 	if data, err := os.ReadFile(File(planFile)); err == nil {
 		json.Unmarshal(data, &found)
+		// Written before the reviewed version replaced the last read one.
+		var older struct {
+			LastRead *PlanVersion `json:"lastRead"`
+		}
+		if json.Unmarshal(data, &older); found.Reviewed == nil {
+			found.Reviewed = older.LastRead
+		}
 	}
 	return found
 }
@@ -110,7 +118,8 @@ func ParsePlanComment(request string) (int, string, bool) {
 }
 
 // Queue adds a comment on the plan as the last round, to be handed over in its turn. The first
-// comment on a version pins it: shown is the plan's text the user read and commented on. Its number
+// comment on a version pins it, and the first of all sets the reviewed version from it: shown is the
+// plan's text the user read and commented on. Its number
 // is one no round has had in the session, earlier plans' included, so a mark left in the answered
 // file never answers it.
 func (r *Rounds) Queue(comment, line, shown string, answered map[int]bool, now time.Time) Round {
@@ -122,7 +131,10 @@ func (r *Rounds) Queue(comment, line, shown string, answered map[int]bool, now t
 		number = max(number, n+1)
 	}
 	if r.Pinned == nil {
-		r.Pinned, r.LastRead = &PlanVersion{shown, now}, nil
+		r.Pinned = &PlanVersion{shown, now}
+	}
+	if r.Reviewed == nil {
+		r.Reviewed = &PlanVersion{shown, now}
 	}
 	round := Round{Number: number, Comment: comment, Line: line, Written: now}
 	r.Rounds = append(r.Rounds, round)
@@ -165,29 +177,18 @@ func (r Rounds) Waiting() []Round {
 	return found
 }
 
-// RoundsSinceLastRead are the rounds written on the version pinned, or, once it is unpinned, on the
-// last read one: those the Plan tab's header counts.
-func (r Rounds) RoundsSinceLastRead() []Round {
-	read := r.Pinned
-	if read == nil {
-		read = r.LastRead
-	}
-	if read == nil {
-		return nil
-	}
+// RoundsSince are the rounds written from a version's time on: those the Plan tab's header counts.
+func (r Rounds) RoundsSince(time time.Time) []Round {
 	var found []Round
 	for _, round := range r.Rounds {
-		if !round.Written.Before(read.Time) {
+		if !round.Written.Before(time) {
 			found = append(found, round)
 		}
 	}
 	return found
 }
 
-// Unpin makes the version pinned the last read one: the plan shows as it is now, the lines changed
-// since the last read version marked.
+// Unpin lets the Plan tab show the plan as it is now, the lines changed since the reviewed version marked.
 func (r *Rounds) Unpin() {
-	if r.Pinned != nil {
-		r.LastRead, r.Pinned = r.Pinned, nil
-	}
+	r.Pinned = nil
 }
