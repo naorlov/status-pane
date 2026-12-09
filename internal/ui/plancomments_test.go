@@ -388,7 +388,6 @@ func TestReviewAllInThePlanTabReviewsEveryMarkedLine(t *testing.T) {
 func TestEveryLineInTheRoundsViewCanBeSelectedAndCommentedOn(t *testing.T) {
 	p := paneWithAnAnsweredComment(t)
 	p.Resize(testWidth, 40)
-	// Unpinned, so the plan has the new text and not the old.
 	p.Press("C-d", "C-d")
 	p.WaitFor(contains("Your 1 comment changed 2 lines"))
 	p.Press("C-d")

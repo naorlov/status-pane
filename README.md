@@ -194,23 +194,29 @@ the open comments, and says how to approve.
 Comments on a plan under review go to the agent one at a time, in the order you wrote them, so each change
 to the plan belongs to one comment. The pane keeps the comments waiting their turn, `▶` under their lines,
 and hands over the next only once the agent has marked the last one answered; a request that isn't about a
-line of the plan goes at once. From your first comment the Plan tab keeps showing the version you are
-reading, so it doesn't change under you while you read on and comment: "Reading the version of 01:17 · 3 of
-7 comments answered · Ctrl+D shows the changes". Ctrl+D, or `/comments`, shows what each comment changed, in
-place of the plan: each comment, newest first, under the line it was on as you saw it, then what the agent
-changed for it: each line changed, its old text dimmed above the new and the words that changed on red in
-the old and on green in the new; the lines added; and the lines removed, dimmed and struck through. A comment still being answered or
-waiting its turn says so. Every line there can be selected, as in the plan: a comment on one the plan has is a
-comment on the plan, and on any other an ordinary request quoting it. Ctrl+D again shows the plan as it is now, every line changed since you last
-reviewed it with a bar in the margin, its changed words on green, and the lines removed where they were, red
-and struck through: "Your 7 comments changed 9 lines". A line that only moved isn't a change. Ctrl+Y marks
-the selected line reviewed, which drops its mark, and moves on to the next one marked; `/review-all` marks
-them all. A comment on a removed line goes to the agent at once, as a request quoting it. When the agent kept fewer than half of the lines it is a new plan rather than nearly every line
+line of the plan goes at once. The Plan tab shows the plan as it is, so each answer shows as it lands: every line
+changed since the plan as it was before your first comment has a bar in the margin, its changed words on
+green, and the lines removed show where they were, red and struck through: "Your 7 comments changed 9 lines".
+A line that only moved isn't a change. While the input line has text, the plan holds still, so a comment is
+written against the version you read, and the header says when a newer one waits; Enter, or emptying the
+line, shows it, the selection following its line. Ctrl+Y marks the selected line reviewed, which drops its
+mark, and moves on to the next one marked; Ctrl+Shift+Y, or `/review-all`, marks them all, so the plan as it
+is becomes the starting point. The marks stay until you review them. Shift+← on a changed line folds its
+change, drawing it without its changed words, and on a removed line folds the run into one line, "‹ 3 lines
+removed ›"; Shift+← again folds the section, and Shift+→ opens the section first, then the change. Ctrl+O
+folds or opens every change with the sections. A comment on a removed line goes to the agent at once, as a
+request quoting it. Approving while the plan holds a version the agent has changed since shows the latest
+one first, its changes marked, for Enter to approve it.
+
+Ctrl+D, or `/comments`, shows what each comment changed, in place of the plan: each comment, newest first,
+under the line it was on as you saw it, then what the agent changed for it: each line changed, its old text
+dimmed above the new and the words that changed on red in the old and on green in the new; the lines added;
+and the lines removed, dimmed and struck through. A comment still being answered or waiting its turn says
+so. Every line there can be selected, as in the plan: a comment on one the plan has is a comment on the
+plan, and on any other an ordinary request quoting it. Ctrl+D again shows the plan, the first line changed
+selected. When the agent kept fewer than half of the lines it is a new plan rather than nearly every line
 changed: the plan shows unmarked under "Rewritten after your comment", and the view of what each comment
-changed folds the plan as it was before the rewrite under the comment, for → to open. The marks stay until
-you review them, also through your next comment, from which the version you read stays shown again, marked
-too. Approving while you read a version the
-agent has changed since shows the latest one first, its changes marked, for Enter to approve it.
+changed folds the plan as it was before the rewrite under the comment, for → to open.
 
 `/reject` saves the plan as `<session id>.plan.<n>.rejected` and tells the agent not to implement it.
 `/stash` sets the plan aside, whole, to come back to: it moves into the Later list as an idea, `Plan:` and
