@@ -140,22 +140,33 @@ type MarkdownEditor struct {
 	// The Later tab's ideas, edited as one bullet list, each idea's details indented under it, while
 	// each stays a file of its own; nil in a plan draft.
 	ideas *later.List
+	// Which ideas show their details; nil in a plan draft.
+	folds *IdeaFolds
 }
 
 // OpenIdeasEditor edits the ideas in dir, the caret on caretFile's idea, else on the empty line after them.
 func OpenIdeasEditor(dir, caretFile string) *MarkdownEditor {
+	return openIdeasEditor(dir, caretFile, newIdeaFolds(dir))
+}
+
+func openIdeasEditor(dir, caretFile string, folds *IdeaFolds) *MarkdownEditor {
 	list := later.NewList(dir)
 	lines, caret := list.Read(caretFile, 0, 0)
-	return &MarkdownEditor{
+	editor := &MarkdownEditor{
 		File: dir, Lines: lines, CaretLine: caret.Line, CaretColumn: caret.Column, HasFocus: true, GoalColumn: -1, EmptyHint: EmptyLaterText,
-		save: func(lines []string) { list.Save(lines) }, ideas: list,
+		save: func(lines []string) { list.Save(lines) }, ideas: list, folds: folds,
 	}
+	folds.look(editor)
+	editor.keepCaretShown()
+	return editor
 }
 
 // ReadIfChanged reads the ideas again if another writer added, moved or wrote one, keeping the caret on its idea.
 func (e *MarkdownEditor) ReadIfChanged() {
 	lines, caret := e.ideas.ReadIfChanged(e.Lines, later.Caret{Line: e.CaretLine, Column: e.CaretColumn})
 	e.Lines, e.CaretLine, e.CaretColumn = lines, caret.Line, caret.Column
+	e.folds.look(e)
+	e.keepCaretShown()
 }
 
 // CaretIdeaFile is the file of the idea the caret is in, "" on a blank line.
@@ -251,7 +262,11 @@ func (e *MarkdownEditor) PlaceCaret(index, row, column, width int) {
 
 func (e *MarkdownEditor) Layout(width int, titlePrefix string) EditorLayout {
 	layout := EditorLayout{CaretLineRuns: map[int][]StyledRun{}}
+	hidden, marks := e.hiddenLines(), e.foldMarks()
 	for index, source := range e.Lines {
+		if hidden[index] {
+			continue
+		}
 		inCode := e.inCode(index)
 		if index == e.CaretLine && e.HasFocus {
 			first, rest := editorTextIndents(source, true)
@@ -328,12 +343,23 @@ func (e *MarkdownEditor) Layout(width int, titlePrefix string) EditorLayout {
 			}
 		}
 	}
+	for row, index := range layout.LineOfRow {
+		if row == 0 || layout.LineOfRow[row-1] != index {
+			layout.Rows[row].MarginNote = marks[index]
+		}
+	}
 	return layout
 }
 
 func (e *MarkdownEditor) afterEdit() {
 	e.GoalColumn = -1
+	if e.folds != nil {
+		e.dropDetailsOfEmptiedFold()
+	}
 	e.save(e.Lines)
+	if e.folds != nil {
+		e.folds.look(e)
+	}
 }
 
 func (e *MarkdownEditor) setLine(text []rune, caret int) {
@@ -420,6 +446,9 @@ func (e *MarkdownEditor) joinNext() {
 }
 
 func (e *MarkdownEditor) Backspace() {
+	if (e.CaretColumn == 0 || e.CaretColumn == 2 && strings.HasPrefix(e.Lines[e.CaretLine], "- ")) && e.openFoldedIdeaAt(e.CaretLine-1) {
+		return
+	}
 	if source := e.Lines[e.CaretLine]; e.ideas != nil && e.CaretColumn == 2 && strings.HasPrefix(source, "- ") {
 		// Just after the bullet: the line joins the one above, bullet and all.
 		if e.CaretLine > 0 {
@@ -443,6 +472,9 @@ func (e *MarkdownEditor) Backspace() {
 
 func (e *MarkdownEditor) Delete() {
 	source := e.line()
+	if e.CaretColumn == len(source) && e.openFoldedIdeaAt(e.CaretLine+1) {
+		return
+	}
 	if e.CaretColumn < len(source) {
 		e.setLine(slices.Concat(source[:e.CaretColumn], source[e.CaretColumn+1:]), e.CaretColumn)
 	} else if e.CaretLine < len(e.Lines)-1 {
@@ -475,6 +507,9 @@ func lastSpace(runes []rune) int {
 // KillLine deletes the rest of the line, or with nothing after the caret, joins the next line to it.
 func (e *MarkdownEditor) KillLine() {
 	source := e.line()
+	if e.CaretColumn == len(source) && e.openFoldedIdeaAt(e.CaretLine+1) {
+		return
+	}
 	if e.CaretColumn < len(source) {
 		e.setLine(source[:e.CaretColumn], e.CaretColumn)
 	} else if e.CaretLine < len(e.Lines)-1 {
@@ -484,6 +519,9 @@ func (e *MarkdownEditor) KillLine() {
 }
 
 func (e *MarkdownEditor) Indent(outdent bool) {
+	if !outdent && e.openFoldedIdeaAbove(e.CaretLine) {
+		return
+	}
 	source := e.Lines[e.CaretLine]
 	if !plans.ListItemStartPattern.MatchString(source) {
 		if !outdent {
@@ -504,11 +542,11 @@ func (e *MarkdownEditor) MoveHorizontally(step int, byWord bool) {
 	e.GoalColumn = -1
 	source := e.line()
 	switch {
-	case step < 0 && e.CaretColumn == 0 && e.CaretLine > 0:
-		e.CaretLine--
+	case step < 0 && e.CaretColumn == 0 && e.nextShownLine(e.CaretLine, -1) >= 0:
+		e.CaretLine = e.nextShownLine(e.CaretLine, -1)
 		e.CaretColumn = runeCount(e.Lines[e.CaretLine])
-	case step > 0 && e.CaretColumn == len(source) && e.CaretLine < len(e.Lines)-1:
-		e.CaretLine, e.CaretColumn = e.CaretLine+1, 0
+	case step > 0 && e.CaretColumn == len(source) && e.nextShownLine(e.CaretLine, 1) >= 0:
+		e.CaretLine, e.CaretColumn = e.nextShownLine(e.CaretLine, 1), 0
 	case byWord && step < 0:
 		before := []rune(strings.TrimRightFunc(string(source[:e.CaretColumn]), unicode.IsSpace))
 		e.CaretColumn = lastSpace(before) + 1
@@ -536,12 +574,12 @@ func (e *MarkdownEditor) MoveVertically(step, width int) bool {
 	switch {
 	case 0 <= row+step && row+step < len(spans):
 		e.PlaceCaret(e.CaretLine, row+step, column, width)
-	case 0 <= e.CaretLine+step && e.CaretLine+step < len(e.Lines):
+	case e.nextShownLine(e.CaretLine, step) >= 0:
 		row := -1
 		if step > 0 {
 			row = 0
 		}
-		e.PlaceCaret(e.CaretLine+step, row, column, width)
+		e.PlaceCaret(e.nextShownLine(e.CaretLine, step), row, column, width)
 	default:
 		return false
 	}
@@ -565,6 +603,7 @@ func (e *MarkdownEditor) CaretToRowStartOrEnd(end bool, width int) {
 // Press handles an editing key; false for a key that isn't one, left to the rest of the pane.
 func (e *MarkdownEditor) Press(key Key, width, page int) bool {
 	switch {
+	case e.pressFoldKey(key):
 	case key.IsEnter():
 		e.Enter()
 	case key.Is("backspace", "ctrl+h"):
@@ -632,9 +671,14 @@ func (e *MarkdownEditor) enterIdea() {
 		e.Lines = slices.Insert(e.Lines, e.CaretLine, prefix)
 		e.CaretLine++
 	default:
-		split := []string{strings.TrimRightFunc(string(source[:column]), unicode.IsSpace), prefix + strings.TrimLeftFunc(string(source[column:]), unicode.IsSpace)}
-		e.Lines = slices.Concat(e.Lines[:e.CaretLine], split, e.Lines[e.CaretLine+1:])
-		e.CaretLine, e.CaretColumn = e.CaretLine+1, runeCount(prefix)
+		// On a folded idea the next one starts after its details, which stay its own.
+		next := e.CaretLine + 1
+		if block, ok := e.ideaAt(e.CaretLine); ok && e.isFolded(block) {
+			next = detailsEnd(block)
+		}
+		before, after := strings.TrimRightFunc(string(source[:column]), unicode.IsSpace), prefix+strings.TrimLeftFunc(string(source[column:]), unicode.IsSpace)
+		e.Lines = slices.Concat(e.Lines[:e.CaretLine], []string{before}, e.Lines[e.CaretLine+1:next], []string{after}, e.Lines[next:])
+		e.CaretLine, e.CaretColumn = next, runeCount(prefix)
 	}
 	e.afterEdit()
 }

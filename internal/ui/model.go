@@ -121,6 +121,8 @@ type Model struct {
 	followedCaret editorCaret
 	// The idea /stash has just made, for the Later tab to open with the caret on.
 	ideaToShow string
+	// Which of the Later list's ideas show their details, kept while the tab's editor is opened anew.
+	ideaFolds *IdeaFolds
 	// The project whose plan drafts stashed before the Later tab have been moved into its list.
 	legacyDraftsMovedFor string
 	changes              *changes.Session

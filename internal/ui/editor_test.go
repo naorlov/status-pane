@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"pitwall/internal/later"
 	"pitwall/internal/plans"
 )
 
@@ -106,7 +107,8 @@ func fileContents(t *testing.T, dir string) []string {
 	entries, _ := os.ReadDir(dir)
 	var found []string
 	for _, entry := range entries {
-		if entry.Type().IsRegular() {
+		// The list's open file names ideas; it is none.
+		if entry.Type().IsRegular() && entry.Name() != "open" {
 			text, err := os.ReadFile(filepath.Join(dir, entry.Name()))
 			if err != nil {
 				t.Fatal(err)
@@ -143,9 +145,14 @@ func TestIdeasEditorEditsTheIdeasAsThePythonViewerDid(t *testing.T) {
 	for n, c := range cases {
 		dir := filepath.Join(t.TempDir(), "later")
 		os.Mkdir(dir, 0o755)
+		open := map[string]bool{}
 		for i, text := range c.Seed {
-			os.WriteFile(filepath.Join(dir, "2026-12-0"+strconv.Itoa(i+1)+"-120000.md"), []byte(text), 0o644)
+			name := "2026-12-0" + strconv.Itoa(i+1) + "-120000.md"
+			os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644)
+			open[name] = true
 		}
+		// Recorded before ideas folded, so every idea starts open.
+		later.WriteOpenIdeas(dir, open)
 		editor := OpenIdeasEditor(dir, "")
 		for _, press := range c.Presses {
 			if press[0] != "" {

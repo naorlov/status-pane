@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"pitwall/internal/later"
 )
 
 // laterDirOf is the Later list of the repo or directory at dir.
@@ -72,14 +74,16 @@ func TestTheLaterTabShowsAReposIdeasFromAnyOfItsWorktreesAsBulletsWithTheirDetai
 	git(t, repo, "worktree", "add", "-q", filepath.Join(p.scratchDir, "worktree"))
 	// Keyed by the main worktree, so a session in another worktree of the repo sees the same list.
 	p.laterDirOfSessionIn(filepath.Join(p.scratchDir, "worktree"))
-	p.writeIdeas(p.laterDirOf(repo), "# First idea\n\nWith its details\n", "Second idea\n")
+	files := p.writeIdeas(p.laterDirOf(repo), "# First idea\n\nWith its details\n", "Second idea\n")
+	p.Write(later.OpenIdeasFile(p.laterDirOf(repo)), filepath.Base(files[0])+"\n")
 	p.Open()
 	p.openLaterTab()
 	var rows []string
 	for _, row := range strings.Split(p.WaitFor(contains("Second idea")), "\n") {
 		rows = append(rows, strings.TrimSpace(row))
 	}
-	first := slices.Index(rows, "• First idea")
+	// Its row ends in the ▼ of an idea whose details show.
+	first := slices.IndexFunc(rows, func(row string) bool { return strings.HasPrefix(row, "• First idea") })
 	if first < 0 || !slices.Equal(rows[first+1:first+4], []string{"", "With its details", "• Second idea"}) {
 		t.Fatalf("the ideas aren't listed with their details:\n%s", strings.Join(rows, "\n"))
 	}
@@ -232,4 +236,20 @@ func TestTheLaterTabFollowsTheDirectoryTheSessionWorksInNow(t *testing.T) {
 	if text := p.WaitFor(contains("From where it works now")); strings.Contains(text, "From the first directory") {
 		t.Fatalf("the Later tab still shows the first directory's ideas:\n%s", text)
 	}
+}
+
+func TestTheLaterTabOpensWithDetailsFoldedAndShiftArrowsOpenAndFoldThem(t *testing.T) {
+	p, _, _ := paneWithIdeas(t, "First idea\n\nWith its details\n", "Second idea\n")
+	p.WaitFor(contains("• First idea", "▶2", "• Second idea"))
+	if strings.Contains(p.Text(), "With its details") {
+		t.Fatal("the idea's details show before it is opened")
+	}
+	p.Press("Up", "Up", "S-Right")
+	p.WaitFor(contains("With its details", "▼"))
+	p.Press("S-Left")
+	p.WaitFor(func(text string) bool {
+		return !strings.Contains(text, "With its details") && strings.Contains(text, "▶2")
+	})
+	p.Press("C-o")
+	p.WaitFor(contains("With its details"))
 }

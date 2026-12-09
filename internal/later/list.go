@@ -107,6 +107,9 @@ func (l *List) FileAt(lines []string, line int) string {
 	return ""
 }
 
+// Len is how many ideas the lines held when the list last read or wrote them.
+func (l *List) Len() int { return len(l.ideas) }
+
 // Save writes the lines' ideas, each to its own file: the bullets matched to the ideas they were,
 // so an edit goes to its own idea's file and no other.
 func (l *List) Save(lines []string) error {

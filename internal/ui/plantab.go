@@ -51,7 +51,10 @@ func (m *Model) readPlanFiles(f *frame, planFiles []string) {
 	switch {
 	case m.tab == "Later" && f.ideasDir != "":
 		if m.editor == nil || !m.editor.EditsIdeas() || m.editor.File != f.ideasDir {
-			m.editor, m.ideaToShow = OpenIdeasEditor(f.ideasDir, m.ideaToShow), ""
+			if m.ideaFolds == nil || m.ideaFolds.dir != f.ideasDir {
+				m.ideaFolds = newIdeaFolds(f.ideasDir)
+			}
+			m.editor, m.ideaToShow = openIdeasEditor(f.ideasDir, m.ideaToShow, m.ideaFolds), ""
 		} else {
 			m.editor.ReadIfChanged()
 		}
