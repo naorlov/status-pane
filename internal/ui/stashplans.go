@@ -24,7 +24,7 @@ func (m *Model) stashPlan(note, typed string) {
 		return
 	}
 	kind := "not reviewed"
-	if m.planReviewIsDone(string(text)) {
+	if m.planIsReviewed(string(text)) {
 		kind = "reviewed"
 	}
 	ideaText := "Plan: " + plans.Title(f.planFile) + " · " + kind + "\n"
@@ -50,9 +50,9 @@ func (m *Model) stashPlan(note, typed string) {
 	m.line.Send(fmt.Sprintf("The plan is set aside for later: stop work on it and don't implement it. It is in the Later list, at %s.", idea), typed)
 }
 
-// planReviewIsDone is whether every comment on the plan under review is answered, counting marks
+// planIsReviewed is whether every comment on the plan under review is answered, counting marks
 // the pane hasn't taken yet, and no line is left changed since the reviewed version.
-func (m *Model) planReviewIsDone(planText string) bool {
+func (m *Model) planIsReviewed(planText string) bool {
 	r := rounds.Read(m.frame.planFile)
 	answered := rounds.AnsweredNumbers(m.path)
 	for i := range r.Rounds {
@@ -79,7 +79,7 @@ func (m *Model) unstashPlan(idea string) bool {
 	ideaText, _ := os.ReadFile(idea)
 	firstLine, _, _ := strings.Cut(string(ideaText), "\n")
 	r := rounds.Read(stashed)
-	r.ForAnotherSession(rounds.AnsweredNumbers(m.path))
+	r.RenumberUnansweredForReview(rounds.AnsweredNumbers(m.path))
 	if planText, err := os.ReadFile(stashed); err == nil && strings.HasSuffix(strings.TrimSpace(firstLine), "· reviewed") {
 		r.Reviewed = &rounds.PlanVersion{Text: string(planText), Time: m.now()}
 	}

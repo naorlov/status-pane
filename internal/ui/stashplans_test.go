@@ -94,7 +94,7 @@ func TestCtrlAOnAStashedPlanBringsItBackUnderReviewWithItsThoughtsAndComments(t 
 	p.Open()
 	p.openLaterTab()
 	p.Press("Up")
-	p.WaitFor(contains("Ctrl+A to review"))
+	p.WaitFor(contains("Ctrl+A back to review"))
 	p.Press("C-a")
 	planFile := p.SessionFile(".plan")
 	p.WaitFor(func(string) bool { return exists(planFile) })

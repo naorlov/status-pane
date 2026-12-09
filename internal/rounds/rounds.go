@@ -194,10 +194,10 @@ func (r Rounds) AllAnswered() bool {
 	return len(r.Rounds) > 0 && !slices.ContainsFunc(r.Rounds, func(round Round) bool { return !round.IsAnswered() })
 }
 
-// ForAnotherSession readies a stashed plan's rounds to come back under review, maybe in another
+// RenumberUnansweredForReview readies a stashed plan's rounds to come back under review, maybe in another
 // session: nothing pinned, and the comments not answered waiting to be handed over again, under
 // numbers neither the rounds nor that session's answered marks have used, so no mark answers them.
-func (r *Rounds) ForAnotherSession(answered map[int]bool) {
+func (r *Rounds) RenumberUnansweredForReview(answered map[int]bool) {
 	r.Pinned = nil
 	next := 1
 	for _, round := range r.Rounds {

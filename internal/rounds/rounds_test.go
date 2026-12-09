@@ -94,7 +94,7 @@ func TestRoundsAndAnsweredMarksAreReadFromTheirFiles(t *testing.T) {
 	}
 }
 
-func TestForAnotherSessionHandsUnansweredCommentsOverAgainUnderNumbersItHasntUsed(t *testing.T) {
+func TestRenumberUnansweredForReviewHandsCommentsOverAgainUnderNumbersNotUsed(t *testing.T) {
 	at := time.Date(2026, 12, 9, 10, 0, 0, 0, time.Local)
 	before, after := "# Plan\n", "# Plan\n\nMore\n"
 	r := Rounds{
@@ -105,7 +105,7 @@ func TestForAnotherSessionHandsUnansweredCommentsOverAgainUnderNumbersItHasntUse
 		},
 		Pinned: &PlanVersion{before, at},
 	}
-	r.ForAnotherSession(map[int]bool{2: true, 5: true})
+	r.RenumberUnansweredForReview(map[int]bool{2: true, 5: true})
 	if r.Pinned != nil {
 		t.Error("a version is still pinned")
 	}
