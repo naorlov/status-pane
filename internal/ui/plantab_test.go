@@ -568,3 +568,14 @@ func TestTheCommandMenuFitsAPaneTooShortForAllItsCommands(t *testing.T) {
 	p.Press(slices.Repeat([]string{"Down"}, 12)...)
 	p.WaitFor(contains("❯ /dev-update        Restart the pane"))
 }
+
+func TestThePlanIsWrappedAgainWhenItsTextOrThePanesWidthChanges(t *testing.T) {
+	p := paneWithPlan(t)
+	p.Write(p.SessionFile(".plan"), strings.Replace(testPlan, "Keep the plan apart from the status.", "Keep the plan and the replies apart.", 1))
+	p.WaitFor(contains("Keep the plan and the replies apart."))
+	p.Resize(30, 40)
+	text := p.WaitFor(contains("the replies apart."))
+	if strings.Contains(text, "Keep the plan and the replies apart.") {
+		t.Fatalf("the line isn't wrapped again at the narrower width:\n%s", text)
+	}
+}

@@ -2,9 +2,12 @@ package ui
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"pitwall/internal/memo"
 )
 
 // Mark the words where a changed line differs from its pair; drawn as changedWordsAttr says, never shown.
@@ -106,6 +109,27 @@ func indentWidth(text string) int {
 	return utf8.RuneCountInString(text) - utf8.RuneCountInString(strings.TrimLeftFunc(text, unicode.IsSpace))
 }
 
+type wrappedLineKey struct {
+	text, indent string
+	width        int
+}
+
+type wrappedLine struct {
+	parts []string
+	links [][]Link
+}
+
+// The rows of each line, kept since a frame wraps every line again, though few have changed.
+var wrappedLineCache = memo.New[wrappedLineKey, wrappedLine](10000)
+
+func wrapLine(key wrappedLineKey) wrappedLine {
+	parts := Wrap(key.text, key.width-1, key.indent)
+	if len(parts) == 0 {
+		parts = []string{""}
+	}
+	return wrappedLine{parts, wrappedLinks(key.text, parts, key.indent)}
+}
+
 // Wrapped is the lines as rows that fit width; a line's label and margin note stay with its first
 // row. sources, if given, gets the index of the line each row comes from.
 func Wrapped(lines []Row, width int, sources *[]int) []Row {
@@ -117,11 +141,9 @@ func Wrapped(lines []Row, width int, sources *[]int) []Row {
 		}
 		parts, links := line.PrewrappedRows, make([][]Link, len(line.PrewrappedRows))
 		if parts == nil {
-			parts = Wrap(line.Text, width-1, indent)
-			if len(parts) == 0 {
-				parts = []string{""}
-			}
-			links = wrappedLinks(line.Text, parts, indent)
+			wrapped := wrappedLineCache.Get(wrappedLineKey{text: line.Text, indent: indent, width: width}, wrapLine)
+			// The changed spans below are closed and reopened in the rows, so not in the cached ones.
+			parts, links = slices.Clone(wrapped.parts), wrapped.links
 		}
 		for i := 0; i < len(parts)-1; i++ {
 			// A changed span that goes on to the next row ends on this one and starts again there.

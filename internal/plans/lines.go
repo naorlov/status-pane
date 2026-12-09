@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"pitwall/internal/difflib"
+	"pitwall/internal/memo"
 )
 
 var (
@@ -76,7 +77,11 @@ func quoteOrTableRow(source string) bool {
 }
 
 // ShortQuote is how an @N comment quotes a plan line: up to the end of its first sentence, when it has more than one.
-func ShortQuote(item string) string {
+func ShortQuote(item string) string { return shortQuoteCache.Get(item, shortQuote) }
+
+var shortQuoteCache = memo.New[string, string](10000)
+
+func shortQuote(item string) string {
 	if first := firstSentencePattern.FindStringSubmatch(item); first != nil {
 		return first[1] + " …"
 	}

@@ -1,6 +1,10 @@
 package plans
 
-import "strings"
+import (
+	"strings"
+
+	"pitwall/internal/memo"
+)
 
 // Style is how a plan line is drawn; a row takes one style, so bold and code spans are drawn
 // without their marks.
@@ -15,6 +19,26 @@ const (
 // StyleLine is a plan line as drawn: a heading at the left edge without its #s, anything else two
 // columns in.
 func StyleLine(source string, inCode bool) (string, Style) {
+	styled := styledLineCache.Get(styledLineKey{source, inCode}, func(key styledLineKey) styledLine {
+		text, style := styleLine(key.source, key.inCode)
+		return styledLine{text, style}
+	})
+	return styled.text, styled.style
+}
+
+type styledLineKey struct {
+	source string
+	inCode bool
+}
+
+type styledLine struct {
+	text  string
+	style Style
+}
+
+var styledLineCache = memo.New[styledLineKey, styledLine](10000)
+
+func styleLine(source string, inCode bool) (string, Style) {
 	if inCode {
 		return "  " + source, Dim
 	}
