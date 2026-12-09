@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"os"
@@ -15,12 +16,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"pitwall/internal/agents"
+	"pitwall/internal/childterm"
 	"pitwall/internal/hooks"
 	"pitwall/internal/status"
 	"pitwall/internal/ui"
 )
 
-const usage = `usage: pitwall [<session id>]
+const usage = `usage: pitwall [<session id> | --resume]
        pitwall update
        pitwall gate [--agent claude|kimi]
        pitwall start [--agent claude|kimi]
@@ -29,10 +31,13 @@ const usage = `usage: pitwall [<session id>]
 
 Shows an agent session's live status, plans, changes and ideas put off for later, and takes
 requests for it. With no session id, inside Rex it follows the Claude Code or Kimi Code session
-in another pane of its tab, else of its Rex session; outside Rex, the session whose status was
-written last.
+in another pane of its tab, else of its Rex session; in tmux, the Claude Code in another pane of
+its window. With none beside it, it starts Claude Code itself, in the working directory, and
+shows Claude's own screen in its Claude tab; Claude ends with the pane. Without claude on the
+PATH, it follows the session whose status was written last.
 
   <session id>  follow that session: a Claude Code session id, or Kimi Code's session_<uuid>
+  --resume      start Claude Code itself on the working directory's last session
   update        pull the clone and install again; open panes take the new code with /dev-update
   gate          the Stop, PreToolUse and PostToolUse hook
   start         the SessionStart hook
@@ -47,9 +52,13 @@ func main() {
 
 func run(args []string) int {
 	if len(args) == 0 {
-		return view("")
+		return view("", false)
 	}
 	switch args[0] {
+	case "--resume":
+		if len(args) == 1 {
+			return view("", true)
+		}
 	case "-h", "--help":
 		fmt.Println(usage)
 		return 0
@@ -89,14 +98,31 @@ func run(args []string) int {
 			return 2
 		}
 		if len(args) == 1 {
-			return view(args[0])
+			return view(args[0], false)
 		}
 	}
 	fmt.Fprintln(os.Stderr, usage)
 	return 2
 }
 
-func view(sessionID string) int {
+// view shows the session's pane; with no session id, that of the agent beside the pane, or else of a
+// Claude Code the pane starts itself, on a session of its own or, resuming, the directory's last.
+func view(sessionID string, resume bool) int {
+	var claude *childterm.Child
+	if sessionID == "" && !resume {
+		sessionID = cmp.Or(agents.RexAgentSessionID(), agents.TmuxAgentSessionID())
+	}
+	if _, err := exec.LookPath("claude"); sessionID == "" && (err == nil || resume) {
+		dir, err := os.Getwd()
+		if err == nil {
+			claude, sessionID, err = startClaude("claude", dir, resume)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "pitwall:", err)
+			return 1
+		}
+		defer claude.End()
+	}
 	path, err := agents.StatusFileToShow(sessionID)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "pitwall:", err)
@@ -107,7 +133,12 @@ func view(sessionID string) int {
 		// artwork, so the viewer borrows top's.
 		fmt.Print("\x1b]7501;state=idle:app=top\x07")
 	}
-	model := ui.New(path)
+	var model *ui.Model
+	if claude != nil {
+		model = ui.NewWithClaude(path, claude)
+	} else {
+		model = ui.New(path)
+	}
 	program := tea.NewProgram(model)
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGUSR1)

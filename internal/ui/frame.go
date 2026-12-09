@@ -698,6 +698,9 @@ func (m *Model) render() {
 	headerRows := append([]HeaderRow{tabs}, headerLineRows...)
 	pauseRows := PauseRows(pauseState, width-1)
 	headerRows = append(headerRows, pauseRows[:min(len(pauseRows), 1)]...)
+	if notice := m.claudeNotice(); notice != "" {
+		headerRows = append(headerRows, HeaderRow{{notice, Pair(WaitingColor) | Bold}})
+	}
 	headerRows = append(headerRows, HeaderRow{{strings.Repeat("─", width-1), Dim}})
 	f.headerRows = len(headerRows)
 	f.bodyBottom = height - len(bottom)

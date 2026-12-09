@@ -29,7 +29,11 @@ func (m *Model) press(key Key) {
 	m.tabsFocused = m.tabsFocused && key.Is("left", "right")
 	recent := slices.Clone(m.line.History[max(len(m.line.History)-9, 0):])
 	slices.Reverse(recent)
+	ctrlCPressed := m.ctrlCPressed
+	m.ctrlCPressed = false
 	switch {
+	case key.Is("ctrl+c") && m.claude != nil && !ctrlCPressed:
+		m.ctrlCPressed = true
 	case key.Is("ctrl+c"):
 		m.quitting = true
 	case leavingTabs:

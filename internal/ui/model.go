@@ -12,6 +12,7 @@ import (
 
 	"pitwall/internal/agents"
 	"pitwall/internal/changes"
+	"pitwall/internal/childterm"
 	"pitwall/internal/state"
 	"pitwall/internal/status"
 )
@@ -39,8 +40,12 @@ func tick() tea.Cmd {
 
 // Model is the pane: what it shows and how, kept between frames; the frame works out the rest.
 type Model struct {
-	path         string
-	agent        agents.Process
+	path  string
+	agent agents.Process
+	// The Claude Code pitwall started itself, which ends with the pane; nil when it follows one started elsewhere.
+	claude *childterm.Child
+	// Ctrl+C was the last key, so another ends the Claude the pane started.
+	ctrlCPressed bool
 	line         *InputLine
 	sessionTitle *agents.SessionTitleReader
 	stepTimes    *StepTimes
@@ -246,7 +251,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 	case tickMsg:
 		// A closed terminal sends no hangup the pane can count on, so it would run on unseen.
-		if TerminalHungUp() {
+		if TerminalHungUp() || m.claudeExited() {
+			m.quitting = true
 			return m, tea.Quit
 		}
 		m.render()

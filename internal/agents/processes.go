@@ -46,6 +46,13 @@ type ClaudeProcess struct {
 	sessionID  string
 	recordPath string
 	state      string
+	// The process to follow, when known, as for a Claude Code pitwall started itself.
+	pid int
+}
+
+// ClaudeProcessOf follows the Claude Code process pid, whichever session it turns out to be in.
+func ClaudeProcessOf(sessionID string, pid int) *ClaudeProcess {
+	return &ClaudeProcess{sessionID: sessionID, pid: pid}
 }
 
 type claudeProcessRecord struct {
@@ -77,6 +84,10 @@ func claudeProcessRunning(recordPath string) bool {
 
 func (p *ClaudeProcess) Read() {
 	switch {
+	case p.recordPath == "" && p.pid > 0:
+		if path := filepath.Join(ClaudeSessionsDir(), strconv.Itoa(p.pid)+".json"); state.Exists(path) {
+			p.recordPath = path
+		}
 	case p.recordPath == "":
 		p.recordPath = findClaudeProcessRecordPath(func(record claudeProcessRecord) bool { return record.SessionID == p.sessionID })
 	case !state.Exists(p.recordPath) || !claudeProcessRunning(p.recordPath):
