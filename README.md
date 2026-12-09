@@ -213,6 +213,13 @@ too. Approving while you read a version the
 agent has changed since shows the latest one first, its changes marked, for Enter to approve it.
 
 `/reject` saves the plan as `<session id>.plan.<n>.rejected` and tells the agent not to implement it.
+`/stash` sets the plan aside, whole, to come back to: it moves into the Later list as an idea, `Plan:` and
+its title, then `reviewed` when every comment on it is answered and no line is left changed to review, else
+`not reviewed`, and any words after the command on the next line, as a note. Its thoughts and comments go with
+it, in a folder beside the idea's file, and the agent is told to stop work on it. In the Later tab, Ctrl+A on
+it makes it the plan under review again, in this session or another of the repo: a reviewed plan with
+nothing marked, ready to approve; its comments never answered go to the agent again. With another plan under
+review, it stays where it is.
 A decided plan keeps its comments and what each changed, as `<session id>.plan.<n>.rounds.json`, and Ctrl+D
 shows them there too; the comments still waiting their turn go to the agent ahead of the decision.
 Type `/approve`, or press Ctrl+A and Enter, to approve the plan: words after the command go to the
@@ -242,8 +249,7 @@ it to the agent, which writes a plan for review from it. The Plan tab then shows
 thoughts, that plan under review or still being written, the draft stays where it is and the agent asks which
 goes first. Ctrl+G or `/thoughts` shows a
 plan's thoughts in its place, and again goes back. `/discard` deletes the draft; `/stash` moves it into the
-Later list, below. On a plan under review made from a draft, `/stash` moves its thoughts there the same way and
-withdraws the plan: it is kept as `<session id>.plan.<n>.rejected`, and the agent is told not to implement it.
+Later list, below.
 
 The Later tab holds ideas put off for later in the session's repo, the same list in every session of it,
 whichever agent runs it. It is edited as a draft is, saved as you type, but shown as a bullet list: Enter
@@ -254,7 +260,8 @@ adds meanwhile, as the instructions tell it to when you put something off, is ne
 as soon as it is written. Ctrl+R or Esc moves to the input line, where a line goes to the agent as a request
 or runs as a command, such as `/drop`, and Ctrl+R, or Enter on an empty line, goes back into the list.
 Emptying an idea's line, or `/drop`, moves its file to `dropped/`. Ctrl+A moves the
-idea at the caret into a new draft in the Plan tab, and `/discard` there puts it back. The first time the
+idea at the caret into a new draft in the Plan tab, and `/discard` there puts it back; on a plan set aside
+with `/stash`, it makes it the plan under review again. The first time the
 pane opens a Claude Code session, the drafts an older pitwall stashed in the project's `plan-drafts/` move
 into the list.
 

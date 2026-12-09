@@ -63,7 +63,9 @@ counts the unticked ones. Change the plan for that one comment only, then, even 
 hands you the comments one at a time, in the order they were written, the next only once the last is
 marked, and keeps the plan as it was at each mark, to show the user what each comment changed. Don't implement until a request says the plan is approved: the pane has
 then moved it to the file the approval names, `<session id>.plan.<n>.approved`, and the user can
-reopen it there. Each decided plan is kept, so a new plan never replaces an earlier one.
+reopen it there. Each decided plan is kept, so a new plan never replaces an earlier one. A plan the
+user stashes is set aside in the Later list: stop work on it until a request says it is under review
+again, and then treat it as any plan under review.
 
 Build an approved plan, and any piece of work longer than a few tool calls, in a subagent running in
 the background, so you stay free for requests from the pane: replies, plan changes, review, and starting

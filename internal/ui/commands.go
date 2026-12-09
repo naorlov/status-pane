@@ -198,7 +198,7 @@ var HelpText = []string{
 	"@N names item N, so the request keeps meaning it after the plan changes. Tab answers a question under Waiting on you.",
 	"When {agent} writes a plan for review, it shows here in place of the status: ↑↓ pick a line, and what you type is a comment on it. Comments go to {agent} one at a time, and the version you read stays shown until Ctrl+D shows what each comment changed, then the lines changed marked until Ctrl+Y marks each reviewed. /approve hands the plan back to be implemented.",
 	"+ New plan in the list of plans, or /new-plan, opens a draft to write your thoughts for a plan in, saved as you type; Esc leaves the text for the commands, and Ctrl+A or /ready hands it to {agent} to make a plan of.",
-	"Later holds ideas put off for later in this repo, as a list saved as you type: Enter starts the next idea, Tab makes a line a detail of the one above, and Ctrl+A moves the idea at the caret into a new draft. Ctrl+R or Esc goes to the input line for requests and commands. /stash in a draft puts it there.",
+	"Later holds ideas put off for later in this repo, as a list saved as you type: Enter starts the next idea, Tab makes a line a detail of the one above, and Ctrl+A moves the idea at the caret into a new draft, or a stashed plan back under review. Ctrl+R or Esc goes to the input line for requests and commands. /stash in a draft puts it there, and /stash on a plan sets it aside there, whole.",
 	"Typing / lists the commands. /shortcuts lists the keys.",
 }
 
@@ -213,7 +213,7 @@ var ShortcutsText = []string{
 	"Shift+←→    fold or open the section of the selected line in a plan or a commit",
 	"←           in a plan, the list of plans",
 	"Shift+↑↓    the previous or next section in a plan",
-	"Ctrl+A      approve the plan; /reject rejects it; in a draft, hand it to {agent}; in Later, the idea to a draft",
+	"Ctrl+A      approve the plan; /reject rejects it; in a draft, hand it to {agent}; in Later, the idea to a draft or a stashed plan back to review",
 	"Ctrl+G      a plan's thoughts, the draft it was made from, and back",
 	"Ctrl+D      in a plan you commented on, what each comment changed; again, the latest version, the lines changed since you reviewed them marked",
 	"Ctrl+Y      in a plan, mark the changed line as reviewed and go to the next; /review-all marks them all",
