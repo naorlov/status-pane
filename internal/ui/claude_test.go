@@ -163,7 +163,7 @@ func TestAPaneFollowingAClaudeElsewhereHasNoClaudeTab(t *testing.T) {
 func TestClaudesTerminalIsAsBigAsTheTabsBody(t *testing.T) {
 	p := newParallelTestPane(t)
 	p.WriteSteps(1, "")
-	p.OpenWithClaude(`trap 'clear; stty size' WINCH; while :; do sleep 0.05; done`)
+	p.OpenWithClaude(`trap 'clear; stty size' WINCH; stty size; while :; do sleep 0.05; done`)
 	p.Press("C-S-t")
 	p.WaitFor(contains(fmt.Sprintf("%d %d", p.model.frame.claudeHeight, testWidth)))
 	if p.model.frame.claudeHeight < testHeight-8 || p.model.frame.claudeHeight >= testHeight {
