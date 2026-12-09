@@ -414,3 +414,59 @@ func TestEveryLineInTheRoundsViewCanBeSelectedAndCommentedOn(t *testing.T) {
 	}
 	p.inboxIs(`@plan-comment 2: @4 ("Keep the plan apart from the status file.") good` + "\n")
 }
+
+func TestShiftLeftFoldsAChangedLinesWordsThenItsSection(t *testing.T) {
+	p := paneWithChangesToReview(t)
+	onGreen := func() bool { return p.AttrOf(yOfRowWith(t, p.Rows(), "status file."), "file.").Pair() == AddedColor }
+	if !p.isSelected("status file.") || !onGreen() {
+		t.Fatalf("the changed line isn't selected, its changed word on green:\n%s", p.Text())
+	}
+	p.Press("S-Left")
+	p.WaitFor(func(string) bool { return !onGreen() })
+	if row := p.Rows()[yOfRowWith(t, p.Rows(), "status file.")]; !strings.Contains(row, ChangedLineBar) {
+		t.Fatalf("a folded change loses its bar: %q", row)
+	}
+	p.Press("S-Left")
+	p.WaitFor(func(text string) bool { return !strings.Contains(text, "status file.") })
+	p.Press("S-Right")
+	p.WaitFor(contains("status file."))
+	if onGreen() {
+		t.Fatal("Shift+→ opens the change along with the section")
+	}
+	p.Press("Down", "S-Right")
+	p.WaitFor(func(string) bool { return onGreen() })
+}
+
+func TestShiftLeftFoldsARunOfRemovedLinesIntoOne(t *testing.T) {
+	p := paneWithChangesToReview(t)
+	p.Press("Down", "Down", "Down")
+	if !p.isSelected("Name of the file") {
+		t.Fatalf("the removed line isn't selected:\n%s", p.Text())
+	}
+	p.Press("S-Left")
+	rows := strings.Split(p.WaitFor(contains("‹ 1 line removed ›")), "\n")
+	if strings.Contains(strings.Join(rows, "\n"), "Name of the file") || !p.isSelected("‹ 1 line removed ›") {
+		t.Fatalf("the removed line isn't folded into one, selected:\n%s", strings.Join(rows, "\n"))
+	}
+	if row := rows[yOfRowWith(t, rows, "‹ 1 line removed ›")]; !strings.Contains(row, ChangedLineBar) {
+		t.Fatalf("the folded run has no bar: %q", row)
+	}
+	p.Press("S-Right")
+	p.WaitFor(contains("Name of the file"))
+}
+
+func TestCtrlOFoldsEveryChangeWithTheSectionsAndOpensThemAgain(t *testing.T) {
+	p := paneWithChangesToReview(t)
+	p.Press("C-o")
+	p.WaitFor(func(text string) bool { return !strings.Contains(text, "status file.") })
+	p.Press("S-Right")
+	p.WaitFor(contains("status file."))
+	if p.AttrOf(yOfRowWith(t, p.Rows(), "status file."), "file.").Pair() == AddedColor {
+		t.Fatal("Ctrl+O leaves a change open")
+	}
+	p.Press("C-o")
+	p.WaitFor(contains("Name of the file"))
+	if p.AttrOf(yOfRowWith(t, p.Rows(), "status file."), "file.").Pair() != AddedColor {
+		t.Fatal("Ctrl+O doesn't open the changes again")
+	}
+}

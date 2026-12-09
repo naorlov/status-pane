@@ -95,6 +95,8 @@ type Model struct {
 	selected int
 	// The plan headings whose sections ← folded, by their text.
 	foldedSections map[string]bool
+	// The changes in the plan under review that Shift+← folded, by changeFoldKey.
+	foldedChanges map[string]bool
 	// The dismissed replies opened again by → in the Replies tab, by their headings.
 	unfoldedDismissedReplies map[string]bool
 	// The plan picked from the list of the session's plans; "" shows the latest.
@@ -192,6 +194,7 @@ func New(path string) *Model {
 		height:                   24,
 		openedFolds:              map[string]bool{},
 		foldedSections:           map[string]bool{},
+		foldedChanges:            map[string]bool{},
 		unfoldedDismissedReplies: map[string]bool{},
 		openedPlansBeforeRewrite: map[string]bool{},
 		queuedDrafts:             map[string]bool{},

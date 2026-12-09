@@ -56,7 +56,8 @@ func (m *Model) press(key Key) {
 		m.markFilesReviewed(f.filesInScope)
 	case key.Is("ctrl+o") && f.document != nil:
 		// Every section open if any is folded, else every section but the first folded.
-		anyFolded := slices.ContainsFunc(items, func(item string) bool { return m.foldedSections[item] })
+		anyFolded := slices.ContainsFunc(items, func(item string) bool { return m.foldedSections[item] }) || len(m.foldedChanges) > 0
+		m.foldEveryChange(!anyFolded)
 		if anyFolded {
 			for _, item := range items {
 				delete(m.foldedSections, item)
@@ -298,6 +299,8 @@ func (m *Model) press(key Key) {
 		// The next tab, round from the last to the first.
 		tabs := shownTabs(tab, len(f.replies) > 0)
 		m.setTab(tabs[(indexOf(tabs, tab)+1)%len(tabs)])
+	case tab == "Plan" && f.selecting && m.line.Draft == "" && key.Is("left", "shift+left") && m.changeToFold() != "":
+		m.foldChange(m.changeToFold())
 	case f.selecting && len(items) > 0 && m.line.Draft == "" && key.Is("left", "shift+left") && m.selected < len(f.plan.HeadingOf) && f.plan.HeadingOf[m.selected] >= 0:
 		m.selected = f.plan.HeadingOf[m.selected]
 		m.foldedSections[items[m.selected]] = true
@@ -305,6 +308,10 @@ func (m *Model) press(key Key) {
 		delete(m.openedPlansBeforeRewrite, items[m.selected])
 		m.scrollToSelection = true
 	case f.selecting && len(items) > 0 && m.line.Draft == "" && key.Is("right", "shift+right"):
+		// A folded section opens before a folded change in it.
+		if item := items[min(m.selected, len(items)-1)]; !m.foldedSections[item] && m.foldedChangeSelected() != "" {
+			delete(m.foldedChanges, m.foldedChangeSelected())
+		}
 		delete(m.foldedSections, items[min(m.selected, len(items)-1)])
 		if tab == "Replies" {
 			m.unfoldedDismissedReplies[items[min(m.selected, len(items)-1)]] = true

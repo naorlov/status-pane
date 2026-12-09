@@ -29,6 +29,9 @@ type PlanRenderOptions struct {
 	Width int
 	// ChangeMarks, if set, are the lines of a plan changed since the version the user last read, marked in it.
 	ChangeMarks *ChangeMarks
+	// The changes folded, by changeFoldKey: a changed line drawn without its changed words, a run of
+	// removed lines as one line.
+	FoldedChanges map[string]bool
 }
 
 // ChangeMarks are the lines of a plan changed since the version the user reviewed: each has a bar in
@@ -98,6 +101,17 @@ type RenderedPlan struct {
 	SelectableLineRows []int
 	// The selectable lines that are lines removed, drawn where they were, by index.
 	RemovedLines map[int]bool
+	// The selectable lines that are a folded run of removed lines, by index: the line the run follows.
+	FoldedRemovedRuns map[int]string
+}
+
+// changeFoldKey names a change for folding: a changed line by its text, a run of removed lines by
+// the line it follows, so a change the agent makes again opens.
+func changeFoldKey(change rounds.LineChange) string {
+	if change.Kind == rounds.Removed {
+		return "removed after " + change.AfterLine
+	}
+	return "changed " + change.New
 }
 
 func styleAttr(style plans.Style) Attr {
@@ -173,7 +187,10 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 		start = end - 1
 	}
 	if options.ChangeMarks != nil {
-		for _, removed := range options.ChangeMarks.RemovedAfter {
+		for after, removed := range options.ChangeMarks.RemovedAfter {
+			if options.FoldedChanges[changeFoldKey(rounds.LineChange{Kind: rounds.Removed, AfterLine: after})] {
+				removed = removed[:1]
+			}
 			nonBlank += len(removed)
 		}
 	}
@@ -212,12 +229,25 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 		if options.ChangeMarks == nil {
 			return
 		}
-		for _, removed := range options.ChangeMarks.RemovedAfter[item] {
+		run := options.ChangeMarks.RemovedAfter[item]
+		folded := len(run) > 0 && options.FoldedChanges[changeFoldKey(rounds.LineChange{Kind: rounds.Removed, AfterLine: item})]
+		if folded {
+			if render.FoldedRemovedRuns == nil {
+				render.FoldedRemovedRuns = map[int]string{}
+			}
+			render.FoldedRemovedRuns[len(render.SelectableLines)] = item
+			run = []string{"‹ " + countPhrase(len(run), "line") + " removed ›"}
+		}
+		for _, removed := range run {
 			if render.RemovedLines == nil {
 				render.RemovedLines = map[int]bool{}
 			}
 			render.RemovedLines[len(render.SelectableLines)] = true
-			addSelectableRow(lineRow(removed, indent, Pair(ContradictedColor)|Strike), removed)
+			row := lineRow(removed, indent, Pair(ContradictedColor)|Strike)
+			if folded {
+				row = Row{Text: indent + removed, Attr: Dim}
+			}
+			addSelectableRow(row, removed)
 			render.Rows[render.SelectableLineRows[len(render.SelectableLineRows)-1]].ChangeBar = true
 			render.HeadingOf = append(render.HeadingOf, currentHeading)
 			render.SelectableLines = append(render.SelectableLines, removed)
@@ -283,7 +313,7 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 		if options.ChangeMarks != nil {
 			old, changed := options.ChangeMarks.ChangedFrom[item]
 			changeBar = changed || options.ChangeMarks.Added[item]
-			if changed && grid == nil {
+			if changed && grid == nil && !options.FoldedChanges[changeFoldKey(rounds.LineChange{Kind: rounds.Changed, New: item})] {
 				shown = withChangedWords(shown, item, old, line.InCode)
 			}
 		}

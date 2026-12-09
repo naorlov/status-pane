@@ -254,6 +254,51 @@ func (m *Model) selectedPlanChange() *rounds.LineChange {
 	return nil
 }
 
+// changeToFold is the fold key of the change Shift+← folds on the line selected: a changed line's,
+// or a removed line's run; "" on another line, or one whose change is folded already.
+func (m *Model) changeToFold() string {
+	change := m.selectedPlanChange()
+	if change == nil || change.Kind == rounds.Added || m.foldedChanges[changeFoldKey(*change)] {
+		return ""
+	}
+	return changeFoldKey(*change)
+}
+
+// foldedChangeSelected is the fold key of the folded change on the line selected, if there is one.
+func (m *Model) foldedChangeSelected() string {
+	f := &m.frame
+	if after, ok := f.plan.FoldedRemovedRuns[m.selected]; ok && f.selecting {
+		return changeFoldKey(rounds.LineChange{Kind: rounds.Removed, AfterLine: after})
+	}
+	if change := m.selectedPlanChange(); change != nil && m.foldedChanges[changeFoldKey(*change)] {
+		return changeFoldKey(*change)
+	}
+	return ""
+}
+
+// foldChange folds the change on the line selected, which stays selected, on the folded run when
+// it is a removed line's.
+func (m *Model) foldChange(key string) {
+	f := &m.frame
+	m.foldedChanges[key] = true
+	for m.selected > 0 && f.plan.RemovedLines[m.selected] && f.plan.RemovedLines[m.selected-1] {
+		m.selected--
+	}
+	m.scrollToSelection = true
+}
+
+// foldEveryChange folds every change in the plan under review, or opens them all.
+func (m *Model) foldEveryChange(fold bool) {
+	clear(m.foldedChanges)
+	if changes := m.frame.planChanges; fold && changes != nil && !changes.IsRewrite() {
+		for _, change := range changes.Changes {
+			if change.Kind != rounds.Added {
+				m.foldedChanges[changeFoldKey(change)] = true
+			}
+		}
+	}
+}
+
 // reviewSelectedPlanLine takes the change of the line selected into the reviewed version, which
 // drops its mark, and selects the next line marked, else the one before.
 func (m *Model) reviewSelectedPlanLine() {
