@@ -30,7 +30,7 @@ const usage = `usage: pitwall [<session id> | --resume]
 
 Shows an agent session's live status, plans, changes and ideas put off for later, and takes
 requests for it. With no session id, inside Rex it follows the Claude Code or Kimi Code session
-in another pane of its tab, else of its Rex session; in tmux, the Claude Code in another pane of
+in another pane of its tab; in tmux, the Claude Code in another pane of
 its window. With none beside it, it starts Claude Code itself, in the working directory, and
 shows Claude's own screen in its Claude tab; Claude ends with the pane. Without claude on the
 PATH, it follows the session whose status was written last.

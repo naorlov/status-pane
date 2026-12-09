@@ -47,7 +47,7 @@ prompt. See [Kimi Code](#kimi-code) for what differs from Claude Code.
 
 Then ask the agent to "watch the status" and open the pane beside it, for example
 `tmux split-window -h pitwall <session id>`. With no session ID, inside Rex the viewer follows
-the Claude Code or Kimi Code running in another pane of its tab, or else of its Rex session (of several, the one whose
+the Claude Code or Kimi Code running in another pane of its tab (of several, the one whose
 status was written last), and in tmux the Claude Code running in another pane of its window.
 
 ## Claude Code inside the pane

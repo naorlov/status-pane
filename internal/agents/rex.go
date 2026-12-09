@@ -27,40 +27,37 @@ func runRexJSON(value any, args ...string) {
 }
 
 // RexAgentSessionID is the session of the Claude Code or Kimi Code running in another pane of this
-// pane's Rex tab, or else of its Rex session; "" outside Rex or when there is none. Of several, the
-// one whose status was written last. Kimi Code is found by its pid alone, not by name: the npm
-// install's process names itself kimi-code.
+// pane's Rex tab; "" outside Rex or when there is none. Of several, the one whose status was written
+// last. Kimi Code is found by its pid alone, not by name: the npm install's process names itself
+// kimi-code.
 func RexAgentSessionID() string {
 	if os.Getenv("REX_BLOCK") == "" {
 		return ""
 	}
 	var thisPane struct {
-		BlockID   string `json:"block_id"`
-		WindowID  string `json:"window_id"`
-		SessionID string `json:"session_id"`
+		BlockID  string `json:"block_id"`
+		WindowID string `json:"window_id"`
 	}
 	runRexJSON(&thisPane, "whoami", "--json")
-	for _, scope := range [][]string{{"--window", thisPane.WindowID}, {"--session", thisPane.SessionID}} {
-		var listed struct {
-			Blocks []struct {
-				BlockID string `json:"block_id"`
-			} `json:"blocks"`
+	var listed struct {
+		Blocks []struct {
+			BlockID string `json:"block_id"`
+		} `json:"blocks"`
+	}
+	runRexJSON(&listed, "block", "ls", "--window", thisPane.WindowID, "--json", "--short=false")
+	var statusFiles []string
+	for _, block := range listed.Blocks {
+		if block.BlockID == thisPane.BlockID {
+			continue
 		}
-		runRexJSON(&listed, "block", "ls", scope[0], scope[1], "--json", "--short=false")
-		var statusFiles []string
-		for _, block := range listed.Blocks {
-			if block.BlockID == thisPane.BlockID {
-				continue
-			}
-			if sessionID := agentSessionInRexBlock(block.BlockID); sessionID != "" {
-				statusFiles = append(statusFiles, state.StatusFile(sessionID))
-			}
-		}
-		if len(statusFiles) > 0 {
-			return strings.TrimSuffix(filepath.Base(lastWritten(statusFiles)), ".md")
+		if sessionID := agentSessionInRexBlock(block.BlockID); sessionID != "" {
+			statusFiles = append(statusFiles, state.StatusFile(sessionID))
 		}
 	}
-	return ""
+	if len(statusFiles) == 0 {
+		return ""
+	}
+	return strings.TrimSuffix(filepath.Base(lastWritten(statusFiles)), ".md")
 }
 
 func agentSessionInRexBlock(blockID string) string {
@@ -101,7 +98,7 @@ func lastWritten(paths []string) string {
 }
 
 // StatusFileToShow is the status file the viewer shows: the given session's, else inside Rex that of the
-// agent in another pane of its tab or Rex session, else the status written last.
+// agent in another pane of its Rex tab, else the status written last.
 func StatusFileToShow(sessionID string) (string, error) {
 	if sessionID != "" {
 		return state.StatusFile(sessionID), nil

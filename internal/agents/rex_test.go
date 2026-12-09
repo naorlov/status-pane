@@ -37,11 +37,10 @@ func TestRexAgentSessionIDFindsTheClaudeInTheSameTab(t *testing.T) {
 	t.Setenv("REX_BLOCK", "block:pane")
 	fakeRex(t, map[string]string{
 		"whoami --json": whoamiOutput,
-		"block ls --window window:1 --json --short=false":   `{"blocks": [{"block_id": "block:pane"}, {"block_id": "block:shell"}, {"block_id": "block:claude"}]}`,
-		"block call --block block:shell process":            `{"foreground": {"pid": 1, "argv0": "-zsh"}}`,
-		"block call --block block:claude process":           `{"foreground": {"pid": 4242, "argv0": "claude"}}`,
-		"block call --block block:pane process":             `{"foreground": {"pid": 4343, "argv0": "claude"}}`,
-		"block ls --session session:1 --json --short=false": `{"blocks": []}`,
+		"block ls --window window:1 --json --short=false": `{"blocks": [{"block_id": "block:pane"}, {"block_id": "block:shell"}, {"block_id": "block:claude"}]}`,
+		"block call --block block:shell process":          `{"foreground": {"pid": 1, "argv0": "-zsh"}}`,
+		"block call --block block:claude process":         `{"foreground": {"pid": 4242, "argv0": "claude"}}`,
+		"block call --block block:pane process":           `{"foreground": {"pid": 4343, "argv0": "claude"}}`,
 	})
 	writeFile(t, filepath.Join(home, ".claude", "sessions", "4242.json"), `{"sessionId": "same-tab", "pid": 4242}`)
 	writeFile(t, filepath.Join(home, ".claude", "sessions", "4343.json"), `{"sessionId": "this-pane", "pid": 4343}`)
@@ -82,7 +81,7 @@ func TestRexAgentSessionIDOfSeveralTakesTheStatusWrittenLast(t *testing.T) {
 	}
 }
 
-func TestRexAgentSessionIDLooksThroughTheRexSessionWhenTheTabHasNone(t *testing.T) {
+func TestRexAgentSessionIDIgnoresAClaudeInAnotherTab(t *testing.T) {
 	home := testHome(t)
 	t.Setenv("REX_BLOCK", "block:pane")
 	fakeRex(t, map[string]string{
@@ -92,7 +91,7 @@ func TestRexAgentSessionIDLooksThroughTheRexSessionWhenTheTabHasNone(t *testing.
 		"block call --block block:other-tab process":        `{"foreground": {"pid": 4242, "argv0": "claude"}}`,
 	})
 	writeFile(t, filepath.Join(home, ".claude", "sessions", "4242.json"), `{"sessionId": "other-tab"}`)
-	if got := RexAgentSessionID(); got != "other-tab" {
+	if got := RexAgentSessionID(); got != "" {
 		t.Fatalf("RexAgentSessionID() = %q", got)
 	}
 }
