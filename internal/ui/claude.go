@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"pitwall/internal/agents"
 	"pitwall/internal/changes"
@@ -73,8 +74,9 @@ func (m *Model) claudeNotice() string {
 }
 
 // typeQueuedRequests types the requests queued in the inbox into Claude's own input, as one pasted
-// message, with what the inbox's other ways of delivering them add. Claude Code queues a message typed
-// while it works, so only a dialog holding the keys, or the user typing to Claude, holds them back.
+// message, with what the inbox's other ways of delivering them add, and sends them. Claude Code queues
+// a message typed while it works, so only a dialog holding the keys, or the user typing to Claude,
+// holds them back.
 func (m *Model) typeQueuedRequests() {
 	if m.claude == nil || m.keysHandedToClaude {
 		return
@@ -82,10 +84,64 @@ func (m *Model) typeQueuedRequests() {
 	if claudeState := m.agent.State(); claudeState != agents.StateBusy && claudeState != agents.StateIdle {
 		return
 	}
+	if m.unsentRequests != nil {
+		m.sendPastedRequests()
+		return
+	}
 	if queued := state.TakeInbox(m.path); queued != "" {
 		m.claude.Paste(hooks.InboxHeader + "\n" + queued + "\n" + hooks.RequestInstructions)
-		m.claude.SendKey(uv.KeyPressEvent{Code: uv.KeyEnter})
+		m.unsentRequests = &unsentRequests{pastedAt: m.now()}
 	}
+}
+
+// Claude Code drops an Enter that comes while it is still taking in a paste, so Enter waits until the
+// paste shows in its input, and is pressed again while the requests stay there.
+const (
+	pasteShowTimeout    = 2 * time.Second
+	enterRepeatInterval = time.Second
+	enterPressesAtMost  = 3
+)
+
+type unsentRequests struct {
+	pastedAt, pressedAt time.Time
+	presses             int
+}
+
+func (m *Model) sendPastedRequests() {
+	r := m.unsentRequests
+	shown := claudeInputShowsRequests(m.claude)
+	switch {
+	case r.presses > 0 && !shown || r.presses >= enterPressesAtMost:
+		m.unsentRequests = nil
+		return
+	case r.presses == 0 && !shown && m.now().Sub(r.pastedAt) < pasteShowTimeout:
+		return
+	case r.presses > 0 && m.now().Sub(r.pressedAt) < enterRepeatInterval:
+		return
+	}
+	m.claude.SendKey(uv.KeyPressEvent{Code: uv.KeyEnter})
+	r.presses++
+	r.pressedAt = m.now()
+}
+
+// claudeInputShowsRequests is whether Claude's input, its last row starting ❯, holds pasted requests:
+// their first line, or the placeholder Claude Code puts in place of a long paste.
+func claudeInputShowsRequests(claude *childterm.Child) bool {
+	width, height := claude.Size()
+	for y := height - 1; y >= 0; y-- {
+		var row strings.Builder
+		for x := range width {
+			if c := claude.CellAt(x, y); c != nil {
+				row.WriteString(c.Content)
+			}
+		}
+		input, isInput := strings.CutPrefix(strings.TrimSpace(row.String()), "❯")
+		if isInput {
+			input = strings.TrimSpace(input)
+			return input != "" && (strings.HasPrefix(hooks.InboxHeader, input) || strings.HasPrefix(input, "[Pasted text"))
+		}
+	}
+	return false
 }
 
 // claudeSize is the size of Claude's terminal inside a border rows high and the pane's width wide.

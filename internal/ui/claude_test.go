@@ -27,7 +27,7 @@ func (p *testPane) OpenWithClaude(script string) *testPane {
 	p.model = NewWithClaude(state.StatusFile(p.session), child)
 	model := p.model
 	p.t.Cleanup(func() { model.changes.WaitForRead() })
-	p.model.now = time.Now
+	p.model.now = func() time.Time { return time.Now().Add(time.Duration(p.clockOffset.Load())) }
 	p.send(tea.WindowSizeMsg{Width: testWidth, Height: testHeight})
 	return p
 }
@@ -81,6 +81,38 @@ func typingRecorder(file string) string {
 	return fmt.Sprintf(`stty raw -echo; printf '\033[?2004h'; cat > %q`, file)
 }
 
+// echoingRecorder is a typingRecorder that also shows what it is sent after a ❯, as Claude's input does,
+// and never clears it.
+func echoingRecorder(file string) string {
+	return fmt.Sprintf(`stty raw -echo; printf '\033[?2004h\033[?7l❯ '; tee %q`, file)
+}
+
+// echoClearingRecorder is an echoingRecorder whose input empties once the paste of pasteLength bytes is followed
+// by Enter, as Claude's does once it sends a message.
+func echoClearingRecorder(file string, pasteLength int) string {
+	return fmt.Sprintf(`stty raw -echo; printf '\033[?2004h\033[?7l❯ '; head -c %d | tee %q; head -c 1 >> %q; printf '\r\033[2K❯ '; cat >> %q`, pasteLength, file, file, file)
+}
+
+// pastedRequests is what the pane pastes into Claude for requests.
+func pastedRequests(requests string) string {
+	return "\x1b[200~" + hooks.InboxHeader + "\n" + requests + "\n" + hooks.RequestInstructions + "\x1b[201~"
+}
+
+// RenderUntilFileHolds draws the pane until path holds want, as the half-second tick would.
+func (p *testPane) RenderUntilFileHolds(path, want string) {
+	p.t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		p.Rows()
+		text, _ := os.ReadFile(path)
+		if string(text) == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			p.t.Fatalf("%s holds %q, not %q", path, text, want)
+		}
+	}
+}
+
 func waitForFile(t *testing.T, path, want string) {
 	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
@@ -98,12 +130,12 @@ func TestARequestIsTypedIntoTheClaudeThePaneStartedAsOnePastedMessage(t *testing
 	p := newParallelTestPane(t)
 	p.WriteSteps(1, "")
 	typed := filepath.Join(p.scratchDir, "typed")
-	p.OpenWithClaude(typingRecorder(typed))
+	pasted := pastedRequests("use a dataclass")
+	p.OpenWithClaude(echoClearingRecorder(typed, len(pasted)))
 	p.SetClaudeStatus("busy")
 	p.Type("use a dataclass")
 	p.Press("Enter")
-	p.Rows()
-	waitForFile(t, typed, "\x1b[200~"+hooks.InboxHeader+"\nuse a dataclass\n"+hooks.RequestInstructions+"\x1b[201~\r")
+	p.RenderUntilFileHolds(typed, pasted+"\r")
 	if inbox, _ := os.ReadFile(p.SessionFile(".inbox")); len(inbox) > 0 {
 		t.Fatalf("the inbox still holds %q", inbox)
 	}
@@ -116,7 +148,8 @@ func TestRequestsWaitWhileClaudeWaitsForAKey(t *testing.T) {
 	p := newParallelTestPane(t)
 	p.WriteSteps(1, "")
 	typed := filepath.Join(p.scratchDir, "typed")
-	p.OpenWithClaude(typingRecorder(typed))
+	pasted := pastedRequests("first\nsecond")
+	p.OpenWithClaude(echoClearingRecorder(typed, len(pasted)))
 	p.SetClaudeStatus("waiting")
 	p.Type("first")
 	p.Press("Enter")
@@ -128,9 +161,71 @@ func TestRequestsWaitWhileClaudeWaitsForAKey(t *testing.T) {
 		t.Fatalf("typed while Claude waited for a key: %q", text)
 	}
 	p.SetClaudeStatus("idle")
+	p.RenderUntilFileHolds(typed, pasted+"\r")
+}
+
+func TestEnterAfterPastedRequestsWaitsUntilClaudesInputShowsThemAndStopsOnceItEmpties(t *testing.T) {
+	p := newParallelTestPane(t)
+	p.WriteSteps(1, "")
+	typed := filepath.Join(p.scratchDir, "typed")
+	pasted := pastedRequests("one")
+	p.OpenWithClaude(echoClearingRecorder(typed, len(pasted)))
+	p.SetClaudeStatus("idle")
+	p.Type("one")
+	p.Press("Enter")
+	p.RenderUntilFileHolds(typed, pasted+"\r")
+	p.WaitFor(func(string) bool { return !claudeInputShowsRequests(p.model.claude) })
+	p.Advance(5 * time.Second)
 	p.Rows()
 	p.Rows()
-	waitForFile(t, typed, "\x1b[200~"+hooks.InboxHeader+"\nfirst\nsecond\n"+hooks.RequestInstructions+"\x1b[201~\r")
+	time.Sleep(100 * time.Millisecond)
+	if text := p.Read(typed); text != pasted+"\r" {
+		t.Fatalf("Enter pressed again once the requests were sent: %q", strings.TrimPrefix(text, pasted))
+	}
+}
+
+func TestEnterIsPressedAgainWhileTheRequestsStayInClaudesInputAtMostThreeTimes(t *testing.T) {
+	p := newParallelTestPane(t)
+	p.WriteSteps(1, "")
+	typed := filepath.Join(p.scratchDir, "typed")
+	pasted := pastedRequests("one")
+	p.OpenWithClaude(echoingRecorder(typed))
+	p.SetClaudeStatus("idle")
+	p.Type("one")
+	p.Press("Enter")
+	p.RenderUntilFileHolds(typed, pasted+"\r")
+	p.Rows()
+	if text := p.Read(typed); text != pasted+"\r" {
+		t.Fatalf("Enter pressed again at once: %q", strings.TrimPrefix(text, pasted))
+	}
+	for range 5 {
+		p.Advance(time.Second)
+		p.Rows()
+	}
+	time.Sleep(100 * time.Millisecond)
+	if text := p.Read(typed); text != pasted+"\r\r\r" {
+		t.Fatalf("Enter not pressed three times in all: %q", strings.TrimPrefix(text, pasted))
+	}
+}
+
+func TestEnterIsPressedAnywayWhenClaudesInputNeverShowsThePaste(t *testing.T) {
+	p := newParallelTestPane(t)
+	p.WriteSteps(1, "")
+	typed := filepath.Join(p.scratchDir, "typed")
+	pasted := pastedRequests("one")
+	p.OpenWithClaude(typingRecorder(typed))
+	p.SetClaudeStatus("idle")
+	p.Type("one")
+	p.Press("Enter")
+	p.Rows()
+	waitForFile(t, typed, pasted)
+	p.Rows()
+	time.Sleep(100 * time.Millisecond)
+	if text := p.Read(typed); text != pasted {
+		t.Fatalf("Enter pressed before the paste showed: %q", strings.TrimPrefix(text, pasted))
+	}
+	p.Advance(pasteShowTimeout)
+	p.RenderUntilFileHolds(typed, pasted+"\r")
 }
 
 func TestTheClaudeTabShowsTheScreenOfTheClaudeThePaneStarted(t *testing.T) {

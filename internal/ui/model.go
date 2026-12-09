@@ -49,6 +49,8 @@ type Model struct {
 	claudeSized bool
 	// Ctrl+K handed every key to the Claude the pane started, until Ctrl+K again.
 	keysHandedToClaude bool
+	// Requests pasted into Claude's input that Enter hasn't yet been seen to send.
+	unsentRequests *unsentRequests
 	// Ctrl+C was the last key, so another ends the Claude the pane started.
 	ctrlCPressed  bool
 	line          *InputLine
