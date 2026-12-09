@@ -445,7 +445,7 @@ def write_ideas(later: Path, *ideas: str) -> list[Path]:
 
 def test_help_prints_how_to_run_it_and_an_unknown_option_is_refused_rather_than_taken_for_a_session_id() -> None:
     shown = subprocess.run([pitwall_binary(), "--help"], capture_output=True, text=True)
-    assert shown.returncode == 0 and shown.stdout.startswith("usage: pitwall [<session id>]")
+    assert shown.returncode == 0 and shown.stdout.startswith("usage: pitwall [<session id> | --resume]")
     refused = subprocess.run([pitwall_binary(), "--kimi"], capture_output=True, text=True)
     assert refused.returncode == 2 and refused.stderr.startswith("pitwall: unknown option --kimi")
 
