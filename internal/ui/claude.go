@@ -6,11 +6,13 @@ import (
 	"strings"
 
 	"pitwall/internal/agents"
+	"pitwall/internal/changes"
 	"pitwall/internal/childterm"
 	"pitwall/internal/hooks"
 	"pitwall/internal/state"
 
 	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // NewWithClaude is the pane for the Claude Code pitwall started itself, as child, on the session of the
@@ -91,6 +93,16 @@ func (m *Model) claudeSize(rows int) (width, height int) {
 	return max(m.width-2, 1), max(rows-2, 1)
 }
 
+// typeToClaude types text into Claude's own input, key by key as a user would, and sends it.
+func (m *Model) typeToClaude(text string) {
+	if m.claude != nil {
+		for _, r := range text {
+			m.claude.SendKey(uv.KeyPressEvent{Code: r, Text: string(r)})
+		}
+		m.claude.SendKey(uv.KeyPressEvent{Code: uv.KeyEnter})
+	}
+}
+
 // drawClaude draws Claude's screen in a border in rows of the frame from top, giving its terminal
 // the size inside the border.
 func (m *Model) drawClaude(f *frame, top, rows int) {
@@ -99,6 +111,13 @@ func (m *Model) drawClaude(f *frame, top, rows int) {
 	m.claudeSized = true
 	m.claude.Resize(width, height)
 	f.screen.AddStr(top, 0, "╭"+strings.Repeat("─", width)+"╮", Dim)
+	if path := changes.TildePath(m.sessionReader.LatestCwd); path != "" {
+		room := width - 4
+		if overflow := DisplayWidth(path) - room; overflow > 0 {
+			path = ansi.TruncateLeft(path, overflow+1, "…")
+		}
+		f.screen.AddNStr(top, 2, " "+path+" ", width-2, Dim)
+	}
 	for y := range height {
 		f.screen.AddStr(top+1+y, 0, "│", Dim)
 		f.screen.AddStr(top+1+y, width+1, "│", Dim)

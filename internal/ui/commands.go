@@ -96,6 +96,9 @@ func SlashCommands(c CommandContext) []Command {
 	if c.HasClaude && !c.ClaudeShown {
 		found = append(found, Command{"/claude", "Switch to Claude's own screen; there, Ctrl+K hands it every key"})
 	}
+	if c.HasClaude {
+		found = append(found, Command{"/cd", "Move Claude to another directory: /cd ~/src/app"}, Command{"/rename", "Rename the session: /rename fix the build"})
+	}
 	if !c.PlanShown && !c.ChangesShown && !c.LaterShown && !c.RepliesShown {
 		found = append(found, Command{"/review-in-status", "Show comments on the changes in the status too, or stop"})
 	}

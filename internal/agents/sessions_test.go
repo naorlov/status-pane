@@ -72,7 +72,7 @@ func writeKimiSession(t *testing.T, home, sessionID, title string, pid int) stri
 
 func TestSessionTitleTakesTheGeneratedTitleAndARenameOverridesIt(t *testing.T) {
 	home := testHome(t)
-	title := &SessionTitleReader{SessionID: "test"}
+	title := &SessionTranscriptReader{SessionID: "test"}
 	if got := title.Read(); got != "" {
 		t.Fatalf("title before the transcript exists = %q", got)
 	}
@@ -100,7 +100,7 @@ func TestSessionTitleFollowsTheTranscriptWhenCdMovesIt(t *testing.T) {
 	projects := filepath.Join(home, ".claude", "projects")
 	transcript := filepath.Join(projects, "-some-project", "test.jsonl")
 	writeFile(t, transcript, `{"type":"custom-title","customTitle":"Before cd","sessionId":"test"}`+"\n")
-	title := &SessionTitleReader{SessionID: "test"}
+	title := &SessionTranscriptReader{SessionID: "test"}
 	if got := title.Read(); got != "Before cd" {
 		t.Fatalf("title = %q", got)
 	}
@@ -124,7 +124,7 @@ func TestSessionTitleOfAKimiSessionComesFromStateJSON(t *testing.T) {
 	home := testHome(t)
 	sessionID := "session_11111111-1111-1111-1111-111111111111"
 	sessionDir := writeKimiSession(t, home, sessionID, "Log parser", os.Getpid())
-	title := &SessionTitleReader{SessionID: sessionID, IsKimi: true}
+	title := &SessionTranscriptReader{SessionID: sessionID, IsKimi: true}
 	if got := title.Read(); got != "Log parser" {
 		t.Fatalf("title = %q", got)
 	}
@@ -145,7 +145,7 @@ func TestKimiDirIsKimiCodeHomeWhenSet(t *testing.T) {
 	sessionDir := filepath.Join(elsewhere, "sessions", "wd_repo_0", sessionID)
 	writeFile(t, filepath.Join(elsewhere, "session_index.jsonl"), jsonLine(t, map[string]any{"sessionId": sessionID, "sessionDir": sessionDir}))
 	writeFile(t, filepath.Join(sessionDir, "state.json"), `{"title": "Elsewhere"}`)
-	if got := (&SessionTitleReader{SessionID: sessionID, IsKimi: true}).Read(); got != "Elsewhere" {
+	if got := (&SessionTranscriptReader{SessionID: sessionID, IsKimi: true}).Read(); got != "Elsewhere" {
 		t.Fatalf("title = %q", got)
 	}
 }

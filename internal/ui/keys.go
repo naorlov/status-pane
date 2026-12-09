@@ -666,6 +666,8 @@ func (m *Model) run(command string) {
 		m.toggleRounds()
 	case "/dismiss":
 		m.toggleReplyDismissed()
+	case "/cd", "/rename":
+		m.typeToClaude(typed)
 	default:
 		m.tab = map[string]string{"/replies": "Replies", "/plan": "Plan", "/changes": "Changes", "/later": "Later", "/claude": "Claude"}[command]
 		if m.tab == "" {

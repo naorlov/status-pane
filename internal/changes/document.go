@@ -102,7 +102,7 @@ type Document struct {
 // and a commit's files, then a heading for each file and for each of its hunks, the hunk's lines in
 // a code block; and what each line is, so a comment names the file and line it is on.
 func DiffDocument(root, commit string, shownPath func(string) string) Document {
-	where := tildePath(root)
+	where := TildePath(root)
 	var title, commitReference, diff string
 	var body []string
 	if commit != "" {

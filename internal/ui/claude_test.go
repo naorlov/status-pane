@@ -238,3 +238,27 @@ func TestSlashClaudeOpensTheTabWhereCtrlKHandsEveryKeyToClaudeUntilCtrlKAgain(t 
 		t.Fatalf("after Ctrl+K again, keys still went to Claude: %q", p.InputLine())
 	}
 }
+
+func TestSlashCdAndSlashRenameAreTypedIntoClaudeAsItsOwnCommands(t *testing.T) {
+	p := newParallelTestPane(t)
+	p.WriteSteps(1, "")
+	typed := filepath.Join(p.scratchDir, "typed")
+	p.OpenWithClaude(typingRecorder(typed))
+	p.Type("/cd ~/src")
+	p.Press("Enter")
+	p.Type("/rename fix the build")
+	p.Press("Enter")
+	waitForFile(t, typed, "/cd ~/src\r/rename fix the build\r")
+}
+
+func TestTheClaudeTabsBorderShowsTheDirectoryClaudeLastWorkedIn(t *testing.T) {
+	p := newParallelTestPane(t)
+	p.WriteSteps(1, "")
+	transcript := p.Transcript("-work-app")
+	p.Write(transcript, `{"type": "user", "cwd": "/work/app"}`+"\n")
+	p.OpenWithClaude("sleep 30")
+	p.Press("C-S-t")
+	p.WaitFor(contains("╭─ /work/app ─"))
+	p.Append(transcript, `{"type": "user", "cwd": "/work/app/sub"}`+"\n")
+	p.WaitFor(contains("╭─ /work/app/sub ─"))
+}

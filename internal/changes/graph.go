@@ -124,7 +124,7 @@ func CommitGraphDocument(repos []RepoChanges, starts map[string]string, openedCo
 		if start == "" {
 			continue
 		}
-		where := tildePath(repo.Root)
+		where := TildePath(repo.Root)
 		heading := "# " + filepath.Base(repo.Root) + " · " + where
 		text = append(text, heading, "")
 		graph.Lines.Add(heading, heading, ChangeLine{Reference: "@repo " + where, Root: repo.Root})

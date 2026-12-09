@@ -104,11 +104,14 @@ func withoutControlCharacters(text string) string {
 	}, text)
 }
 
-// SessionTitleReader follows a session's title: Claude Code's from its transcript, where a /rename
-// overrides the one it generates; Kimi Code's from the session's state.json.
-type SessionTitleReader struct {
+// SessionTranscriptReader follows a session's title and working directory: Claude Code's from its
+// transcript, where a /rename overrides the title it generates; Kimi Code's title from the session's
+// state.json.
+type SessionTranscriptReader struct {
 	SessionID string
 	IsKimi    bool
+	// LatestCwd is the working directory the Claude Code session's transcript last records, "" before any.
+	LatestCwd string
 	// TranscriptPath is the Claude Code session's transcript, "" until it is found.
 	TranscriptPath   string
 	transcriptOffset int64
@@ -116,7 +119,8 @@ type SessionTitleReader struct {
 	customTitle      string
 }
 
-func (t *SessionTitleReader) Read() string {
+// Read reads what the transcript added since the last read, updating LatestCwd, and returns the title.
+func (t *SessionTranscriptReader) Read() string {
 	if t.IsKimi {
 		return withoutControlCharacters(ReadKimiSessionState(t.SessionID).Title)
 	}
@@ -133,16 +137,20 @@ func (t *SessionTitleReader) Read() string {
 	}
 	t.transcriptOffset += int64(len(complete))
 	for line := range bytes.Lines(complete) {
-		if !bytes.Contains(line, []byte(`-title"`)) {
+		if !bytes.Contains(line, []byte(`-title"`)) && !bytes.Contains(line, []byte(`"cwd"`)) {
 			continue
 		}
 		var record struct {
 			Type        string `json:"type"`
 			AITitle     string `json:"aiTitle"`
 			CustomTitle string `json:"customTitle"`
+			Cwd         string `json:"cwd"`
 		}
 		if json.Unmarshal(line, &record) != nil {
 			continue
+		}
+		if record.Cwd != "" {
+			t.LatestCwd = record.Cwd
 		}
 		switch {
 		case record.Type == "ai-title" && record.AITitle != "":

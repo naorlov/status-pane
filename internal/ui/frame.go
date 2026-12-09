@@ -229,7 +229,7 @@ func (m *Model) render() {
 		m.keysHandedToClaude = false
 	}
 	m.typeQueuedRequests()
-	m.title = m.sessionTitle.Read()
+	m.title = m.sessionReader.Read()
 	height, width := m.height, UsableWidth(m.width)
 	agentName := m.agent.AgentName()
 	f := frame{screen: NewScreen(m.width, m.height), numbered: strings.Contains(m.line.Draft, "@")}
@@ -270,7 +270,7 @@ func (m *Model) render() {
 	if sessionChanges.LatestCwd != "" {
 		f.ideasDir = later.IdeasDir(state.Dir(), sessionChanges.LatestCwd)
 	}
-	if projectDir := filepath.Dir(m.sessionTitle.TranscriptPath); f.ideasDir != "" && m.sessionTitle.TranscriptPath != "" && projectDir != m.legacyDraftsMovedFor {
+	if projectDir := filepath.Dir(m.sessionReader.TranscriptPath); f.ideasDir != "" && m.sessionReader.TranscriptPath != "" && projectDir != m.legacyDraftsMovedFor {
 		later.MoveLegacyPlanDrafts(projectDir, f.ideasDir)
 		m.legacyDraftsMovedFor = projectDir
 	}

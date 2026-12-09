@@ -50,11 +50,11 @@ type Model struct {
 	// Ctrl+K handed every key to the Claude the pane started, until Ctrl+K again.
 	keysHandedToClaude bool
 	// Ctrl+C was the last key, so another ends the Claude the pane started.
-	ctrlCPressed bool
-	line         *InputLine
-	sessionTitle *agents.SessionTitleReader
-	stepTimes    *StepTimes
-	title        string
+	ctrlCPressed  bool
+	line          *InputLine
+	sessionReader *agents.SessionTranscriptReader
+	stepTimes     *StepTimes
+	title         string
 
 	width, height int
 	scroll        int
@@ -234,7 +234,7 @@ func (m *Model) sessionID() string { return strings.TrimSuffix(filepath.Base(m.p
 func (m *Model) openSession(path string) {
 	m.path = path
 	_, isKimi := m.agent.(*agents.KimiProcess)
-	m.line, m.sessionTitle, m.stepTimes = InputLineFor(path), &agents.SessionTitleReader{SessionID: m.sessionID(), IsKimi: isKimi}, StepTimesFor(path)
+	m.line, m.sessionReader, m.stepTimes = InputLineFor(path), &agents.SessionTranscriptReader{SessionID: m.sessionID(), IsKimi: isKimi}, StepTimesFor(path)
 	m.line.QueuePlanComment = m.queuePlanComment
 	m.scroll, m.status, m.answerBox = 0, nil, nil
 	m.planText, m.planWasUnderReview, m.selected = nil, false, 0

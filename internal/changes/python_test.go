@@ -56,8 +56,8 @@ func TestPathHelpersMatchPathlib(t *testing.T) {
 	}
 	t.Setenv("HOME", "/Users/n/")
 	for path, want := range map[string]string{"/Users/n/repo": "~/repo", "/Users/n": "~", "/Users/nx/repo": "/Users/nx/repo", "/x/Users/n": "/x/Users/n"} {
-		if got := tildePath(path); got != want {
-			t.Errorf("tildePath(%q) = %q, want %q", path, got, want)
+		if got := TildePath(path); got != want {
+			t.Errorf("TildePath(%q) = %q, want %q", path, got, want)
 		}
 	}
 }

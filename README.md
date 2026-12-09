@@ -63,7 +63,8 @@ The Claude tab, or `/claude`, shows Claude Code's own screen: its answers, its q
 permission prompts. It is read-only; what you type goes to the input line. When Claude waits for a
 key, on a question or a permission prompt, the top line and Waiting on you say so and Ctrl+T goes to
 the Claude tab, where keys go to Claude until it moves on. Ctrl+K in the tab hands every key to
-Claude, for anything the pane doesn't cover, until Ctrl+K again.
+Claude, for anything the pane doesn't cover, until Ctrl+K again. The tab's border shows the directory Claude
+last worked in; `/cd <dir>` and `/rename <name>` type Claude Code's own `/cd` and `/rename` into it.
 
 The pane types each request into Claude's own input, as one pasted message, rather than leaving it
 in the inbox for the plugin or `pitwall inbox-wait`: Claude Code queues a message typed while it

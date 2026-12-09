@@ -509,5 +509,5 @@ func (s *Session) ShownPath(path string) string {
 		relative, _ := filepath.Rel(cwd, path)
 		return relative
 	}
-	return tildePath(path)
+	return TildePath(path)
 }

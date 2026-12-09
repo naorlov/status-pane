@@ -122,8 +122,8 @@ func withSuffix(path, suffix string) string {
 	return strings.TrimSuffix(path, filepath.Ext(path)) + suffix
 }
 
-// tildePath is path with the home directory it starts with written as ~.
-func tildePath(path string) string {
+// TildePath is path with the home directory it starts with written as ~.
+func TildePath(path string) string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return path
