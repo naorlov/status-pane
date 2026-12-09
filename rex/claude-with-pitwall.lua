@@ -65,7 +65,7 @@ rex.action{
     local _, err = rex.block.call(TERMINAL, "write", {
       block_id = ctx.block_id,
       data = "claude --session-id " .. session_id
-        .. " --append-system-prompt '" .. STATUS_PROMPT .. "'\r",
+        .. " --append-system-prompt '" .. STATUS_PROMPT:gsub("'", [['\'']]) .. "'\r",
     })
     if err ~= nil then error(err, 0) end
     open_pitwall_pane(ctx.block_id, session_id)
