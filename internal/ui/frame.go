@@ -225,6 +225,9 @@ func (m *Model) render() {
 	if id := m.agent.SessionID(); id != m.sessionID() {
 		m.openSession(state.StatusFile(id))
 	}
+	if m.tab != "Claude" {
+		m.keysToClaude = false
+	}
 	m.typeQueuedRequests()
 	m.title = m.sessionTitle.Read()
 	height, width := m.height, UsableWidth(m.width)
@@ -668,6 +671,9 @@ func (m *Model) render() {
 	}
 	pauseState := m.pauseState()
 	waitingIn := map[string]int{"Status": len(f.openQuestions), "Replies": len(replies.NotDismissedNewestFirst(f.replies, f.dismissedQuestions)), "Changes": changeRequests}
+	if m.claudeWaiting() {
+		waitingIn["Claude"] = 1
+	}
 	if f.planUnderReview {
 		// The plan may have been decided since it was found, so read it only if it is still there.
 		if text, err := os.ReadFile(f.planFile); err == nil {
@@ -749,6 +755,7 @@ func (m *Model) render() {
 		HasThoughts:         f.hasThoughts, LaterShown: tab == "Later", IdeaAtCaret: f.caretIdeaFile != "", RepliesShown: tab == "Replies",
 		HasReplies: len(f.replies) > 0, NotDismissedReplyCount: waitingIn["Replies"],
 		PauseState: pauseState, NotifyLevel: m.notifyLevel, AgentName: agentName,
+		HasClaude: m.claude != nil, ClaudeShown: tab == "Claude",
 	}
 	if commandPrefixPattern.MatchString(m.line.Draft) {
 		for _, command := range SlashCommands(f.context) {
@@ -871,6 +878,11 @@ func (m *Model) render() {
 		} else {
 			screen.Move(len(headerRows)+y+m.line.Cursor/draftWidth*min(len(commentRows), 1), cursorX)
 		}
+	}
+	if m.keysGoToClaude() {
+		x, y, hidden := m.claude.Cursor()
+		f.cursorShown = !hidden
+		screen.Move(len(headerRows)+y, x)
 	}
 	f.links = showLinks(screen, pieces, height-len(bottom))
 	m.frame = f

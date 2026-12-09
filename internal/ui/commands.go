@@ -27,6 +27,8 @@ type CommandContext struct {
 	PlanUnderReview, PlanShown, Selecting, CentredScrolling, ChangesShown, Queued  bool
 	PlanDraftShown, HasThoughts, LaterShown, IdeaAtCaret, RepliesShown, HasReplies bool
 	HasRounds                                                                      bool
+	// The pane started Claude itself, and whether its Claude tab is shown.
+	HasClaude, ClaudeShown bool
 	// Whether the plan under review, as shown, has lines changed since the version the user reviewed.
 	PlanChangesToReview                bool
 	PauseState, NotifyLevel, AgentName string
@@ -90,6 +92,9 @@ func SlashCommands(c CommandContext) []Command {
 	}
 	if !c.LaterShown {
 		found = append(found, Command{"/later", "Switch to the ideas put off for later"})
+	}
+	if c.HasClaude && !c.ClaudeShown {
+		found = append(found, Command{"/claude", "Switch to Claude's own screen; there, Ctrl+K hands it every key"})
 	}
 	if !c.PlanShown && !c.ChangesShown && !c.LaterShown && !c.RepliesShown {
 		found = append(found, Command{"/review-in-status", "Show comments on the changes in the status too, or stop"})

@@ -34,10 +34,38 @@ func (m *Model) claudeExited() bool {
 	}
 }
 
+// ClaudeWaitingItem is the item under Waiting on you while the Claude the pane started waits for a key.
+const ClaudeWaitingItem = "Claude waits for a key in the Claude tab: Ctrl+T shows it"
+
+// claudeWaiting is whether the Claude the pane started has a question or a permission prompt up,
+// waiting for a key: Claude Code's record of its process says so.
+func (m *Model) claudeWaiting() bool {
+	return m.claude != nil && m.agent.State() == agents.StateWaiting
+}
+
+// keysGoToClaude is whether keys go to Claude rather than the pane: in the Claude tab, while Claude
+// waits for a key or after Ctrl+K.
+func (m *Model) keysGoToClaude() bool {
+	return m.claude != nil && m.tab == "Claude" && (m.keysToClaude || m.claudeWaiting())
+}
+
+// keptByPane is whether a key stays with the pane while keys go to Claude: Ctrl+K, and while Claude
+// only waits for a key, Ctrl+T to move on to another tab.
+func (m *Model) keptByPane(key string) bool {
+	return key == "ctrl+k" || !m.keysToClaude && (key == "ctrl+t" || key == "ctrl+shift+t")
+}
+
 // claudeNotice is what the top line says about the Claude the pane started, or "".
 func (m *Model) claudeNotice() string {
-	if m.ctrlCPressed {
+	switch {
+	case m.ctrlCPressed:
 		return "Ctrl+C again ends Claude"
+	case m.keysGoToClaude() && m.keysToClaude:
+		return "Keys go to Claude: Ctrl+K gives them back"
+	case m.keysGoToClaude():
+		return "Claude waits for a key: keys go to it"
+	case m.claudeWaiting():
+		return "Claude waits for a key: Ctrl+T shows it"
 	}
 	return ""
 }

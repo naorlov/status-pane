@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"golang.org/x/sys/unix"
 
 	"pitwall/internal/agents"
@@ -262,8 +263,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.render()
 		return m, tea.Batch(tick(), m.bell())
 	case tea.KeyPressMsg:
-		m.press(keyOf(msg))
+		if m.keysGoToClaude() && !m.keptByPane(msg.String()) {
+			m.claude.SendKey(uv.KeyPressEvent(msg))
+		} else {
+			m.press(keyOf(msg))
+		}
 	case tea.PasteMsg:
+		if m.keysGoToClaude() {
+			m.claude.Paste(msg.Content)
+			break
+		}
 		// In the text of a draft or the Later tab a pasted line break is Enter; in the input line,
 		// where Enter sends, it is a space.
 		for _, r := range strings.ReplaceAll(msg.Content, "\r\n", "\n") {
@@ -348,6 +357,9 @@ func (m *Model) readStatus(numbered bool) {
 		return
 	}
 	parsed := status.Parse(string(text))
+	if m.claudeWaiting() {
+		parsed.WaitingOnYou = append([]string{ClaudeWaitingItem}, parsed.WaitingOnYou...)
+	}
 	parsed.ReadSubagentFiles(m.path)
 	m.status, m.statusMtime = &parsed, info.ModTime()
 	m.stepTimes.Record(parsed, m.now())

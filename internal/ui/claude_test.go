@@ -170,3 +170,71 @@ func TestClaudesTerminalIsAsBigAsTheTabsBody(t *testing.T) {
 		t.Fatalf("Claude's terminal has %d rows in a pane of %d", p.model.frame.claudeHeight, testHeight)
 	}
 }
+
+func TestAClaudeWaitingForAKeyIsShownOnTopUnderWaitingOnYouAndOnItsTab(t *testing.T) {
+	p := newParallelTestPane(t)
+	p.WriteSteps(1, "")
+	p.OpenWithClaude("sleep 30")
+	p.SetClaudeStatus("waiting")
+	text := p.WaitFor(contains("Claude waits for a key"))
+	if !strings.Contains(text, "WAITING ON YOU") || !strings.Contains(p.Rows()[0], "Claude ·1") {
+		t.Fatalf("not shown under Waiting on you and on the tab:\n%s", text)
+	}
+	p.SetClaudeStatus("busy")
+	if text := p.WaitFor(func(text string) bool { return !strings.Contains(text, "Claude waits") }); strings.Contains(text, "WAITING ON YOU") {
+		t.Fatalf("still waiting on you once Claude moved on:\n%s", text)
+	}
+}
+
+func TestWhileClaudeWaitsCtrlTGoesToItsTabWhereKeysGoToClaude(t *testing.T) {
+	p := newParallelTestPane(t)
+	p.WriteSteps(1, "")
+	typed := filepath.Join(p.scratchDir, "typed")
+	p.OpenWithClaude(typingRecorder(typed))
+	p.SetClaudeStatus("waiting")
+	p.WaitFor(contains("Claude waits for a key"))
+	p.Press("C-t")
+	if p.model.tab != "Claude" {
+		t.Fatalf("Ctrl+T went to %s", p.model.tab)
+	}
+	p.Press("2", "Enter")
+	waitForFile(t, typed, "2\r")
+	if strings.Contains(p.InputLine(), "2") {
+		t.Fatalf("the keys went to the input line too: %q", p.InputLine())
+	}
+	p.SetClaudeStatus("busy")
+	p.Rows()
+	p.Press("x")
+	if !strings.Contains(p.InputLine(), "x") {
+		t.Fatalf("once Claude moved on, keys still went to it: %q", p.InputLine())
+	}
+}
+
+func TestSlashClaudeOpensTheTabWhereCtrlKHandsEveryKeyToClaudeUntilCtrlKAgain(t *testing.T) {
+	p := newParallelTestPane(t)
+	p.WriteSteps(1, "")
+	typed := filepath.Join(p.scratchDir, "typed")
+	p.OpenWithClaude(typingRecorder(typed))
+	p.SetClaudeStatus("idle")
+	p.Type("/claude")
+	p.Press("Enter")
+	if p.model.tab != "Claude" {
+		t.Fatalf("/claude went to %s", p.model.tab)
+	}
+	p.Press("C-k")
+	p.WaitFor(contains("Ctrl+K gives them back"))
+	if screen := p.model.frame.screen; !p.model.frame.cursorShown || screen.CursorY != 3 || screen.CursorX != 0 {
+		t.Fatalf("the cursor isn't Claude's, at the top left of its screen: %v at %d, %d", p.model.frame.cursorShown, screen.CursorY, screen.CursorX)
+	}
+	p.Press("a", "C-t", "C-c")
+	waitForFile(t, typed, "a\x14\x03")
+	if p.model.quitting || p.model.tab != "Claude" {
+		t.Fatal("a key handed to Claude was the pane's too")
+	}
+	p.Type("hold this")
+	p.Press("C-k")
+	p.Press("b")
+	if !strings.Contains(p.InputLine(), "b") {
+		t.Fatalf("after Ctrl+K again, keys still went to Claude: %q", p.InputLine())
+	}
+}

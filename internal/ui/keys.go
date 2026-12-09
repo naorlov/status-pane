@@ -36,6 +36,10 @@ func (m *Model) press(key Key) {
 		m.ctrlCPressed = true
 	case key.Is("ctrl+c"):
 		m.quitting = true
+	case key.Is("ctrl+k") && m.claude != nil && tab == "Claude":
+		m.keysToClaude = !m.keysToClaude
+	case key.Is("ctrl+t") && m.claudeWaiting() && tab != "Claude":
+		m.setTab("Claude")
 	case leavingTabs:
 	case m.textBox != nil && m.textBox.Title == HistoryBoxTitle && len(key.Text) == 1 && key.Text >= "1" && key.Text <= "9" && int(key.Text[0]-'0') <= len(recent):
 		// A request picked from the history box goes on the line, to edit or send.
@@ -663,7 +667,7 @@ func (m *Model) run(command string) {
 	case "/dismiss":
 		m.toggleReplyDismissed()
 	default:
-		m.tab = map[string]string{"/replies": "Replies", "/plan": "Plan", "/changes": "Changes", "/later": "Later"}[command]
+		m.tab = map[string]string{"/replies": "Replies", "/plan": "Plan", "/changes": "Changes", "/later": "Later", "/claude": "Claude"}[command]
 		if m.tab == "" {
 			m.tab = "Status"
 		}
