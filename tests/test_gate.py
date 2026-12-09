@@ -37,8 +37,8 @@ def claude_transcript(home: Path, *calls: tuple[str, dict]) -> Path:
     return transcript
 
 
-def run_gate(home: Path, hook_input: dict, *args: str) -> subprocess.CompletedProcess:
-    env = {key: value for key, value in os.environ.items() if key != "XDG_STATE_HOME"} | {"HOME": str(home)}
+def run_gate(home: Path, hook_input: dict, *args: str, extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    env = {key: value for key, value in os.environ.items() if key != "XDG_STATE_HOME"} | {"HOME": str(home)} | (extra_env or {})
     return subprocess.run([pitwall_binary(), "gate", *args], input=json.dumps({"session_id": SESSION, **hook_input}), capture_output=True, text=True, env=env)
 
 
@@ -129,6 +129,15 @@ def test_without_a_waiter_or_the_plugin_the_turn_is_asked_to_start_the_waiter(ho
     status_file(home).write_text(FINISHED_STATUS)
     transcript = claude_transcript(home, ("Write", {"file_path": str(status_file(home))}))
     assert f"pitwall inbox-wait {SESSION}" in claude_block_reason(run_gate(home, {"transcript_path": str(transcript)}))
+
+
+def test_in_a_claude_the_pane_types_requests_into_the_gate_leaves_the_inbox_and_asks_for_no_waiter(home: Path) -> None:
+    status_file(home).write_text(FINISHED_STATUS)
+    status_file(home).with_suffix(".inbox").write_text("also parse dates\n")
+    transcript = claude_transcript(home, ("Write", {"file_path": str(status_file(home))}))
+    reason = claude_block_reason(run_gate(home, {"transcript_path": str(transcript)}, extra_env={"PITWALL_PANE_TYPES_REQUESTS": "1"}))
+    assert reason == ""
+    assert status_file(home).with_suffix(".inbox").read_text() == "also parse dates\n"
 
 
 def test_a_turn_the_user_paused_from_the_pane_is_not_gated(home: Path) -> None:
@@ -252,3 +261,12 @@ def test_the_inbox_waiter_prints_the_requests_once_some_are_queued_and_empties_t
     assert output == "The user queued these requests in the pitwall pane:\nalso parse dates\n"
     assert status_file(home).with_suffix(".delivered").read_text() == "also parse dates\n"
     assert not status_file(home).with_suffix(".inbox").exists() and not pid_file.exists()
+
+
+def test_in_a_claude_the_pane_types_requests_into_the_inbox_waiter_ends_at_once_and_leaves_the_inbox(home: Path) -> None:
+    status_file(home).write_text(FINISHED_STATUS)
+    status_file(home).with_suffix(".inbox").write_text("also parse dates\n")
+    env = {key: value for key, value in os.environ.items() if key != "XDG_STATE_HOME"} | {"HOME": str(home), "PITWALL_PANE_TYPES_REQUESTS": "1"}
+    waited = subprocess.run([pitwall_binary(), "inbox-wait", SESSION], capture_output=True, text=True, env=env, timeout=10)
+    assert waited.returncode == 0 and "types" in waited.stdout
+    assert status_file(home).with_suffix(".inbox").read_text() == "also parse dates\n"

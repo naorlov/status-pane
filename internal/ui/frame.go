@@ -223,6 +223,7 @@ func (m *Model) render() {
 	if id := m.agent.SessionID(); id != m.sessionID() {
 		m.openSession(state.StatusFile(id))
 	}
+	m.typeQueuedRequests()
 	m.title = m.sessionTitle.Read()
 	height, width := m.height, UsableWidth(m.width)
 	agentName := m.agent.AgentName()

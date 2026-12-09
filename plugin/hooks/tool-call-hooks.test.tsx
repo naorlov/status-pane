@@ -7,8 +7,8 @@ const REQUEST = '@3 ("Write the code") use a dataclass'
 const missing = (path: string) => new Error(`ENOENT: ${path}`)
 
 // The session abc's files, kept in `files`; each hook here stands for the engine.
-function sessionWithFiles(on: On, files: Map<string, string>): void {
-  on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home' : undefined }))
+function sessionWithFiles(on: On, files: Map<string, string>, env: Record<string, string> = {}): void {
+  on('env.get', (_, e) => ({ value: ({ HOME: '/home', ...env } as Record<string, string | undefined>)[e.name] }))
   on('session.info', () => ({ value: { transcriptPath: '/home/.claude/projects/p/abc.jsonl' } as never }))
   on('fs.stat', (_, e) => {
     const text = files.get(e.path)
@@ -55,6 +55,14 @@ test('a request queued while a tool runs reaches Claude with its result and coun
   expect((await ui.find({ type: 'Text', text: /▷/ }))?.text).toBe('▷ @3 use a dataclass')
   expect((await ui.find({ type: 'Text', text: /Write the code/ }))?.text).toBe('@3 Write the code')
   await ui.unmount()
+})
+
+test('in a Claude the pitwall pane started, which types requests into its input, a tool result leaves the inbox', async ($, on) => {
+  const files = new Map([[`${PREFIX}.md`, '# Goal\nG\n'], [`${PREFIX}.inbox`, `${REQUEST}\n`]])
+  sessionWithFiles(on, files, { PITWALL_PANE_TYPES_REQUESTS: '1' })
+  const ran = await $.tool.call({ tool: 'Bash', command: 'ls', tool_use_id: 't1' })
+  expect(ran.context?.join('\n') ?? '').not.toContain(REQUEST)
+  expect(files.get(`${PREFIX}.inbox`)).toBe(`${REQUEST}\n`)
 })
 
 test('with nothing queued, a tool result is left as it was', async ($, on) => {

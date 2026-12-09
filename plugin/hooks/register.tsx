@@ -22,12 +22,16 @@ async function pitwallStateDir($: EngineInterface, home: string): Promise<string
   return `${(await $.env.get('XDG_STATE_HOME')) || `${home}/.local/state`}/pitwall`
 }
 
+// A Claude the pitwall pane started itself has the user's requests typed into its input by the pane.
+const paneTypesRequests = async ($: EngineInterface) => (await $.env.get('PITWALL_PANE_TYPES_REQUESTS')) === '1'
+
 async function deliverInbox(
   $: EngineInterface,
   home: string,
   claudePidBySession: Map<string, string | undefined>,
   isMainTurnRunning: () => boolean | undefined,
 ): Promise<'delivered' | 'dropped' | 'skipped'> {
+  if (await paneTypesRequests($)) return 'skipped'
   const { transcriptPath } = await $.session.info()
   const sessionId = transcriptPath.split('/').pop()?.replace(/\.jsonl$/, '')
   if (!sessionId) return 'skipped'
@@ -212,7 +216,7 @@ export const register: Register = on => {
     // A subagent's call has an agentId; requests are for the main Claude, who would never see them there.
     if (ran.deny !== undefined || ran.isError || e.agentId) return ran
     const prefix = await statusFilePrefix($)
-    const requests = prefix ? await takeInbox($, prefix) : ''
+    const requests = prefix && !(await paneTypesRequests($)) ? await takeInbox($, prefix) : ''
     if (!requests) return ran
     const callId = e.tool_use_id
     if (callId) await update($, requestsByCall, byCall => Object.fromEntries([...Object.entries(byCall), [callId, requests]].slice(-MAX_CALLS_WITH_DRAWN_REQUESTS)))

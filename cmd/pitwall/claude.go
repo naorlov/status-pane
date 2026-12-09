@@ -9,6 +9,7 @@ import (
 
 	"pitwall/internal/agents"
 	"pitwall/internal/childterm"
+	"pitwall/internal/state"
 )
 
 // ownedSessionPrompt tells a Claude Code pitwall started that the pane is already there, and that its
@@ -37,7 +38,7 @@ func startClaude(program, dir string, resume bool) (*childterm.Child, string, er
 			cmd.Env = append(cmd.Env, variable)
 		}
 	}
-	cmd.Env = append(cmd.Env, "TERM=xterm-256color", "PITWALL_PANE_TYPES_REQUESTS=1")
+	cmd.Env = append(cmd.Env, "TERM=xterm-256color", state.PaneTypesRequestsVariable+"=1")
 	child, err := childterm.Start(cmd, 80, 24)
 	if err != nil {
 		return nil, "", err

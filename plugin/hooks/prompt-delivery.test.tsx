@@ -7,11 +7,11 @@ const REQUEST = 'use a dataclass'
 const missing = (path: string) => new Error(`ENOENT: ${path}`)
 
 // The session abc, busy as a running background agent keeps it, with its files in `files`; each hook here stands for the engine.
-function busySessionWithFiles(on: On, files: Map<string, string>, submitted: string[]): void {
+function busySessionWithFiles(on: On, files: Map<string, string>, submitted: string[], env: Record<string, string> = {}): void {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
-  on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home' : undefined }))
+  on('env.get', (_, e) => ({ value: ({ HOME: '/home', ...env } as Record<string, string | undefined>)[e.name] }))
   on('session.info', () => ({ value: { transcriptPath: '/home/.claude/projects/p/abc.jsonl', state: { status: 'busy' } } as never }))
   on('fs.list', () => ({ value: [] }))
   on('fs.stat', (_, e) => {
@@ -69,6 +69,19 @@ test("until the plugin has seen a turn of Claude's, a busy session keeps the req
   const submitted: string[] = []
   busySessionWithFiles(on, files, submitted)
   await $.session.start({ cwd: '/home', surface: 'terminal', isInteractive: true })
+  await clock.advance(1000)
+  expect(submitted).toEqual([])
+  expect(files.get(`${PREFIX}.inbox`)).toBe(`${REQUEST}\n`)
+})
+
+test('in a Claude the pitwall pane started, which types requests into its input, nothing is submitted from the inbox', async ($, on) => {
+  const clock = mock.clock(on)
+  const files = new Map([[`${PREFIX}.md`, '# Goal\nG\n'], [`${PREFIX}.inbox`, `${REQUEST}\n`]])
+  const submitted: string[] = []
+  busySessionWithFiles(on, files, submitted, { PITWALL_PANE_TYPES_REQUESTS: '1' })
+  await $.session.start({ cwd: '/home', surface: 'terminal', isInteractive: true })
+  await $.turn.start({ text: 'go', turnId: 'main-1' })
+  await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 'main-1', reason: 'answer' })
   await clock.advance(1000)
   expect(submitted).toEqual([])
   expect(files.get(`${PREFIX}.inbox`)).toBe(`${REQUEST}\n`)

@@ -45,6 +45,12 @@ func TakeInbox(statusFile string) string {
 	return strings.TrimSpace(string(queued))
 }
 
+// PaneTypesRequestsVariable, set to 1, tells a Claude Code pitwall started itself, and its hooks, that
+// the pane types the user's requests into its input: nothing else is to take them from the inbox.
+const PaneTypesRequestsVariable = "PITWALL_PANE_TYPES_REQUESTS"
+
+func PaneTypesRequests() bool { return os.Getenv(PaneTypesRequestsVariable) == "1" }
+
 // WaiterRunning is whether pitwall-inbox-wait runs for the session, to wake it with a request.
 func WaiterRunning(statusFile string) bool {
 	text, err := os.ReadFile(WithSuffix(statusFile, ".waiter.pid"))

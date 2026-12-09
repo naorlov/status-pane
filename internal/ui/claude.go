@@ -6,6 +6,10 @@ import (
 
 	"pitwall/internal/agents"
 	"pitwall/internal/childterm"
+	"pitwall/internal/hooks"
+	"pitwall/internal/state"
+
+	uv "github.com/charmbracelet/ultraviolet"
 )
 
 // NewWithClaude is the pane for the Claude Code pitwall started itself, as child, on the session of the
@@ -35,4 +39,20 @@ func (m *Model) claudeNotice() string {
 		return "Ctrl+C again ends Claude"
 	}
 	return ""
+}
+
+// typeQueuedRequests types the requests queued in the inbox into Claude's own input, as one pasted
+// message, with what the inbox's other ways of delivering them add. Claude Code queues a message typed
+// while it works, so only a dialog holding the keys, or the user typing to Claude, holds them back.
+func (m *Model) typeQueuedRequests() {
+	if m.claude == nil || m.keysToClaude {
+		return
+	}
+	if claudeState := m.agent.State(); claudeState != agents.StateBusy && claudeState != agents.StateIdle {
+		return
+	}
+	if queued := state.TakeInbox(m.path); queued != "" {
+		m.claude.Paste(hooks.InboxHeader + "\n" + queued + "\n" + hooks.RequestInstructions)
+		m.claude.SendKey(uv.KeyPressEvent{Code: uv.KeyEnter})
+	}
 }

@@ -113,6 +113,9 @@ func blockReasons(agent agents.Agent, input agents.HookInput, path string) []str
 	// Taken here even with a waiter running: the plugin delivers only between Claude's own turns,
 	// which a run of back-to-back turns can put off for long. The chat draws a Stop hook's reason
 	// as a hook message with the inbox header, not as typed, which is the price of not waiting.
+	if state.PaneTypesRequests() {
+		return reasons
+	}
 	waiterRunning := state.WaiterRunning(path)
 	if queued := state.TakeInbox(path); queued != "" {
 		reasons = append(reasons, InboxHeader+"\n"+queued+"\n"+RequestInstructions)
@@ -174,6 +177,9 @@ func deliverInboxWithStatusWrite(input agents.HookInput, path string, stdout io.
 			cwd = "/"
 		}
 		edited = filepath.Join(cwd, edited)
+	}
+	if state.PaneTypesRequests() {
+		return
 	}
 	var output string
 	// The hook is given only the first 2000 characters of a result, so a longer one would come back cut.
