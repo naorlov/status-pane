@@ -44,6 +44,8 @@ type Model struct {
 	agent agents.Process
 	// The Claude Code pitwall started itself, which ends with the pane; nil when it follows one started elsewhere.
 	claude *childterm.Child
+	// The Claude tab has been shown, and so given Claude's terminal its size.
+	claudeSized bool
 	// Ctrl+K handed every key to the Claude the pane started, until Ctrl+K again.
 	keysToClaude bool
 	// Ctrl+C was the last key, so another ends the Claude the pane started.

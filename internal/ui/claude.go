@@ -61,6 +61,7 @@ func (m *Model) typeQueuedRequests() {
 // drawClaude draws Claude's screen in rows of the frame from top, giving its terminal that size.
 func (m *Model) drawClaude(f *frame, top, rows int) {
 	f.claudeHeight = max(rows, 1)
+	m.claudeSized = true
 	m.claude.Resize(m.width, f.claudeHeight)
 	for y := range f.claudeHeight {
 		for x := 0; x < m.width; x++ {
