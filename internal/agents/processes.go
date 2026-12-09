@@ -105,7 +105,12 @@ func (p *ClaudeProcess) Read() {
 		if record.SessionID != "" {
 			p.sessionID = record.SessionID
 		}
-		if record.Status != "" {
+		switch record.Status {
+		case "":
+		// Claude Code records "shell" while a background shell runs; it accepts typed requests then, as when busy.
+		case "shell":
+			p.state = StateBusy
+		default:
 			p.state = record.Status
 		}
 	}

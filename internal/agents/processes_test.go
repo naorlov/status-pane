@@ -34,6 +34,11 @@ func TestClaudeProcessFollowsItsRecordThroughClearAndExit(t *testing.T) {
 	if process.State() != StateBusy {
 		t.Fatalf("state = %q", process.State())
 	}
+	writeFile(t, record, `{"sessionId": "test", "status": "shell"}`)
+	process.Read()
+	if process.State() != StateBusy {
+		t.Fatalf("state while a background shell runs = %q", process.State())
+	}
 	writeFile(t, record, `{"sessionId": "test", "status": "idle"}`)
 	process.Read()
 	if process.State() != StateIdle {
