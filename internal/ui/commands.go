@@ -220,7 +220,7 @@ var ShortcutsText = []string{
 	"Ctrl+Shift+Y in a plan, mark every changed line reviewed, as /review-all does",
 	"Shift+←→    in a plan, fold or open a changed line, then its section",
 	"In a draft  Ctrl+←→ a word, Home/End, Ctrl+W/Ctrl+K delete, Tab/Shift+Tab indent an item, Esc to the commands",
-	"Ctrl+T      the next tab: Status, Plan, Changes, Later; or ↑ from the first line, then ←→",
+	"Ctrl+T      the next tab: Status, Plan, Changes, Later; Ctrl+Shift+T the one before; or ↑ from the first line, then ←→",
 	"Ctrl+R      switch the tab between selecting lines and typing requests; in Later, between the list and the input line",
 	"Ctrl+↑↓     earlier requests, in either mode; ↑↓ too while typing; /history lists them",
 	"Ctrl+F      the file list beside a diff, or the list of plans beside a plan, and back; ← and → too",

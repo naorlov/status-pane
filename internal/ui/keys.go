@@ -295,10 +295,14 @@ func (m *Model) press(key Key) {
 	case f.selecting && tab == "Changes" && m.openedChange == nil && len(items) > 0 && strings.TrimSpace(m.line.Draft) == "" && key.IsEnter() && f.canOpen(m.selected):
 		line, _ := f.selectedChangeLine(m.selected)
 		m.openChange(line)
-	case key.Is("ctrl+t"):
-		// The next tab, round from the last to the first.
+	case key.Is("ctrl+t", "ctrl+shift+t"):
+		// The next tab, round from the last to the first, or with Shift the one before.
 		tabs := shownTabs(tab, len(f.replies) > 0)
-		m.setTab(tabs[(indexOf(tabs, tab)+1)%len(tabs)])
+		step := 1
+		if key.Is("ctrl+shift+t") {
+			step = len(tabs) - 1
+		}
+		m.setTab(tabs[(indexOf(tabs, tab)+step)%len(tabs)])
 	case tab == "Plan" && f.selecting && m.line.Draft == "" && key.Is("left", "shift+left") && m.changeToFold() != "":
 		m.foldChange(m.changeToFold())
 	case f.selecting && len(items) > 0 && m.line.Draft == "" && key.Is("left", "shift+left") && m.selected < len(f.plan.HeadingOf) && f.plan.HeadingOf[m.selected] >= 0:

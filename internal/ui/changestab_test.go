@@ -584,3 +584,14 @@ func TestUpFromTheFirstLineSelectsTheTabsAndLeftAndRightPickOne(t *testing.T) {
 		t.Fatalf("Down left the diff:\n%s", p.Text())
 	}
 }
+
+func TestCtrlShiftTGoesToThePreviousTab(t *testing.T) {
+	p := newParallelTestPane(t)
+	p.WriteSteps(2, "")
+	p.Open()
+	p.WaitFor(contains("Step 0"))
+	p.Press("C-t")
+	p.WaitFor(func(screen string) bool { return !strings.Contains(screen, "Step 0") })
+	p.Press("C-S-t")
+	p.WaitFor(contains("Step 0"))
+}

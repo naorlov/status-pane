@@ -174,7 +174,7 @@ With selection on (Ctrl+R, `/select`, or `PITWALL_SELECTION=on`), the `Model` ke
 
 ### Tabs
 
-`tabBar()` draws the top line, the tabs `shownTabs()` gives: Status, Replies, Plan, Changes and Later, with Replies only once the session has a reply or while it is shown. It returns where each tab sits so a click on row 0 can open it; `Draw()` takes a `HeaderRow` as a list of `Segment`s, each with its own attributes. Which tab is shown is the `Model`'s `tab`; Ctrl+T steps from the one shown to the next. A rule follows the header in every tab.
+`tabBar()` draws the top line, the tabs `shownTabs()` gives: Status, Replies, Plan, Changes and Later, with Replies only once the session has a reply or while it is shown. It returns where each tab sits so a click on row 0 can open it; `Draw()` takes a `HeaderRow` as a list of `Segment`s, each with its own attributes. Which tab is shown is the `Model`'s `tab`; Ctrl+T steps from the one shown to the next, Ctrl+Shift+T to the one before. A rule follows the header in every tab.
 
 ### Replies
 
