@@ -323,7 +323,7 @@ func TestThePlanLineBeingCommentedOnStaysSelectedOnceTheRewrittenPlanShows(t *te
 	p.Press("Down", "Down")
 	p.Type("why apart?")
 	p.Write(p.SessionFile(".plan"), strings.Replace(testPlan, "## Decision\n", "## Context\nA new paragraph above.\n\n## Decision\n", 1))
-	text := p.WaitFor(contains("Changed since: send or clear the line to see it"))
+	text := p.WaitFor(contains("Changed while you typed: send or clear the line"))
 	if strings.Contains(text, "A new paragraph above.") {
 		t.Fatalf("the plan changed under the comment being typed:\n%s", text)
 	}

@@ -217,7 +217,7 @@ func (m *Model) roundsHeaderParts(f *frame) []string {
 	}
 	var waiting []string
 	if m.readingOlderVersion(f) {
-		waiting = []string{"Changed since: send or clear the line to see it"}
+		waiting = []string{"Changed while you typed: send or clear the line"}
 	}
 	changes := m.planChangesSinceReviewed(f)
 	if changes == nil || len(changes.Changes) == 0 {
