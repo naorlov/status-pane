@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"pitwall/internal/plans"
@@ -56,16 +57,52 @@ func File(planFile string) string { return plans.RoundsFile(planFile) }
 // AnsweredFile is where the agent marks a plan comment answered, by adding its number on a line of its own.
 func AnsweredFile(statusFile string) string { return state.WithSuffix(statusFile, ".plan.answered") }
 
+type cachedRounds struct {
+	size    int64
+	modTime time.Time
+	rounds  Rounds
+}
+
+// The rounds files last read, by path: the pane reads the plan's every frame, and a long review's
+// file takes milliseconds to decode.
+var (
+	roundsCache   = map[string]cachedRounds{}
+	roundsCacheMu sync.Mutex
+)
+
 // Read is the plan's rounds, none when it has no rounds file.
 func Read(planFile string) Rounds {
+	path := File(planFile)
+	info, err := os.Stat(path)
+	if err != nil {
+		return Rounds{}
+	}
+	roundsCacheMu.Lock()
+	cached, ok := roundsCache[path]
+	roundsCacheMu.Unlock()
+	if !ok || cached.size != info.Size() || !cached.modTime.Equal(info.ModTime()) {
+		cached = cachedRounds{info.Size(), info.ModTime(), decode(path)}
+		roundsCacheMu.Lock()
+		roundsCache[path] = cached
+		roundsCacheMu.Unlock()
+	}
+	// The caller's copy: Advance, Queue and the review of a change edit the rounds they are given.
+	found := Rounds{Rounds: slices.Clone(cached.rounds.Rounds)}
+	if reviewed := cached.rounds.Reviewed; reviewed != nil {
+		found.Reviewed = &PlanVersion{reviewed.Text, reviewed.Time}
+	}
+	return found
+}
+
+func decode(path string) Rounds {
 	var found Rounds
-	if data, err := os.ReadFile(File(planFile)); err == nil {
+	if data, err := os.ReadFile(path); err == nil {
 		json.Unmarshal(data, &found)
 		// Written before the reviewed version replaced the last read one.
 		var older struct {
 			LastRead *PlanVersion `json:"lastRead"`
 		}
-		if json.Unmarshal(data, &older); found.Reviewed == nil {
+		if found.Reviewed == nil && json.Unmarshal(data, &older) == nil {
 			found.Reviewed = older.LastRead
 		}
 	}
