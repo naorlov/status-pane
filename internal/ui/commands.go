@@ -204,6 +204,7 @@ var HelpText = []string{
 	"When {agent} writes a plan for review, it shows here in place of the status: ↑↓ pick a line, and what you type is a comment on it. Comments go to {agent} one at a time, and the plan updates as {agent} answers, the lines changed marked until Ctrl+Y marks each reviewed; the plan holds still while you type. Ctrl+D shows what each comment changed. /approve hands the plan back to be implemented.",
 	"+ New plan in the list of plans, or /new-plan, opens a draft to write your thoughts for a plan in, saved as you type; Esc leaves the text for the commands, and Ctrl+A or /ready hands it to {agent} to make a plan of.",
 	"Later holds ideas put off for later in this repo, as a list saved as you type: Enter starts the next idea, Tab makes a line a detail of the one above, Shift+← folds an idea's details and Shift+→ opens them, and Ctrl+A moves the idea at the caret into a new draft, or a stashed plan back under review. Ctrl+R or Esc goes to the input line for requests and commands. /stash in a draft puts it there, and /stash on a plan sets it aside there, whole.",
+	"When the pane started Claude itself, the Claude tab shows Claude's own screen, read-only; while Claude waits for a key, Ctrl+T goes there and keys go to Claude, and Ctrl+K there hands it every key until Ctrl+K again. Requests are typed into Claude's input. Ctrl+C twice ends Claude and the pane.",
 	"Typing / lists the commands. /shortcuts lists the keys.",
 }
 
@@ -226,7 +227,8 @@ var ShortcutsText = []string{
 	"Shift+←→    in a plan, fold or open a changed line, then its section",
 	"Shift+←→    in Later, fold or open the details of the idea at the caret; Ctrl+O all of them",
 	"In a draft  Ctrl+←→ a word, Home/End, Ctrl+W/Ctrl+K delete, Tab/Shift+Tab indent an item, Esc to the commands",
-	"Ctrl+T      the next tab: Status, Plan, Changes, Later; Ctrl+Shift+T the one before; or ↑ from the first line, then ←→",
+	"Ctrl+T      the next tab: Status, Plan, Changes, Later, Claude; Ctrl+Shift+T the one before; or ↑ from the first line, then ←→",
+	"Ctrl+K      in the Claude tab, every key to Claude, and back",
 	"Ctrl+R      switch the tab between selecting lines and typing requests; in Later, between the list and the input line",
 	"Ctrl+↑↓     earlier requests, in either mode; ↑↓ too while typing; /history lists them",
 	"Ctrl+F      the file list beside a diff, or the list of plans beside a plan, and back; ← and → too",

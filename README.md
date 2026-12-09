@@ -16,7 +16,7 @@ contradicts itself.
 <sub>The recording replays a scripted session; run `vhs demo/demo.tape` ([vhs](https://github.com/charmbracelet/vhs)) to regenerate it.</sub>
 
 Works today with Claude Code, in any terminal multiplexer (tmux, Rex, a second terminal
-window). Building it needs Go 1.26 or newer, and the install script needs `python3`, which macOS
+window), or with Claude Code running inside the pane. Building it needs Go 1.26 or newer, and the install script needs `python3`, which macOS
 ships. MIT licensed.
 
 ## Install
@@ -48,7 +48,28 @@ prompt. See [Kimi Code](#kimi-code) for what differs from Claude Code.
 Then ask the agent to "watch the status" and open the pane beside it, for example
 `tmux split-window -h pitwall <session id>`. With no session ID, inside Rex the viewer follows
 the Claude Code or Kimi Code running in another pane of its tab, or else of its Rex session (of several, the one whose
-status was written last); otherwise it follows the most recently updated status file.
+status was written last), and in tmux the Claude Code running in another pane of its window.
+
+## Claude Code inside the pane
+
+With no Claude session beside it, `pitwall` starts Claude Code itself, in the working directory,
+so one command in any terminal, such as an editor's, gives the whole setup. `pitwall --resume`
+starts it on the directory's last session instead. Claude runs as itself, in a pseudo-terminal the
+pane owns: its login, settings, hooks and plugins work as usual. It ends with the pane, and the pane
+with it; Ctrl+C twice ends both. Without `claude` on the PATH, `pitwall` follows the most recently
+updated status file, as before.
+
+The Claude tab, or `/claude`, shows Claude Code's own screen: its answers, its questions and its
+permission prompts. It is read-only; what you type goes to the input line. When Claude waits for a
+key, on a question or a permission prompt, the top line and Waiting on you say so and Ctrl+T goes to
+the Claude tab, where keys go to Claude until it moves on. Ctrl+K in the tab hands every key to
+Claude, for anything the pane doesn't cover, until Ctrl+K again.
+
+The pane types each request into Claude's own input, as one pasted message, rather than leaving it
+in the inbox for the plugin or `pitwall inbox-wait`: Claude Code queues a message typed while it
+works, so nothing waits for its turn to end. Requests wait while Claude waits for a key or has the
+keys after Ctrl+K. `/dev-update` hands the same Claude to the restarted pane; its screen comes back
+as Claude draws it again.
 
 ## Selecting items in the status
 
