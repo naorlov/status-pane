@@ -35,6 +35,9 @@ const tickInterval = 500 * time.Millisecond
 
 type tickMsg time.Time
 
+// scrolledMsg draws one frame for the wheel steps queued since the last frame.
+type scrolledMsg struct{}
+
 func tick() tea.Cmd {
 	return tea.Tick(tickInterval, func(t time.Time) tea.Msg { return tickMsg(t) })
 }
@@ -161,8 +164,10 @@ type Model struct {
 	graph       changes.CommitGraph
 	openedDiffs map[changes.OpenedChange]openedDiff
 
-	frame   frame
-	profile frameProfile
+	frame frame
+	// A wheel step has scrolled since the last frame, which a scrolledMsg will draw.
+	scrollFramePending bool
+	profile            frameProfile
 }
 
 type cachedFileDiff struct {
@@ -289,6 +294,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.press(Key{Name: " ", Text: " "})
 			}
 		}
+	case tea.MouseWheelMsg:
+		m.mouse(msg)
+		// A wheel sends steps faster than a frame is made, so the frame waits for the steps already sent.
+		if !m.scrollFramePending {
+			m.scrollFramePending = true
+			return m, func() tea.Msg { return scrolledMsg{} }
+		}
+		return m, nil
+	case scrolledMsg:
+		m.scrollFramePending = false
 	case tea.MouseMsg:
 		m.mouse(msg)
 	case DevUpdateMsg:

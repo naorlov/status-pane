@@ -31,6 +31,7 @@ func BenchmarkPlanScroll(b *testing.B) {
 		}
 		start := time.Now()
 		m.Update(tea.MouseWheelMsg{Button: button, X: 40, Y: 20})
+		m.Update(scrolledMsg{})
 		m.View()
 		if d := time.Since(start); d > 50*time.Millisecond {
 			b.Logf("frame %d took %v", i, d)
