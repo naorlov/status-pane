@@ -160,12 +160,12 @@ func TestAPaneFollowingAClaudeElsewhereHasNoClaudeTab(t *testing.T) {
 	}
 }
 
-func TestClaudesTerminalIsAsBigAsTheTabsBody(t *testing.T) {
+func TestClaudesTerminalIsAsBigAsTheInsideOfItsBorder(t *testing.T) {
 	p := newParallelTestPane(t)
 	p.WriteSteps(1, "")
 	p.OpenWithClaude(`trap 'clear; stty size' WINCH; stty size; while :; do sleep 0.05; done`)
 	p.Press("C-S-t")
-	p.WaitFor(contains(fmt.Sprintf("%d %d", p.model.frame.claudeHeight, testWidth)))
+	p.WaitFor(contains(fmt.Sprintf("%d %d", p.model.frame.claudeHeight, testWidth-2)))
 	if p.model.frame.claudeHeight < testHeight-8 || p.model.frame.claudeHeight >= testHeight {
 		t.Fatalf("Claude's terminal has %d rows in a pane of %d", p.model.frame.claudeHeight, testHeight)
 	}
@@ -223,7 +223,7 @@ func TestSlashClaudeOpensTheTabWhereCtrlKHandsEveryKeyToClaudeUntilCtrlKAgain(t 
 	}
 	p.Press("C-k")
 	p.WaitFor(contains("Ctrl+K gives them back"))
-	if screen := p.model.frame.screen; !p.model.frame.cursorShown || screen.CursorY != 3 || screen.CursorX != 0 {
+	if screen := p.model.frame.screen; !p.model.frame.cursorShown || screen.CursorY != 4 || screen.CursorX != 1 {
 		t.Fatalf("the cursor isn't Claude's, at the top left of its screen: %v at %d, %d", p.model.frame.cursorShown, screen.CursorY, screen.CursorX)
 	}
 	p.Press("a", "C-t", "C-c")

@@ -86,13 +86,26 @@ func (m *Model) typeQueuedRequests() {
 	}
 }
 
-// drawClaude draws Claude's screen in rows of the frame from top, giving its terminal that size.
+// claudeSize is the size of Claude's terminal inside a border rows high and the pane's width wide.
+func (m *Model) claudeSize(rows int) (width, height int) {
+	return max(m.width-2, 1), max(rows-2, 1)
+}
+
+// drawClaude draws Claude's screen in a border in rows of the frame from top, giving its terminal
+// the size inside the border.
 func (m *Model) drawClaude(f *frame, top, rows int) {
-	f.claudeHeight = max(rows, 1)
+	width, height := m.claudeSize(rows)
+	f.claudeHeight = height
 	m.claudeSized = true
-	m.claude.Resize(m.width, f.claudeHeight)
-	for y := range f.claudeHeight {
-		for x := 0; x < m.width; x++ {
+	m.claude.Resize(width, height)
+	f.screen.AddStr(top, 0, "╭"+strings.Repeat("─", width)+"╮", Dim)
+	for y := range height {
+		f.screen.AddStr(top+1+y, 0, "│", Dim)
+		f.screen.AddStr(top+1+y, width+1, "│", Dim)
+	}
+	f.screen.AddStr(top+1+height, 0, "╰"+strings.Repeat("─", width)+"╯", Dim)
+	for y := range height {
+		for x := 0; x < width; x++ {
 			c := m.claude.CellAt(x, y)
 			if c == nil || c.Width == 0 {
 				continue
@@ -101,7 +114,7 @@ func (m *Model) drawClaude(f *frame, top, rows int) {
 			if !c.Style.IsZero() {
 				sgr = c.Style.String()
 			}
-			f.screen.SetCell(top+y, x, cmp.Or(c.Content, " "), c.Width, sgr)
+			f.screen.SetCell(top+1+y, 1+x, cmp.Or(c.Content, " "), c.Width, sgr)
 			x += c.Width - 1
 		}
 	}

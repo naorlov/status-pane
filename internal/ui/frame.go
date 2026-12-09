@@ -801,7 +801,7 @@ func (m *Model) render() {
 		m.drawClaude(&f, len(headerRows), height-len(bottom)-len(headerRows))
 	} else if m.claude != nil && !m.claudeSized {
 		// Claude draws its first screen near the size the tab will give it, not at the 80 by 24 it starts with.
-		m.claude.Resize(m.width, height-len(bottom)-len(headerRows))
+		m.claude.Resize(m.claudeSize(height - len(bottom) - len(headerRows)))
 	}
 	f.body = body
 	listHidden := f.left == 0 && !f.fileListCoversBody && !f.planListCoversBody
@@ -882,7 +882,7 @@ func (m *Model) render() {
 	if m.keysGoToClaude() {
 		x, y, hidden := m.claude.Cursor()
 		f.cursorShown = !hidden
-		screen.Move(len(headerRows)+y, x)
+		screen.Move(len(headerRows)+1+y, 1+x)
 	}
 	f.links = showLinks(screen, pieces, height-len(bottom))
 	m.frame = f
