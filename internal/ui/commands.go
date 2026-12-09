@@ -196,7 +196,7 @@ func TogglePause(pauseFile string, line *InputLine, typed string) {
 var HelpText = []string{
 	"This pane shows the session's status: its goal, what waits on you, and its steps. A line typed here and sent with Enter waits for {agent}, who takes it when its turn ends.",
 	"@N names item N, so the request keeps meaning it after the plan changes. Tab answers a question under Waiting on you.",
-	"When {agent} writes a plan for review, it shows here in place of the status: ↑↓ pick a line, and what you type is a comment on it. Comments go to {agent} one at a time, and each answer shows as it lands, the lines changed marked until Ctrl+Y marks each reviewed; the plan holds still while you type. Ctrl+D shows what each comment changed. /approve hands the plan back to be implemented.",
+	"When {agent} writes a plan for review, it shows here in place of the status: ↑↓ pick a line, and what you type is a comment on it. Comments go to {agent} one at a time, and the plan updates as {agent} answers, the lines changed marked until Ctrl+Y marks each reviewed; the plan holds still while you type. Ctrl+D shows what each comment changed. /approve hands the plan back to be implemented.",
 	"+ New plan in the list of plans, or /new-plan, opens a draft to write your thoughts for a plan in, saved as you type; Esc leaves the text for the commands, and Ctrl+A or /ready hands it to {agent} to make a plan of.",
 	"Later holds ideas put off for later in this repo, as a list saved as you type: Enter starts the next idea, Tab makes a line a detail of the one above, and Ctrl+A moves the idea at the caret into a new draft, or a stashed plan back under review. Ctrl+R or Esc goes to the input line for requests and commands. /stash in a draft puts it there, and /stash on a plan sets it aside there, whole.",
 	"Typing / lists the commands. /shortcuts lists the keys.",
@@ -218,7 +218,7 @@ var ShortcutsText = []string{
 	"Ctrl+D      in a plan you commented on, what each comment changed; again, the plan",
 	"Ctrl+Y      in a plan, mark the changed line as reviewed and go to the next",
 	"Ctrl+Shift+Y in a plan, mark every changed line reviewed, as /review-all does",
-	"Shift+←→    in a plan, fold or open a changed line's change, before its section",
+	"Shift+←→    in a plan, fold or open a changed line, then its section",
 	"In a draft  Ctrl+←→ a word, Home/End, Ctrl+W/Ctrl+K delete, Tab/Shift+Tab indent an item, Esc to the commands",
 	"Ctrl+T      the next tab: Status, Plan, Changes, Later; or ↑ from the first line, then ←→",
 	"Ctrl+R      switch the tab between selecting lines and typing requests; in Later, between the list and the input line",

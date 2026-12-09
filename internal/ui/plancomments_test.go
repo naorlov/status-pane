@@ -109,7 +109,7 @@ func TestThePlanHoldsWhileYouTypeAndShowsTheLatestOnceTheLineIsSent(t *testing.T
 	p.Press("Down", "Down")
 	p.Type("why apart")
 	p.Write(p.SessionFile(".plan"), answeredPlan)
-	text := p.WaitFor(contains("A newer version waits until you send the line"))
+	text := p.WaitFor(contains("Changed since: send or clear the line to see it"))
 	if strings.Contains(text, "status file.") || !strings.Contains(text, "Name of the file") {
 		t.Fatalf("the plan changed while a comment was typed:\n%s", text)
 	}
@@ -131,12 +131,12 @@ func TestEmptyingTheLineShowsTheLatestVersion(t *testing.T) {
 	p.Press("Down", "Down")
 	p.Type("wh")
 	p.Write(p.SessionFile(".plan"), answeredPlan)
-	p.WaitFor(contains("A newer version waits until you send the line"))
+	p.WaitFor(contains("Changed since: send or clear the line to see it"))
 	p.Press("BSpace", "BSpace")
 	p.WaitFor(contains("status file."))
 }
 
-func TestCtrlShiftYMakesThePlanAsItIsTheStartingPoint(t *testing.T) {
+func TestCtrlShiftYMarksEveryChangedLineReviewed(t *testing.T) {
 	p := paneWithAnAnsweredComment(t)
 	p.WaitFor(contains("Your 1 comment changed 2 lines"))
 	p.Press("C-S-y")
@@ -204,7 +204,7 @@ func TestApprovingAnOlderVersionShowsTheLatestFirstAndEnterApprovesIt(t *testing
 	p := paneWithPlan(t)
 	p.Press("C-a")
 	p.Write(p.SessionFile(".plan"), answeredPlan)
-	p.WaitFor(contains("A newer version waits until you send the line"))
+	p.WaitFor(contains("Changed since: send or clear the line to see it"))
 	p.Press("Enter")
 	p.WaitFor(contains("status file."))
 	if exists(p.SessionFile(".plan.1.approved")) {

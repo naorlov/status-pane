@@ -57,7 +57,7 @@ func (m *Model) press(key Key) {
 	case key.Is("ctrl+o") && f.document != nil:
 		// Every section open if any is folded, else every section but the first folded.
 		anyFolded := slices.ContainsFunc(items, func(item string) bool { return m.foldedSections[item] }) || len(m.foldedChanges) > 0
-		m.foldEveryChange(!anyFolded)
+		m.setEveryChangeFolded(!anyFolded)
 		if anyFolded {
 			for _, item := range items {
 				delete(m.foldedSections, item)
@@ -309,8 +309,8 @@ func (m *Model) press(key Key) {
 		m.scrollToSelection = true
 	case f.selecting && len(items) > 0 && m.line.Draft == "" && key.Is("right", "shift+right"):
 		// A folded section opens before a folded change in it.
-		if item := items[min(m.selected, len(items)-1)]; !m.foldedSections[item] && m.foldedChangeSelected() != "" {
-			delete(m.foldedChanges, m.foldedChangeSelected())
+		if item := items[min(m.selected, len(items)-1)]; !m.foldedSections[item] && m.selectedFoldedChangeKey() != "" {
+			delete(m.foldedChanges, m.selectedFoldedChangeKey())
 		}
 		delete(m.foldedSections, items[min(m.selected, len(items)-1)])
 		if tab == "Replies" {

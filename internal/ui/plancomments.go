@@ -217,7 +217,7 @@ func (m *Model) roundsHeaderParts(f *frame) []string {
 	}
 	var waiting []string
 	if m.readingOlderVersion(f) {
-		waiting = []string{"A newer version waits until you send the line"}
+		waiting = []string{"Changed since: send or clear the line to see it"}
 	}
 	changes := m.planChangesSinceReviewed(f)
 	if changes == nil || len(changes.Changes) == 0 {
@@ -264,8 +264,8 @@ func (m *Model) changeToFold() string {
 	return changeFoldKey(*change)
 }
 
-// foldedChangeSelected is the fold key of the folded change on the line selected, if there is one.
-func (m *Model) foldedChangeSelected() string {
+// selectedFoldedChangeKey is the fold key of the folded change on the line selected, if there is one.
+func (m *Model) selectedFoldedChangeKey() string {
 	f := &m.frame
 	if after, ok := f.plan.FoldedRemovedRuns[m.selected]; ok && f.selecting {
 		return changeFoldKey(rounds.LineChange{Kind: rounds.Removed, AfterLine: after})
@@ -287,10 +287,10 @@ func (m *Model) foldChange(key string) {
 	m.scrollToSelection = true
 }
 
-// foldEveryChange folds every change in the plan under review, or opens them all.
-func (m *Model) foldEveryChange(fold bool) {
+// setEveryChangeFolded folds every change in the plan under review, or opens them all when folded is false.
+func (m *Model) setEveryChangeFolded(folded bool) {
 	clear(m.foldedChanges)
-	if changes := m.frame.planChanges; fold && changes != nil && !changes.IsRewrite() {
+	if changes := m.frame.planChanges; folded && changes != nil && !changes.IsRewrite() {
 		for _, change := range changes.Changes {
 			if change.Kind != rounds.Added {
 				m.foldedChanges[changeFoldKey(change)] = true

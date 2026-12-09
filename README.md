@@ -194,7 +194,7 @@ the open comments, and says how to approve.
 Comments on a plan under review go to the agent one at a time, in the order you wrote them, so each change
 to the plan belongs to one comment. The pane keeps the comments waiting their turn, `▶` under their lines,
 and hands over the next only once the agent has marked the last one answered; a request that isn't about a
-line of the plan goes at once. The Plan tab shows the plan as it is, so each answer shows as it lands: every line
+line of the plan goes at once. The Plan tab shows the plan as it is, so the plan updates as the agent answers: every line
 changed since the plan as it was before your first comment has a bar in the margin, its changed words on
 green, and the lines removed show where they were, red and struck through: "Your 7 comments changed 9 lines".
 A line that only moved isn't a change. While the input line has text, the plan holds still, so a comment is
