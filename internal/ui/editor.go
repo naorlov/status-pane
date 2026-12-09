@@ -17,7 +17,6 @@ const (
 	NoRepliesText       = "No replies yet. A question typed here that only asks for information gets its reply in this tab."
 	NewPlanPrompt       = "Enter or → opens a new draft: write down your thoughts for a plan, then hand them to {agent} to make one."
 	EmptyDraftHint      = "Write your thoughts here; they are saved as you type. Ctrl+A or /ready hands them to {agent} to make a plan of; after Esc, /stash puts them in the Later list and /discard throws them away."
-	listMarkerGroup     = 2
 )
 
 // wrapSpans are where text breaks into rows, as rune offsets that cover it: at the last space that
@@ -52,14 +51,20 @@ func wrapSpans(text []rune, firstWidth, restWidth int) [][2]int {
 }
 
 // editorTextIndents are where a draft line's text starts on its first row and on the rows it wraps
-// onto: a list item's under its text, an indented paragraph's at its indent.
-func editorTextIndents(source string) (int, int) {
+// onto: a list item's under its text, an indented paragraph's at its indent. drawnAsSource is for the
+// caret's line, drawn as its source, where a task's checkbox takes its four columns; drawn as
+// Markdown, the checkbox is one mark in the bullet's place.
+func editorTextIndents(source string, drawnAsSource bool) (int, int) {
 	first := 2
 	if plans.HeadingPattern.MatchString(source) {
 		first = 0
 	}
-	if item := plans.ListItemStartPattern.FindStringIndex(source); item != nil {
-		return first, first + len([]rune(source[:item[1]]))
+	if item := plans.ListItemStartPattern.FindStringSubmatchIndex(source); item != nil {
+		end := item[1]
+		if checkbox := item[10]; !drawnAsSource && checkbox >= 0 {
+			end = checkbox
+		}
+		return first, first + len([]rune(source[:end]))
 	}
 	if strings.TrimSpace(source) == "" {
 		return first, first
@@ -194,7 +199,7 @@ func (e *MarkdownEditor) inCode(index int) bool {
 }
 
 func (e *MarkdownEditor) rowSpans(index, width int) [][2]int {
-	first, rest := editorTextIndents(e.Lines[index])
+	first, rest := editorTextIndents(e.Lines[index], true)
 	return wrapSpans([]rune(e.Lines[index]), width-first, width-rest)
 }
 
@@ -210,7 +215,7 @@ func (e *MarkdownEditor) caretLineRows(width int) ([][2]int, int) {
 
 func (e *MarkdownEditor) caretScreenColumn(width int) int {
 	spans, row := e.caretLineRows(width)
-	first, rest := editorTextIndents(e.Lines[e.CaretLine])
+	first, rest := editorTextIndents(e.Lines[e.CaretLine], true)
 	indent := first
 	if row > 0 {
 		indent = rest
@@ -227,7 +232,7 @@ func (e *MarkdownEditor) PlaceCaret(index, row, column, width int) {
 		row = len(spans) + max(row, -len(spans))
 	}
 	start, end := spans[row][0], spans[row][1]
-	first, rest := editorTextIndents(e.Lines[index])
+	first, rest := editorTextIndents(e.Lines[index], true)
 	if row > 0 {
 		first = rest
 	}
@@ -249,7 +254,7 @@ func (e *MarkdownEditor) Layout(width int, titlePrefix string) EditorLayout {
 	for index, source := range e.Lines {
 		inCode := e.inCode(index)
 		if index == e.CaretLine && e.HasFocus {
-			first, rest := editorTextIndents(source)
+			first, rest := editorTextIndents(source, true)
 			attrs := caretLineAttrs(source, inCode)
 			runes := []rune(source)
 			spans, rowInLine := e.caretLineRows(width)
@@ -299,12 +304,7 @@ func (e *MarkdownEditor) Layout(width int, titlePrefix string) EditorLayout {
 				text = titlePrefix + text
 			}
 			// Wrapped as the caret's line is, so a line keeps its shape when the caret comes to it.
-			rest := leadingSpaces(text)
-			if plans.ListItemPattern.MatchString(source) {
-				rest += 2
-			} else if item := plans.ListItemStartPattern.FindStringSubmatch(source); item != nil {
-				rest += runeCount(item[listMarkerGroup]) + 1
-			}
+			_, rest := editorTextIndents(source, false)
 			indent := strings.Repeat(" ", rest)
 			parts := Wrap(text, width, indent)
 			if len(parts) == 0 {

@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"pitwall/internal/plans"
 )
 
 // The cases are the Python viewer's DraftEditor after random keys on a few seed drafts, at random widths.
@@ -215,5 +217,72 @@ func TestAWrappedDetailKeepsItsIndentWhenTheCaretMovesOntoIt(t *testing.T) {
 	}
 	if on, off := detailRowsWithCaretOn(detail), detailRowsWithCaretOn(0); !slices.Equal(on, off) {
 		t.Errorf("with the caret on the detail:\n%q\nwith it elsewhere:\n%q", on, off)
+	}
+}
+
+// A line's rows after the first start at one column whether the caret is on the line or not, so
+// the line keeps its shape when the caret comes to it, but for a task's checkbox, four columns of
+// source that are drawn as one mark. The lines are those of the recorded cases.
+func TestEveryEditorLineWrapsAtTheSameColumnWithTheCaretOnItAndOff(t *testing.T) {
+	var cases []struct {
+		Width int
+		Lines []string
+	}
+	for _, file := range []string{"testdata/draft_editor.json", "testdata/ideas_editor.json"} {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var more []struct {
+			Width int
+			Lines []string
+		}
+		if err := json.Unmarshal(data, &more); err != nil {
+			t.Fatal(err)
+		}
+		cases = append(cases, more...)
+	}
+	continuationColumns := func(layout EditorLayout, line int) []int {
+		var columns []int
+		first := true
+		for row, of := range layout.LineOfRow {
+			if of != line {
+				continue
+			}
+			if !first {
+				// Under the caret a row can start with a space of the source, so its runs say where it starts.
+				column := leadingSpaces(layout.Rows[row].Text)
+				if runs := layout.CaretLineRuns[row]; len(runs) > 0 {
+					column = runs[0].Column
+				}
+				columns = append(columns, column)
+			}
+			first = false
+		}
+		return columns
+	}
+	for n, c := range cases {
+		for _, width := range []int{c.Width, 10, 14, 20} {
+			editor := &MarkdownEditor{Lines: c.Lines, GoalColumn: -1}
+			for index, source := range c.Lines {
+				if editor.inCode(index) || plans.FencePattern.MatchString(source) {
+					continue
+				}
+				editor.HasFocus = false
+				off := continuationColumns(editor.Layout(width, ""), index)
+				editor.HasFocus, editor.CaretLine, editor.CaretColumn = true, index, 0
+				on := continuationColumns(editor.Layout(width, ""), index)
+				if len(off) == 0 || len(on) == 0 {
+					continue
+				}
+				want := off[0]
+				if item := plans.ListItemStartPattern.FindStringSubmatch(source); item != nil && item[5] != "" {
+					want += len(item[5])
+				}
+				if on[0] != want {
+					t.Errorf("case %d width %d line %q: wraps at column %d, %d under the caret", n, width, source, off[0], on[0])
+				}
+			}
+		}
 	}
 }
