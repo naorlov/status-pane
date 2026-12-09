@@ -161,7 +161,8 @@ type Model struct {
 	graph       changes.CommitGraph
 	openedDiffs map[changes.OpenedChange]openedDiff
 
-	frame frame
+	frame   frame
+	profile frameProfile
 }
 
 type cachedFileDiff struct {
@@ -253,6 +254,7 @@ func (m *Model) Init() tea.Cmd {
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m.profile.begin(msg, profileFile(m.path))
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -334,7 +336,10 @@ func keyOf(msg tea.KeyPressMsg) Key {
 }
 
 func (m *Model) View() tea.View {
+	defer m.profile.write()
+	endView := m.profile.part("view")
 	view := tea.NewView(m.frame.screen.Render())
+	endView()
 	view.AltScreen = true
 	view.MouseMode = tea.MouseModeCellMotion
 	view.WindowTitle = m.title

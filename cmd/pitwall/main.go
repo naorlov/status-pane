@@ -5,6 +5,8 @@ import (
 	"cmp"
 	"fmt"
 	"io"
+	"net/http"
+	_ "net/http/pprof"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -145,6 +147,10 @@ func view(sessionID string, resume bool) int {
 		model = ui.NewWithClaude(path, claude)
 	} else {
 		model = ui.New(path)
+	}
+	// PITWALL_PPROF=localhost:6060 serves Go's profiles, for `go tool pprof http://localhost:6060/debug/pprof/profile`.
+	if address := os.Getenv("PITWALL_PPROF"); address != "" {
+		go http.ListenAndServe(address, nil)
 	}
 	program := tea.NewProgram(model)
 	signals := make(chan os.Signal, 1)

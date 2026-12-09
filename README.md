@@ -113,6 +113,15 @@ starts: `questions` (the default), `all` or `off`.
 
 A pane exits when its terminal closes, even where the hangup signal is ignored.
 
+## Profiling
+
+The pane writes a line per frame to `<session id>.profile`, beside the status file: when the frame
+started, what it was for (a key, a wheel step, the half-second tick), and how long it took in all
+and in each part, such as reading the status, the plan's files, wrapping the text and drawing it.
+Past 4 MB the file moves to `.profile.old`. `PITWALL_PROFILE` names another file, or `off` stops
+it. `PITWALL_PPROF=localhost:6060` also serves Go's profiles there, for
+`go tool pprof http://localhost:6060/debug/pprof/profile?seconds=10`.
+
 ## Replies
 
 A request that only asks for information, such as why the tests are slow, gets its reply in the

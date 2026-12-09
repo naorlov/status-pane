@@ -221,6 +221,8 @@ func chunks(text string, width int) []string {
 
 // render works out and draws the frame: the status read again, the rows, the boxes and the cursor.
 func (m *Model) render() {
+	defer m.profile.part("render")()
+	endPart := m.profile.part("agents")
 	m.agent.Read()
 	if id := m.agent.SessionID(); id != m.sessionID() {
 		m.openSession(state.StatusFile(id))
@@ -229,7 +231,11 @@ func (m *Model) render() {
 		m.keysHandedToClaude = false
 	}
 	m.typeQueuedRequests()
+	endPart()
+	endPart = m.profile.part("transcript")
 	m.title = m.sessionReader.Read()
+	endPart()
+	endPart = m.profile.part("status")
 	height, width := m.height, UsableWidth(m.width)
 	agentName := m.agent.AgentName()
 	f := frame{screen: NewScreen(m.width, m.height), numbered: strings.Contains(m.line.Draft, "@")}
@@ -262,6 +268,8 @@ func (m *Model) render() {
 		}
 	}
 	m.planWasUnderReview = f.planUnderReview
+	endPart()
+	endPart = m.profile.part("plan-files")
 	if f.planUnderReview {
 		f.planRounds = m.handOverPlanComments(f.planFile)
 	}
@@ -294,6 +302,8 @@ func (m *Model) render() {
 		text := strings.Join(headings, "\n")
 		f.document = &text
 	}
+	endPart()
+	endPart = m.profile.part("changes")
 	// Read in the background, so a slow git never holds up a key; the first read starts with the pane.
 	// Read again while the session's directory isn't known, which /stash needs, and while the Later tab follows it.
 	if m.tab == "Changes" || m.tab == "Later" || !sessionChanges.HasRead || sessionChanges.FirstCwd == "" {
@@ -301,6 +311,8 @@ func (m *Model) render() {
 		sessionChanges = m.changes.Snapshot()
 	}
 	m.readChangesFiles(&f, sessionChanges)
+	endPart()
+	endPart = m.profile.part("document")
 	if m.tab == "Changes" {
 		document := m.changesDocument(&f, sessionChanges, width)
 		f.document, f.changeLines = &document.Text, document.Lines
@@ -533,7 +545,11 @@ func (m *Model) render() {
 		lines = f.render.Rows
 		f.numberedItems = f.render.NumberedItems
 	}
+	endPart()
+	endPart = m.profile.part("wrap")
 	body := Wrapped(lines, width-f.left-LabelGutterWidth, &f.sources)
+	endPart()
+	endPart = m.profile.part("layout")
 	f.editorWidth = max(width-f.left-LabelGutterWidth-1, 8)
 	var layout EditorLayout
 	f.typingInDraft = m.editor != nil && m.editor.HasFocus && !m.planListFocused && !m.tabsFocused
@@ -796,9 +812,14 @@ func (m *Model) render() {
 	if tab == "Changes" && m.changesScope == changes.ScopeCommits && m.openedChange == nil {
 		options.UniquePrefixLengths = m.graph.UniquePrefixLengths
 	}
+	endPart()
+	endPart = m.profile.part("draw")
 	f.shown = Draw(screen, drawnBody, bottom, m.scroll, headerRows, options)
+	endPart()
 	if tab == "Claude" {
+		endPart = m.profile.part("claude")
 		m.drawClaude(&f, len(headerRows), height-len(bottom)-len(headerRows))
+		endPart()
 	} else if m.claude != nil && !m.claudeSized {
 		// Claude draws its first screen near the size the tab will give it, not at the 80 by 24 it starts with.
 		m.claude.Resize(m.claudeSize(height - len(bottom) - len(headerRows)))
