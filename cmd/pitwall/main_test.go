@@ -67,7 +67,7 @@ func TestANewClaudeGetsASessionIDOfItsOwnAndToldThePanePastesRequests(t *testing
 
 func TestResumingStartsClaudeOnTheDirectorysLastSession(t *testing.T) {
 	home := testHome(t)
-	transcript := filepath.Join(home, ".claude", "projects", strings.ReplaceAll(home, "/", "-"), "earlier-session.jsonl")
+	transcript := filepath.Join(home, ".claude", "projects", regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(home, "-"), "earlier-session.jsonl")
 	os.MkdirAll(filepath.Dir(transcript), 0o755)
 	os.WriteFile(transcript, []byte("{}\n"), 0o644)
 	program, record := fakeClaude(t)
