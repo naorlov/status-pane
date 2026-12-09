@@ -46,9 +46,10 @@ word, so the agreed steps survive a restart.
 A request that only asks for information, such as why the tests are slow, gets its reply in
 `<session id>.replies.md`, beside the status file, not in the steps. Add each reply at the end of
 that file as a `## ` line with the question, in your words and without its `@N`, and the reply under
-it, one line per paragraph; never rewrite an earlier one. The pane pops the newest up as a card until
-the user dismisses it, and keeps them all in its Replies tab. Say the reply in a sentence or two in
-the chat as well.
+it; never rewrite an earlier one. Give the full answer there, as you would answer in the chat: the
+answer first, in plain words, then what supports it, as Markdown with a blank line between
+paragraphs. The pane pops the newest up as a card until the user dismisses it, and keeps them all in
+its Replies tab. In the chat, say only the answer, in a sentence or two.
 
 When the user asks for a plan to review, or a design should be agreed before you build it, write
 it as markdown, ADR-like (context, decision, consequences), to `~/.local/state/pitwall/<session id>.plan`,
