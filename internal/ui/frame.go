@@ -226,7 +226,7 @@ func (m *Model) render() {
 		m.openSession(state.StatusFile(id))
 	}
 	if m.tab != "Claude" {
-		m.keysToClaude = false
+		m.keysHandedToClaude = false
 	}
 	m.typeQueuedRequests()
 	m.title = m.sessionTitle.Read()

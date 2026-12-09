@@ -4,25 +4,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"pitwall/internal/state"
 )
-
-var notInProjectDirName = regexp.MustCompile(`[^A-Za-z0-9]`)
-
-// LastClaudeSessionIn is the Claude Code session last written to in dir, which `claude --continue`
-// would resume: Claude Code keeps a directory's transcripts in a folder named after its path.
-func LastClaudeSessionIn(dir string) string {
-	project := notInProjectDirName.ReplaceAllString(dir, "-")
-	latest := lastWritten(globIn(filepath.Join(ClaudeProjectsDir(), project), "*.jsonl"))
-	if latest == "" {
-		return ""
-	}
-	return strings.TrimSuffix(filepath.Base(latest), ".jsonl")
-}
 
 // TmuxAgentSessionID is the session of the Claude Code running in another pane of this pane's tmux
 // window, of several the one whose status was written last; "" outside tmux or when there is none.

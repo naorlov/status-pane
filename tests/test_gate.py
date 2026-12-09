@@ -135,7 +135,7 @@ def test_in_a_claude_the_pane_types_requests_into_the_gate_leaves_the_inbox_and_
     status_file(home).write_text(FINISHED_STATUS)
     status_file(home).with_suffix(".inbox").write_text("also parse dates\n")
     transcript = claude_transcript(home, ("Write", {"file_path": str(status_file(home))}))
-    reason = claude_block_reason(run_gate(home, {"transcript_path": str(transcript)}, extra_env={"PITWALL_PANE_TYPES_REQUESTS": "1"}))
+    reason = claude_block_reason(run_gate(home, {"transcript_path": str(transcript)}, extra_env={"PITWALL_PANE_PASTES_REQUESTS": "1"}))
     assert reason == ""
     assert status_file(home).with_suffix(".inbox").read_text() == "also parse dates\n"
 
@@ -266,7 +266,7 @@ def test_the_inbox_waiter_prints_the_requests_once_some_are_queued_and_empties_t
 def test_in_a_claude_the_pane_types_requests_into_the_inbox_waiter_ends_at_once_and_leaves_the_inbox(home: Path) -> None:
     status_file(home).write_text(FINISHED_STATUS)
     status_file(home).with_suffix(".inbox").write_text("also parse dates\n")
-    env = {key: value for key, value in os.environ.items() if key != "XDG_STATE_HOME"} | {"HOME": str(home), "PITWALL_PANE_TYPES_REQUESTS": "1"}
+    env = {key: value for key, value in os.environ.items() if key != "XDG_STATE_HOME"} | {"HOME": str(home), "PITWALL_PANE_PASTES_REQUESTS": "1"}
     waited = subprocess.run([pitwall_binary(), "inbox-wait", SESSION], capture_output=True, text=True, env=env, timeout=10)
     assert waited.returncode == 0 and "types" in waited.stdout
     assert status_file(home).with_suffix(".inbox").read_text() == "also parse dates\n"

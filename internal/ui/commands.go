@@ -228,7 +228,7 @@ var ShortcutsText = []string{
 	"Shift+←→    in Later, fold or open the details of the idea at the caret; Ctrl+O all of them",
 	"In a draft  Ctrl+←→ a word, Home/End, Ctrl+W/Ctrl+K delete, Tab/Shift+Tab indent an item, Esc to the commands",
 	"Ctrl+T      the next tab: Status, Plan, Changes, Later, Claude; Ctrl+Shift+T the one before; or ↑ from the first line, then ←→",
-	"Ctrl+K      in the Claude tab, every key to Claude, and back",
+	"Ctrl+K      in the Claude tab, send every key to Claude; again to stop",
 	"Ctrl+R      switch the tab between selecting lines and typing requests; in Later, between the list and the input line",
 	"Ctrl+↑↓     earlier requests, in either mode; ↑↓ too while typing; /history lists them",
 	"Ctrl+F      the file list beside a diff, or the list of plans beside a plan, and back; ← and → too",

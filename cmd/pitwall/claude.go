@@ -13,9 +13,9 @@ import (
 	"pitwall/internal/ui"
 )
 
-// ownedSessionPrompt tells a Claude Code pitwall started that the pane is already there, and that its
+// startedClaudePrompt tells a Claude Code pitwall started that the pane is already there, and that its
 // requests are typed into the session's input rather than queued for pitwall inbox-wait.
-const ownedSessionPrompt = "The user watches this session's live status in the pitwall pane that started it; do not open another. " +
+const startedClaudePrompt = "The user watches this session's live status in the pitwall pane that started it; do not open another. " +
 	"Keep the status file updated as the Live session status section of ~/.claude/CLAUDE.md describes, starting with your first reply. " +
 	"The pane types the user's requests into this session's input, so pitwall inbox-wait isn't needed."
 
@@ -30,7 +30,7 @@ func startClaude(program, dir string, resume bool) (*childterm.Child, string, er
 		}
 		args = []string{"--resume", sessionID}
 	}
-	cmd := exec.Command(program, append(args, "--append-system-prompt", ownedSessionPrompt)...)
+	cmd := exec.Command(program, append(args, "--append-system-prompt", startedClaudePrompt)...)
 	cmd.Dir = dir
 	// Claude runs in no pane of Rex or tmux, so it mustn't open one beside itself there.
 	for _, variable := range os.Environ() {
@@ -39,7 +39,7 @@ func startClaude(program, dir string, resume bool) (*childterm.Child, string, er
 			cmd.Env = append(cmd.Env, variable)
 		}
 	}
-	cmd.Env = append(cmd.Env, "TERM=xterm-256color", state.PaneTypesRequestsVariable+"=1")
+	cmd.Env = append(cmd.Env, "TERM=xterm-256color", state.PanePastesRequestsVariable+"=1")
 	child, err := childterm.Start(cmd, 80, 24)
 	if err != nil {
 		return nil, "", err
@@ -58,16 +58,16 @@ func newSessionID() string {
 // adoptedClaude is the Claude the pane started before it restarted on new code, and the status file
 // it followed, handed over in the environment; nil when there is none.
 func adoptedClaude() (*childterm.Child, string, error) {
-	handedOver := os.Getenv(ui.ClaudeTerminalVariable)
+	handedOver := os.Getenv(ui.HandedOverClaudeVariable)
 	if handedOver == "" {
 		return nil, "", nil
 	}
-	os.Unsetenv(ui.ClaudeTerminalVariable)
+	os.Unsetenv(ui.HandedOverClaudeVariable)
 	var fd uintptr
 	var pid int
 	var path string
 	if _, err := fmt.Sscanf(handedOver, "%d %d %s", &fd, &pid, &path); err != nil {
-		return nil, "", fmt.Errorf("the Claude handed over in %s=%q: %w", ui.ClaudeTerminalVariable, handedOver, err)
+		return nil, "", fmt.Errorf("the Claude handed over in %s=%q: %w", ui.HandedOverClaudeVariable, handedOver, err)
 	}
 	child, err := childterm.Adopt(fd, pid, 80, 24)
 	return child, path, err

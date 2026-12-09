@@ -48,7 +48,7 @@ type Model struct {
 	// The Claude tab has been shown, and so given Claude's terminal its size.
 	claudeSized bool
 	// Ctrl+K handed every key to the Claude the pane started, until Ctrl+K again.
-	keysToClaude bool
+	keysHandedToClaude bool
 	// Ctrl+C was the last key, so another ends the Claude the pane started.
 	ctrlCPressed bool
 	line         *InputLine
@@ -263,7 +263,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.render()
 		return m, tea.Batch(tick(), m.bell())
 	case tea.KeyPressMsg:
-		if m.keysGoToClaude() && !m.keptByPane(msg.String()) {
+		if m.keysGoToClaude() && !m.paneKeepsKey(msg.String()) {
 			m.claude.SendKey(uv.KeyPressEvent(msg))
 		} else {
 			m.press(keyOf(msg))

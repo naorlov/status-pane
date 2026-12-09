@@ -78,7 +78,7 @@ test('in a Claude the pitwall pane started, which types requests into its input,
   const clock = mock.clock(on)
   const files = new Map([[`${PREFIX}.md`, '# Goal\nG\n'], [`${PREFIX}.inbox`, `${REQUEST}\n`]])
   const submitted: string[] = []
-  busySessionWithFiles(on, files, submitted, { PITWALL_PANE_TYPES_REQUESTS: '1' })
+  busySessionWithFiles(on, files, submitted, { PITWALL_PANE_PASTES_REQUESTS: '1' })
   await $.session.start({ cwd: '/home', surface: 'terminal', isInteractive: true })
   await $.turn.start({ text: 'go', turnId: 'main-1' })
   await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 'main-1', reason: 'answer' })

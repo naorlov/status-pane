@@ -33,7 +33,7 @@ func Start(cmd *exec.Cmd, width, height int) (*Child, error) {
 	if err != nil {
 		return nil, err
 	}
-	return follow(cmd.Process, terminal, width, height), nil
+	return attach(cmd.Process, terminal, width, height), nil
 }
 
 // Handover lets the program's terminal outlive an exec of this process, and returns what Adopt then
@@ -55,10 +55,10 @@ func Adopt(fd uintptr, pid, width, height int) (*Child, error) {
 	terminal := os.NewFile(fd, "pty")
 	pty.Setsize(terminal, &pty.Winsize{Cols: uint16(width), Rows: uint16(height)})
 	syscall.Kill(-pid, syscall.SIGWINCH)
-	return follow(process, terminal, width, height), nil
+	return attach(process, terminal, width, height), nil
 }
 
-func follow(process *os.Process, terminal *os.File, width, height int) *Child {
+func attach(process *os.Process, terminal *os.File, width, height int) *Child {
 	c := &Child{process: process, terminal: terminal, screen: cvt.NewSafeEmulator(width, height), exited: make(chan struct{}), input: make(chan func(), 1024)}
 	// Keys, and the screen's answers to the program's queries, go back to the program.
 	go io.Copy(terminal, c.screen)

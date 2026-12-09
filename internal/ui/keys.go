@@ -37,7 +37,7 @@ func (m *Model) press(key Key) {
 	case key.Is("ctrl+c"):
 		m.quitting = true
 	case key.Is("ctrl+k") && m.claude != nil && tab == "Claude":
-		m.keysToClaude = !m.keysToClaude
+		m.keysHandedToClaude = !m.keysHandedToClaude
 	case key.Is("ctrl+t") && m.claudeWaiting() && tab != "Claude":
 		m.setTab("Claude")
 	case leavingTabs:

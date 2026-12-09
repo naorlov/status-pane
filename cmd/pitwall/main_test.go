@@ -42,7 +42,7 @@ func testHome(t *testing.T) string {
 	return home
 }
 
-func TestANewClaudeGetsASessionIDOfItsOwnAndToldThePaneTypesRequests(t *testing.T) {
+func TestANewClaudeGetsASessionIDOfItsOwnAndToldThePanePastesRequests(t *testing.T) {
 	home := testHome(t)
 	program, record := fakeClaude(t)
 	child, sessionID, err := startClaude(program, home, false)
@@ -57,7 +57,7 @@ func TestANewClaudeGetsASessionIDOfItsOwnAndToldThePaneTypesRequests(t *testing.
 	if !strings.HasPrefix(text, home+"\n--session-id\n"+sessionID+"\n--append-system-prompt\n") {
 		t.Fatalf("started as:\n%s", text)
 	}
-	if !strings.Contains(text, "\nPITWALL_PANE_TYPES_REQUESTS=1\n") {
+	if !strings.Contains(text, "\nPITWALL_PANE_PASTES_REQUESTS=1\n") {
 		t.Fatalf("not told the pane types requests:\n%s", text)
 	}
 	if strings.Contains(text, "REX_BLOCK=") || strings.Contains(text, "TMUX=") {

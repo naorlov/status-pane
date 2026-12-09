@@ -59,7 +59,7 @@ test('a request queued while a tool runs reaches Claude with its result and coun
 
 test('in a Claude the pitwall pane started, which types requests into its input, a tool result leaves the inbox', async ($, on) => {
   const files = new Map([[`${PREFIX}.md`, '# Goal\nG\n'], [`${PREFIX}.inbox`, `${REQUEST}\n`]])
-  sessionWithFiles(on, files, { PITWALL_PANE_TYPES_REQUESTS: '1' })
+  sessionWithFiles(on, files, { PITWALL_PANE_PASTES_REQUESTS: '1' })
   const ran = await $.tool.call({ tool: 'Bash', command: 'ls', tool_use_id: 't1' })
   expect(ran.context?.join('\n') ?? '').not.toContain(REQUEST)
   expect(files.get(`${PREFIX}.inbox`)).toBe(`${REQUEST}\n`)

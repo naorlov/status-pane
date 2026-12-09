@@ -82,14 +82,14 @@ func (m *Model) RestartIfReloadRequested() error {
 	if m.claude != nil {
 		// The restarted pane goes on with the same Claude, which stays its child across the exec.
 		fd, pid := m.claude.Handover()
-		os.Setenv(ClaudeTerminalVariable, fmt.Sprintf("%d %d %s", fd, pid, m.path))
+		os.Setenv(HandedOverClaudeVariable, fmt.Sprintf("%d %d %s", fd, pid, m.path))
 	}
 	return syscall.Exec(executable, os.Args, os.Environ())
 }
 
-// ClaudeTerminalVariable hands the pane restarted on new code the Claude the pane started: its
+// HandedOverClaudeVariable hands the pane restarted on new code the Claude the pane started: its
 // terminal's file descriptor, its pid and the status file followed, separated by spaces.
-const ClaudeTerminalVariable = "PITWALL_CLAUDE_TERMINAL"
+const HandedOverClaudeVariable = "PITWALL_HANDED_OVER_CLAUDE"
 
 // DevUpdateMsg asks the pane to build its code again and restart on it, as /dev-update does.
 type DevUpdateMsg struct{}

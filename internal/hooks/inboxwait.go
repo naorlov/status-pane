@@ -15,7 +15,7 @@ import (
 // InboxWait waits until the session's inbox has something in it, then takes the requests out and
 // prints them. The agent runs it in the background, so Claude Code wakes the session with them.
 func InboxWait(sessionID string, stdout io.Writer) int {
-	if state.PaneTypesRequests() {
+	if state.PanePastesRequests() {
 		fmt.Fprintln(stdout, "The pitwall pane types the user's requests into this session's input: there is nothing to wait for.")
 		return 0
 	}

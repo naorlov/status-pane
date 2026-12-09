@@ -46,13 +46,13 @@ func (m *Model) claudeWaiting() bool {
 // keysGoToClaude is whether keys go to Claude rather than the pane: in the Claude tab, while Claude
 // waits for a key or after Ctrl+K.
 func (m *Model) keysGoToClaude() bool {
-	return m.claude != nil && m.tab == "Claude" && (m.keysToClaude || m.claudeWaiting())
+	return m.claude != nil && m.tab == "Claude" && (m.keysHandedToClaude || m.claudeWaiting())
 }
 
-// keptByPane is whether a key stays with the pane while keys go to Claude: Ctrl+K, and while Claude
+// paneKeepsKey is whether a key stays with the pane while keys go to Claude: Ctrl+K, and while Claude
 // only waits for a key, Ctrl+T to move on to another tab.
-func (m *Model) keptByPane(key string) bool {
-	return key == "ctrl+k" || !m.keysToClaude && (key == "ctrl+t" || key == "ctrl+shift+t")
+func (m *Model) paneKeepsKey(key string) bool {
+	return key == "ctrl+k" || !m.keysHandedToClaude && (key == "ctrl+t" || key == "ctrl+shift+t")
 }
 
 // claudeNotice is what the top line says about the Claude the pane started, or "".
@@ -60,7 +60,7 @@ func (m *Model) claudeNotice() string {
 	switch {
 	case m.ctrlCPressed:
 		return "Ctrl+C again ends Claude"
-	case m.keysGoToClaude() && m.keysToClaude:
+	case m.keysGoToClaude() && m.keysHandedToClaude:
 		return "Keys go to Claude: Ctrl+K gives them back"
 	case m.keysGoToClaude():
 		return "Claude waits for a key: keys go to it"
@@ -74,7 +74,7 @@ func (m *Model) claudeNotice() string {
 // message, with what the inbox's other ways of delivering them add. Claude Code queues a message typed
 // while it works, so only a dialog holding the keys, or the user typing to Claude, holds them back.
 func (m *Model) typeQueuedRequests() {
-	if m.claude == nil || m.keysToClaude {
+	if m.claude == nil || m.keysHandedToClaude {
 		return
 	}
 	if claudeState := m.agent.State(); claudeState != agents.StateBusy && claudeState != agents.StateIdle {

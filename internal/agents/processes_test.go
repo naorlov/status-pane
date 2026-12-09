@@ -207,3 +207,14 @@ func TestAClaudeProcessThatCrashedHasNoState(t *testing.T) {
 		t.Fatalf("state found after the crash = %q", process.State())
 	}
 }
+
+func TestClaudeProcessOfFollowsThePIDWhenItsSessionChanges(t *testing.T) {
+	home := testHome(t)
+	writeFile(t, filepath.Join(home, ".claude", "sessions", fmt.Sprintf("%d.json", os.Getpid())), `{"sessionId": "resumed-as-another", "status": "waiting"}`)
+	process := ClaudeProcessOf("asked-for", os.Getpid())
+	process.Read()
+	process.Read()
+	if process.SessionID() != "resumed-as-another" || process.State() != StateWaiting {
+		t.Fatalf("followed %q, %q", process.SessionID(), process.State())
+	}
+}
