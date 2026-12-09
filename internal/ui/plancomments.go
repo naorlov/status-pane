@@ -15,7 +15,7 @@ import (
 
 // queuePlanComment keeps a comment on a line of the plan under review, as the Plan tab shows it, as a
 // round for the pane to hand over in its turn, and says whether it did. From the view of what each
-// comment changed, the plan shown is the version pinned, else the latest.
+// comment changed, the plan is the latest.
 func (m *Model) queuePlanComment(sent string) bool {
 	f := &m.frame
 	var shown string
@@ -28,9 +28,6 @@ func (m *Model) queuePlanComment(sent string) bool {
 			return false
 		}
 		shown = string(text)
-		if f.planRounds.Pinned != nil {
-			shown = f.planRounds.Pinned.Text
-		}
 	default:
 		return false
 	}
@@ -164,39 +161,37 @@ func (m *Model) toggleRounds() {
 	m.selected, m.scroll, m.scrollToSelection = 0, 0, true
 }
 
-// readingOlderVersion is whether the Plan tab shows a pinned version of the plan under review that
-// the agent has changed since.
-func (m *Model) readingOlderVersion() bool {
-	f := &m.frame
-	if !m.planUnderReviewShown(f) || f.planRounds.Pinned == nil {
+// readingOlderVersion is whether the Plan tab holds a version of the plan under review, while a line
+// is typed, that the agent has changed since.
+func (m *Model) readingOlderVersion(f *frame) bool {
+	if !m.planUnderReviewShown(f) || m.planText == nil {
 		return false
 	}
 	text, err := os.ReadFile(f.planFile)
-	return err == nil && string(text) != f.planRounds.Pinned.Text
+	return err == nil && string(text) != *m.planText
 }
 
-// showLatestVersion unpins the version of the plan under review: the Plan tab shows the plan as it is
-// now, every line changed since the reviewed version marked, the first of them selected.
+// showLatestVersion shows the plan under review as it is now, even while a line is typed, the first
+// line changed since the reviewed version selected.
 func (m *Model) showLatestVersion() {
 	f := &m.frame
-	r := rounds.Read(f.planFile)
-	if r.Pinned == nil {
+	text, err := os.ReadFile(f.planFile)
+	if err != nil {
 		return
 	}
-	if text, err := os.ReadFile(f.planFile); err == nil && r.Reviewed != nil {
-		for _, change := range comparePlans(r.Reviewed.Text, string(text)).Changes {
+	latest := string(text)
+	m.planText = &latest
+	if r := rounds.Read(f.planFile); r.Reviewed != nil {
+		for _, change := range comparePlans(r.Reviewed.Text, latest).Changes {
 			if change.Kind != rounds.Removed {
 				m.pendingSelectedLine = change.New
 				break
 			}
 		}
 	}
-	r.Unpin()
-	r.Write(f.planFile)
 }
 
-// planChangesSinceReviewed are the lines of the plan under review, as the Plan tab shows it, pinned
-// or latest, changed since the version the user reviewed; nil before their first comment on it.
+// planChangesSinceReviewed are the lines of the plan under review, as the Plan tab shows it, changed since the version the user reviewed; nil before their first comment on it.
 func (m *Model) planChangesSinceReviewed(f *frame) *rounds.Comparison {
 	reviewed := f.planRounds.Reviewed
 	if !m.planUnderReviewShown(f) || f.document == nil || reviewed == nil {
@@ -213,31 +208,20 @@ func countPhrase(count int, noun string) string {
 	return strconv.Itoa(count) + " " + noun
 }
 
-// roundsHeaderParts are what the header of the plan under review says of the comments on it: the
-// version pinned and how many of the comments on it are answered; or, once it is unpinned, what the
-// comments changed that isn't reviewed yet.
+// roundsHeaderParts are what the header of the plan under review says of the comments on it: what
+// they changed that isn't reviewed yet, and whether a newer version waits for the line being typed.
 func (m *Model) roundsHeaderParts(f *frame) []string {
 	r := f.planRounds
 	if !m.planUnderReviewShown(f) {
 		return nil
 	}
-	if r.Pinned != nil {
-		comments := r.RoundsSince(r.Pinned.Time)
-		answered := 0
-		for _, round := range comments {
-			if round.IsAnswered() {
-				answered++
-			}
-		}
-		return []string{
-			"Reading the version of " + r.Pinned.Time.Local().Format("15:04"),
-			strconv.Itoa(answered) + " of " + countPhrase(len(comments), "comment") + " answered",
-			"Ctrl+D shows the changes",
-		}
+	var waiting []string
+	if m.readingOlderVersion(f) {
+		waiting = []string{"A newer version waits until you send the line"}
 	}
 	changes := m.planChangesSinceReviewed(f)
 	if changes == nil || len(changes.Changes) == 0 {
-		return nil
+		return waiting
 	}
 	comments := r.RoundsSince(r.Reviewed.Time)
 	parts := []string{"Your " + countPhrase(len(comments), "comment") + " changed " + countPhrase(len(changes.Changes), "line")}
@@ -247,12 +231,12 @@ func (m *Model) roundsHeaderParts(f *frame) []string {
 			parts[0] += "s"
 		}
 	}
-	if strings.HasPrefix(m.line.Draft, "/approve") {
+	if strings.HasPrefix(m.line.Draft, "/approve") && waiting == nil {
 		parts = append(parts, "Enter approves this version")
 	} else {
 		parts = append(parts, "Ctrl+D shows what each comment changed")
 	}
-	return parts
+	return append(parts, waiting...)
 }
 
 // selectedPlanChange is the change of the line selected in the plan under review, if it is marked.

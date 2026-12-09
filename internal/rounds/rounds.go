@@ -44,10 +44,7 @@ type PlanVersion struct {
 // Rounds are a plan's rounds, oldest first, and the versions the Plan tab shows them against.
 type Rounds struct {
 	Rounds []Round `json:"rounds"`
-	// Pinned is the version the user reads and comments on, pinned from their first comment until
-	// they unpin it to see the latest; nil while the Plan tab follows the plan as it changes.
-	Pinned *PlanVersion `json:"pinned,omitempty"`
-	// Reviewed is the plan as the user has reviewed it: the plan shown, pinned or latest, marks the
+	// Reviewed is the plan as the user has reviewed it: the plan shown marks the
 	// lines changed since, and the user takes each change into it once reviewed. The first comment
 	// sets it from the version shown; nil before.
 	Reviewed *PlanVersion `json:"reviewed,omitempty"`
@@ -119,8 +116,7 @@ func ParsePlanComment(request string) (int, string, bool) {
 }
 
 // Queue adds a comment on the plan as the last round, to be handed over in its turn. The first
-// comment on a version pins it, and the first of all sets the reviewed version from it: shown is the
-// plan's text the user read and commented on. Its number
+// sets the reviewed version: shown is the plan's text the user read and commented on. Its number
 // is one no round has had in the session, earlier plans' included, so a mark left in the answered
 // file never answers it.
 func (r *Rounds) Queue(comment, line, shown string, answered map[int]bool, now time.Time) Round {
@@ -130,9 +126,6 @@ func (r *Rounds) Queue(comment, line, shown string, answered map[int]bool, now t
 	}
 	for n := range answered {
 		number = max(number, n+1)
-	}
-	if r.Pinned == nil {
-		r.Pinned = &PlanVersion{shown, now}
 	}
 	if r.Reviewed == nil {
 		r.Reviewed = &PlanVersion{shown, now}
@@ -195,10 +188,9 @@ func (r Rounds) AllAnswered() bool {
 }
 
 // RenumberUnansweredForReview readies a stashed plan's rounds to come back under review, maybe in another
-// session: nothing pinned, and the comments not answered waiting to be handed over again, under
+// session: the comments not answered waiting to be handed over again, under
 // numbers neither the rounds nor that session's answered marks have used, so no mark answers them.
 func (r *Rounds) RenumberUnansweredForReview(answered map[int]bool) {
-	r.Pinned = nil
 	next := 1
 	for _, round := range r.Rounds {
 		next = max(next, round.Number+1)
@@ -212,9 +204,4 @@ func (r *Rounds) RenumberUnansweredForReview(answered map[int]bool) {
 			next++
 		}
 	}
-}
-
-// Unpin lets the Plan tab show the plan as it is now, the lines changed since the reviewed version marked.
-func (r *Rounds) Unpin() {
-	r.Pinned = nil
 }

@@ -70,8 +70,8 @@ func TestComparingPlansGoesByTheLinesThePlanViewSelects(t *testing.T) {
 // answeredPlan is testPlan as the agent changed it for a comment: a line reworded, one removed.
 var answeredPlan = strings.Replace(strings.Replace(testPlan, "apart from the status.", "apart from the status file.", 1), "- [x] Name of the file\n", "", 1)
 
-// paneReadingAnOlderVersion is a pane with a comment on the plan that the agent has answered by changing the plan.
-func paneReadingAnOlderVersion(t *testing.T) *testPane {
+// paneWithAnAnsweredComment is a pane with a comment on the plan that the agent has answered by changing the plan.
+func paneWithAnAnsweredComment(t *testing.T) *testPane {
 	p := paneWithPlan(t)
 	p.commentOn(2, "why apart?")
 	state.TakeInbox(p.StatusFile())
@@ -80,28 +80,9 @@ func paneReadingAnOlderVersion(t *testing.T) *testPane {
 	return p
 }
 
-func TestTheVersionCommentedOnStaysShownWithHowManyCommentsAreAnswered(t *testing.T) {
-	p := paneWithPlan(t)
-	p.commentOn(2, "why apart?")
-	read := rounds.Read(p.SessionFile(".plan")).Pinned.Time.Local().Format("15:04")
-	p.WaitFor(contains("Reading the version of "+read, "0 of 1 comment answered"))
-	p.Write(p.SessionFile(".plan"), answeredPlan)
-	p.Write(p.SessionFile(".plan.answered"), "1\n")
-	text := p.WaitFor(contains("1 of 1 comment answered"))
-	if !strings.Contains(text, "apart from the status.") || strings.Contains(text, "status file") || !strings.Contains(text, "Name of the file") {
-		t.Fatalf("the version read isn't kept:\n%s", text)
-	}
-}
-
-func TestCtrlDShowsTheLatestVersionWithTheLinesChangedSinceTheReviewedOne(t *testing.T) {
-	p := paneReadingAnOlderVersion(t)
-	p.Press("C-d")
-	p.WaitFor(contains("Your comments, newest first"))
-	p.Press("C-d")
+func TestAnAnswerShowsAtOnceWithWhatItChangedMarked(t *testing.T) {
+	p := paneWithAnAnsweredComment(t)
 	p.WaitFor(contains("Your 1 comment changed 2 lines", "status file."))
-	if selected := p.SelectedRow(); !strings.Contains(selected, "status file.") {
-		t.Fatalf("the first line changed isn't selected: %q", selected)
-	}
 	p.Press("Up")
 	rows := p.Rows()
 	changed := yOfRowWith(t, rows, "status file.")
@@ -118,12 +99,56 @@ func TestCtrlDShowsTheLatestVersionWithTheLinesChangedSinceTheReviewedOne(t *tes
 	if unchanged := rows[yOfRowWith(t, rows, "Keep every approved plan?")]; strings.Contains(unchanged, ChangedLineBar) {
 		t.Fatalf("an unchanged line is marked: %q", unchanged)
 	}
+	if strings.Contains(strings.Join(rows, "\n"), "Reading the version of") {
+		t.Fatal("a version is pinned")
+	}
+}
 
+func TestThePlanHoldsWhileYouTypeAndShowsTheLatestOnceTheLineIsSent(t *testing.T) {
+	p := paneWithPlan(t)
+	p.Press("Down", "Down")
+	p.Type("why apart")
+	p.Write(p.SessionFile(".plan"), answeredPlan)
+	text := p.WaitFor(contains("A newer version waits until you send the line"))
+	if strings.Contains(text, "status file.") || !strings.Contains(text, "Name of the file") {
+		t.Fatalf("the plan changed while a comment was typed:\n%s", text)
+	}
+	p.Type("?")
+	p.Press("Enter")
+	p.WaitFor(contains("status file."))
+	p.inboxIs(`@plan-comment 1: @3 ("Keep the plan apart from the status.") why apart?` + "\n")
+	if r := rounds.Read(p.SessionFile(".plan")); r.Reviewed == nil || r.Reviewed.Text != testPlan {
+		t.Fatalf("the comment isn't on the version read: %+v", r.Reviewed)
+	}
+	p.WaitFor(contains("Your 1 comment changed 2 lines"))
+	if !p.isSelected("status file.") {
+		t.Fatalf("the selection doesn't follow its line:\n%s", p.Text())
+	}
+}
+
+func TestEmptyingTheLineShowsTheLatestVersion(t *testing.T) {
+	p := paneWithPlan(t)
+	p.Press("Down", "Down")
+	p.Type("wh")
+	p.Write(p.SessionFile(".plan"), answeredPlan)
+	p.WaitFor(contains("A newer version waits until you send the line"))
+	p.Press("BSpace", "BSpace")
+	p.WaitFor(contains("status file."))
+}
+
+func TestCtrlDShowsWhatEachCommentChangedAndAgainThePlan(t *testing.T) {
+	p := paneWithAnAnsweredComment(t)
+	p.Press("C-d")
+	p.WaitFor(contains("Your comments, newest first"))
+	p.Press("C-d")
+	p.WaitFor(contains("Your 1 comment changed 2 lines", "status file."))
+	if !p.isSelected("status file.") {
+		t.Fatalf("the first line changed isn't selected:\n%s", p.Text())
+	}
 }
 
 func TestACommentOnARemovedLineGoesOutAsARequest(t *testing.T) {
-	p := paneReadingAnOlderVersion(t)
-	p.Press("C-d", "C-d")
+	p := paneWithAnAnsweredComment(t)
 	p.WaitFor(contains("Your 1 comment changed 2 lines"))
 	p.Press("Down", "Down", "Down")
 	if p.AttrOf(yOfRowWith(t, p.Rows(), "Name of the file"), "Name")&Reverse == 0 {
@@ -138,24 +163,14 @@ func TestACommentOnARemovedLineGoesOutAsARequest(t *testing.T) {
 	}
 }
 
-func TestTheMarksStayThroughTheNextCommentOnThePinnedVersion(t *testing.T) {
-	p := paneReadingAnOlderVersion(t)
-	p.Press("C-d", "C-d")
+func TestTheMarksStayThroughTheNextComment(t *testing.T) {
+	p := paneWithAnAnsweredComment(t)
 	p.WaitFor(contains("Your 1 comment changed 2 lines"))
 	p.commentOn(0, "and the status?")
-	p.WaitFor(contains("Reading the version of", "0 of 1 comment answered"))
 	p.Write(p.SessionFile(".plan"), strings.Replace(answeredPlan, "Keep every approved plan?", "Keep every approved plan, and the drafts?", 1))
-	rows := strings.Split(p.WaitFor(contains("Reading the version of", "status file.")), "\n")
-	if changed := rows[yOfRowWith(t, rows, "status file.")]; !strings.Contains(changed, ChangedLineBar) {
-		t.Fatalf("the pinned version loses the marks of the lines changed since the reviewed one:\n%s", strings.Join(rows, "\n"))
-	}
-	if strings.Contains(strings.Join(rows, "\n"), "drafts") {
-		t.Fatal("the pinned version follows the plan")
-	}
 	p.Write(p.SessionFile(".plan.answered"), "1\n2\n")
-	p.Press("C-d", "C-d")
 	text := p.WaitFor(contains("Your 2 comments changed 3 lines", "drafts"))
-	rows = strings.Split(text, "\n")
+	rows := strings.Split(text, "\n")
 	for _, line := range []string{"status file.", "drafts?"} {
 		if row := rows[yOfRowWith(t, rows, line)]; !strings.Contains(row, ChangedLineBar) {
 			t.Fatalf("%q isn't marked:\n%s", line, text)
@@ -167,16 +182,18 @@ func TestAVersionThatKeptLittleOfTheOneReadShowsAsANewPlan(t *testing.T) {
 	p := paneWithPlan(t)
 	p.commentOn(2, "start over")
 	p.Write(p.SessionFile(".plan"), "# Another plan\n\nSomething else entirely.\n")
-	p.Press("C-d", "C-d")
 	if text := p.WaitFor(contains("Rewritten after your comment", "Something else entirely.")); strings.Contains(text, ChangedLineBar) || strings.Contains(text, "removed ›") {
 		t.Fatalf("a rewrite is marked line by line:\n%s", text)
 	}
 }
 
 func TestApprovingAnOlderVersionShowsTheLatestFirstAndEnterApprovesIt(t *testing.T) {
-	p := paneReadingAnOlderVersion(t)
-	p.Press("C-a", "Enter")
-	p.WaitFor(contains("Enter approves this version", "status file."))
+	p := paneWithPlan(t)
+	p.Press("C-a")
+	p.Write(p.SessionFile(".plan"), answeredPlan)
+	p.WaitFor(contains("A newer version waits until you send the line"))
+	p.Press("Enter")
+	p.WaitFor(contains("status file."))
 	if exists(p.SessionFile(".plan.1.approved")) {
 		t.Fatal("the older version read is approved")
 	}
@@ -188,7 +205,7 @@ func TestApprovingAnOlderVersionShowsTheLatestFirstAndEnterApprovesIt(t *testing
 }
 
 func TestTheRoundsViewShowsEachCommentUnderItsLineNewestFirstWithWhatItChanged(t *testing.T) {
-	p := paneReadingAnOlderVersion(t)
+	p := paneWithAnAnsweredComment(t)
 	p.Resize(testWidth, 40)
 	p.commentOn(0, "and this?")
 	p.commentOn(2, "drop it")
@@ -248,7 +265,7 @@ func TestARewriteFoldsThePlanBeforeItInTheRoundsViewAndRightOpensIt(t *testing.T
 }
 
 func TestTheWordsACommentChangedAreDrawnOnGreenOnTheSelectedLineToo(t *testing.T) {
-	p := paneReadingAnOlderVersion(t)
+	p := paneWithAnAnsweredComment(t)
 	p.Press("C-d", "C-d")
 	p.WaitFor(contains("Your 1 comment changed 2 lines"))
 	onGreen := func(attr Attr) bool { return attr.Pair() == AddedColor && attr&Reverse != 0 && attr&Bold != 0 }
@@ -288,7 +305,7 @@ func TestTheRoundsViewDrawsOldWordsOnRedAndNewOnGreen(t *testing.T) {
 // paneWithChangesToReview is a pane showing the latest version of the plan, which the agent changed
 // for a comment: a line changed, one added and one removed, each marked.
 func paneWithChangesToReview(t *testing.T) *testPane {
-	p := paneReadingAnOlderVersion(t)
+	p := paneWithAnAnsweredComment(t)
 	p.Write(p.SessionFile(".plan"), strings.Replace(answeredPlan, "- [ ] Keep every approved plan?\n", "- [ ] Keep every approved plan?\n- [ ] Keep the drafts too?\n", 1))
 	p.Press("C-d", "C-d")
 	p.WaitFor(contains("Your 1 comment changed 3 lines"))
@@ -356,7 +373,7 @@ func TestReviewAllInThePlanTabReviewsEveryMarkedLine(t *testing.T) {
 }
 
 func TestEveryLineInTheRoundsViewCanBeSelectedAndCommentedOn(t *testing.T) {
-	p := paneReadingAnOlderVersion(t)
+	p := paneWithAnAnsweredComment(t)
 	p.Resize(testWidth, 40)
 	// Unpinned, so the plan has the new text and not the old.
 	p.Press("C-d", "C-d")

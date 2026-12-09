@@ -318,14 +318,21 @@ func TestThePauseLineShowsAboveThePlanStatusLine(t *testing.T) {
 	}
 }
 
-func TestThePlanLineBeingCommentedOnStaysSelectedWhenClaudeRewritesThePlan(t *testing.T) {
+func TestThePlanLineBeingCommentedOnStaysSelectedOnceTheRewrittenPlanShows(t *testing.T) {
 	p := paneWithPlan(t)
 	p.Press("Down", "Down")
 	p.Type("why apart?")
 	p.Write(p.SessionFile(".plan"), strings.Replace(testPlan, "## Decision\n", "## Context\nA new paragraph above.\n\n## Decision\n", 1))
-	checkCommentUnder(t, strings.Split(p.WaitFor(contains("A new paragraph above.")), "\n"), "❯ why apart?", "Keep the plan apart from the status.")
-	p.Write(p.SessionFile(".plan"), strings.Replace(testPlan, "Keep the plan apart from the status.", "Keep the plan apart from the status file.", 1))
-	checkCommentUnder(t, strings.Split(p.WaitFor(contains("status file.")), "\n"), "❯ why apart?", "Keep the plan apart from the status file.")
+	text := p.WaitFor(contains("A newer version waits until you send the line"))
+	if strings.Contains(text, "A new paragraph above.") {
+		t.Fatalf("the plan changed under the comment being typed:\n%s", text)
+	}
+	checkCommentUnder(t, strings.Split(text, "\n"), "❯ why apart?", "Keep the plan apart from the status.")
+	p.Press("Enter")
+	p.WaitFor(contains("A new paragraph above."))
+	if !p.isSelected("Keep the plan apart from the status.") {
+		t.Fatalf("the selection doesn't stay on its line:\n%s", p.Text())
+	}
 }
 
 func TestAPlanParagraphWrappedOverLinesShowsAsOneLine(t *testing.T) {

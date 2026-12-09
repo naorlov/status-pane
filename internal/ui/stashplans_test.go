@@ -79,7 +79,6 @@ func paneWithAStashedPlan(t *testing.T, kind string) (*testPane, string) {
 	at := time.Date(2026, 12, 9, 10, 0, 0, 0, time.Local)
 	r := rounds.Rounds{
 		Rounds: []rounds.Round{{Number: 3, Comment: "@2 (\"Keep\") why?", Line: "Keep", Written: at, PlanBefore: &plan, HandedOver: at}},
-		Pinned: &rounds.PlanVersion{Text: testPlan, Time: at},
 	}
 	if err := r.Write(filepath.Join(folder, later.StashedPlanFile)); err != nil {
 		t.Fatal(err)
@@ -112,9 +111,6 @@ func TestCtrlAOnAStashedPlanBringsItBackUnderReviewWithItsThoughtsAndComments(t 
 	// The comment never answered is handed over again, under a number this session hasn't used.
 	if !strings.Contains(inbox, "@plan-comment 4: @2 (\"Keep\") why?\n") {
 		t.Fatalf("the unanswered comment isn't handed over again: %q", inbox)
-	}
-	if r := rounds.Read(planFile); r.Pinned != nil {
-		t.Fatal("a version is still pinned")
 	}
 }
 

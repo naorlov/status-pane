@@ -270,9 +270,12 @@ func (m *Model) render() {
 	}
 	m.readPlanFiles(&f, planFiles)
 	m.readShownPlanRounds(&f, planFiles)
+	// The plan under review holds still while a line is typed, which may be a comment on it; Enter or
+	// emptying the line shows the plan as it is now.
+	holding := m.line.Draft != "" && m.planUnderReviewShown(&f)
 	if m.tab != "Plan" {
 		m.planText = nil
-	} else if !f.numbered || m.planText == nil {
+	} else if !(f.numbered || holding) || m.planText == nil {
 		text := m.readPlanText(&f)
 		m.planText = &text
 	}

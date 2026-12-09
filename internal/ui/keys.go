@@ -517,7 +517,7 @@ func (m *Model) run(command string) {
 	_, note, _ := strings.Cut(m.line.Draft, " ")
 	note = strings.TrimSpace(note)
 	typed := strings.TrimSpace(m.line.Draft)
-	if command == "/approve" && m.readingOlderVersion() {
+	if command == "/approve" && m.readingOlderVersion(f) {
 		// Approved while reading a version the agent has changed since: the latest shows first, its
 		// changes marked, and the line stays for Enter to approve it.
 		m.showLatestVersion()

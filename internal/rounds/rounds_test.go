@@ -3,6 +3,7 @@ package rounds
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -12,9 +13,6 @@ func TestCommentsAreHandedOverOneAtATimeTheNextOnceTheLastIsMarkedAnswered(t *te
 	var r Rounds
 	r.Queue(`@3 ("Step one") shorter`, "Step one", "v1", nil, now)
 	r.Queue(`@4 ("Step two") drop it`, "Step two", "v2", nil, now.Add(time.Second))
-	if r.Pinned == nil || r.Pinned.Text != "v1" {
-		t.Fatalf("the first comment pins the version read, the next doesn't: %+v", r.Pinned)
-	}
 	next, changed := r.Advance("v1", nil, now)
 	if next == nil || next.Number != 1 || !changed || *next.PlanBefore != "v1" {
 		t.Fatalf("the first comment is handed over: %+v", next)
@@ -42,18 +40,14 @@ func TestReviewedVersionIsSetByFirstCommentAndKeptAfterwards(t *testing.T) {
 	if r.Reviewed == nil || r.Reviewed.Text != "v1" {
 		t.Fatalf("the first comment doesn't set the reviewed version from the one shown: %+v", r.Reviewed)
 	}
-	r.Unpin()
-	if r.Pinned != nil || r.Reviewed == nil || r.Reviewed.Text != "v1" {
-		t.Fatalf("after Unpin: pinned %+v, reviewed %+v", r.Pinned, r.Reviewed)
-	}
 	if got := len(r.RoundsSince(r.Reviewed.Time)); got != 2 {
 		t.Fatalf("the header counts the comments since the reviewed version: %d", got)
 	}
 	r.Queue("c", "C", "v3", nil, now.Add(time.Minute))
-	if r.Pinned == nil || r.Pinned.Text != "v3" || r.Reviewed == nil || r.Reviewed.Text != "v1" {
-		t.Fatalf("the next comment pins the plan as shown and keeps the reviewed version: pinned %+v, reviewed %+v", r.Pinned, r.Reviewed)
+	if r.Reviewed == nil || r.Reviewed.Text != "v1" {
+		t.Fatalf("the next comment keeps the reviewed version: %+v", r.Reviewed)
 	}
-	if got := r.RoundsSince(r.Pinned.Time); len(got) != 1 || got[0].Comment != "c" {
+	if got := r.RoundsSince(now.Add(time.Minute)); len(got) != 1 || got[0].Comment != "c" {
 		t.Fatalf("RoundsSince = %+v", got)
 	}
 }
@@ -63,6 +57,19 @@ func TestARoundsFileWithTheOldLastReadKeyReadsItAsReviewed(t *testing.T) {
 	os.WriteFile(File(planFile), []byte(`{"rounds": [], "lastRead": {"text": "v1", "time": "2026-12-09T01:17:00Z"}}`), 0o644)
 	if got := Read(planFile); got.Reviewed == nil || got.Reviewed.Text != "v1" {
 		t.Fatalf("Read = %+v", got)
+	}
+}
+
+func TestARoundsFileWithAPinnedVersionReadsAndWritesWithoutIt(t *testing.T) {
+	planFile := filepath.Join(t.TempDir(), "s.plan")
+	os.WriteFile(File(planFile), []byte(`{"rounds": [{"number": 1, "comment": "a"}], "pinned": {"text": "v0", "time": "2026-12-09T01:17:00Z"}, "reviewed": {"text": "v1", "time": "2026-12-09T01:17:00Z"}}`), 0o644)
+	r := Read(planFile)
+	if len(r.Rounds) != 1 || r.Reviewed == nil || r.Reviewed.Text != "v1" {
+		t.Fatalf("Read = %+v", r)
+	}
+	r.Write(planFile)
+	if data, _ := os.ReadFile(File(planFile)); strings.Contains(string(data), "pinned") {
+		t.Fatalf("the pinned version is written back: %s", data)
 	}
 }
 
@@ -103,12 +110,8 @@ func TestRenumberUnansweredForReviewHandsCommentsOverAgainUnderNumbersNotUsed(t 
 			{Number: 2, Comment: "b", Written: at, PlanBefore: &after, HandedOver: at},
 			{Number: 3, Comment: "c", Written: at},
 		},
-		Pinned: &PlanVersion{before, at},
 	}
 	r.RenumberUnansweredForReview(map[int]bool{2: true, 5: true})
-	if r.Pinned != nil {
-		t.Error("a version is still pinned")
-	}
 	if got := r.Rounds; got[0].Number != 1 || !got[0].IsAnswered() || got[1].Number != 6 || !got[1].Waiting() || got[2].Number != 7 || !got[2].Waiting() {
 		t.Errorf("rounds = %+v", got)
 	}
