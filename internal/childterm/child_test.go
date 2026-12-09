@@ -1,0 +1,90 @@
+package childterm
+
+import (
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	uv "github.com/charmbracelet/ultraviolet"
+)
+
+func start(t *testing.T, script string, width, height int) *Child {
+	t.Helper()
+	child, err := Start(exec.Command("sh", "-c", script), width, height)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(child.End)
+	return child
+}
+
+func screenText(child *Child) string {
+	width, height := child.Size()
+	var rows []string
+	for y := range height {
+		var row strings.Builder
+		for x := range width {
+			if cell := child.CellAt(x, y); cell != nil {
+				row.WriteString(cell.Content)
+			}
+		}
+		rows = append(rows, strings.TrimRight(row.String(), " "))
+	}
+	return strings.Join(rows, "\n")
+}
+
+func waitForScreen(t *testing.T, child *Child, want string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(screenText(child), want) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the screen never showed %q:\n%s", want, screenText(child))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func waitForExit(t *testing.T, child *Child) {
+	t.Helper()
+	select {
+	case <-child.Exited():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the child never exited")
+	}
+}
+
+func TestTheScreenShowsWhatTheChildPrints(t *testing.T) {
+	child := start(t, `printf 'hello\r\nworld'; sleep 10`, 20, 5)
+	waitForScreen(t, child, "hello\nworld")
+}
+
+func TestKeysReachTheChild(t *testing.T) {
+	child := start(t, `read line; printf 'got %s' "$line"; sleep 10`, 20, 5)
+	for _, r := range "hi" {
+		child.SendKey(uv.KeyPressEvent{Code: r, Text: string(r)})
+	}
+	child.SendKey(uv.KeyPressEvent{Code: uv.KeyEnter})
+	waitForScreen(t, child, "got hi")
+}
+
+func TestAResizeReachesTheChild(t *testing.T) {
+	child := start(t, `read line; stty size; sleep 10`, 20, 5)
+	child.Resize(30, 7)
+	child.SendKey(uv.KeyPressEvent{Code: uv.KeyEnter})
+	waitForScreen(t, child, "7 30")
+	if width, height := child.Size(); width != 30 || height != 7 {
+		t.Fatalf("the screen is %dx%d, not 30x7", width, height)
+	}
+}
+
+func TestEndStopsTheChild(t *testing.T) {
+	child := start(t, `sleep 100`, 20, 5)
+	child.End()
+	waitForExit(t, child)
+}
+
+func TestExitedClosesWhenTheChildExitsByItself(t *testing.T) {
+	child := start(t, `exit 0`, 20, 5)
+	waitForExit(t, child)
+}
