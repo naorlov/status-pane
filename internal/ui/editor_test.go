@@ -107,8 +107,8 @@ func fileContents(t *testing.T, dir string) []string {
 	entries, _ := os.ReadDir(dir)
 	var found []string
 	for _, entry := range entries {
-		// The list's open file names ideas; it is none.
-		if entry.Type().IsRegular() && entry.Name() != "open" {
+		// The list's unfolded file names ideas; it is none.
+		if entry.Type().IsRegular() && entry.Name() != "unfolded" {
 			text, err := os.ReadFile(filepath.Join(dir, entry.Name()))
 			if err != nil {
 				t.Fatal(err)
@@ -152,7 +152,7 @@ func TestIdeasEditorEditsTheIdeasAsThePythonViewerDid(t *testing.T) {
 			open[name] = true
 		}
 		// Recorded before ideas folded, so every idea starts open.
-		later.WriteOpenIdeas(dir, open)
+		later.WriteUnfoldedIdeas(dir, open)
 		editor := OpenIdeasEditor(dir, "")
 		for _, press := range c.Presses {
 			if press[0] != "" {

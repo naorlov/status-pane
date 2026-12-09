@@ -146,17 +146,17 @@ type MarkdownEditor struct {
 
 // OpenIdeasEditor edits the ideas in dir, the caret on caretFile's idea, else on the empty line after them.
 func OpenIdeasEditor(dir, caretFile string) *MarkdownEditor {
-	return openIdeasEditor(dir, caretFile, newIdeaFolds(dir))
+	return newIdeasEditor(dir, caretFile, newIdeaFolds(dir))
 }
 
-func openIdeasEditor(dir, caretFile string, folds *IdeaFolds) *MarkdownEditor {
+func newIdeasEditor(dir, caretFile string, folds *IdeaFolds) *MarkdownEditor {
 	list := later.NewList(dir)
 	lines, caret := list.Read(caretFile, 0, 0)
 	editor := &MarkdownEditor{
 		File: dir, Lines: lines, CaretLine: caret.Line, CaretColumn: caret.Column, HasFocus: true, GoalColumn: -1, EmptyHint: EmptyLaterText,
 		save: func(lines []string) { list.Save(lines) }, ideas: list, folds: folds,
 	}
-	folds.look(editor)
+	folds.openIdeasGivenDetails(editor)
 	editor.keepCaretShown()
 	return editor
 }
@@ -165,7 +165,7 @@ func openIdeasEditor(dir, caretFile string, folds *IdeaFolds) *MarkdownEditor {
 func (e *MarkdownEditor) ReadIfChanged() {
 	lines, caret := e.ideas.ReadIfChanged(e.Lines, later.Caret{Line: e.CaretLine, Column: e.CaretColumn})
 	e.Lines, e.CaretLine, e.CaretColumn = lines, caret.Line, caret.Column
-	e.folds.look(e)
+	e.folds.openIdeasGivenDetails(e)
 	e.keepCaretShown()
 }
 
@@ -354,11 +354,11 @@ func (e *MarkdownEditor) Layout(width int, titlePrefix string) EditorLayout {
 func (e *MarkdownEditor) afterEdit() {
 	e.GoalColumn = -1
 	if e.folds != nil {
-		e.dropDetailsOfEmptiedFold()
+		e.dropDetailsOfEmptiedFoldedIdea()
 	}
 	e.save(e.Lines)
 	if e.folds != nil {
-		e.folds.look(e)
+		e.folds.openIdeasGivenDetails(e)
 	}
 }
 

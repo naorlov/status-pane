@@ -75,7 +75,7 @@ func TestTheLaterTabShowsAReposIdeasFromAnyOfItsWorktreesAsBulletsWithTheirDetai
 	// Keyed by the main worktree, so a session in another worktree of the repo sees the same list.
 	p.laterDirOfSessionIn(filepath.Join(p.scratchDir, "worktree"))
 	files := p.writeIdeas(p.laterDirOf(repo), "# First idea\n\nWith its details\n", "Second idea\n")
-	p.Write(later.OpenIdeasFile(p.laterDirOf(repo)), filepath.Base(files[0])+"\n")
+	p.Write(later.UnfoldedIdeasFile(p.laterDirOf(repo)), filepath.Base(files[0])+"\n")
 	p.Open()
 	p.openLaterTab()
 	var rows []string

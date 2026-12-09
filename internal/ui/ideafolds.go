@@ -8,7 +8,7 @@ import (
 	"pitwall/internal/later"
 )
 
-// IdeaFolds is which of a Later list's ideas are open, their details shown: those its open file
+// IdeaFolds is which of a Later list's ideas are open, their details shown: those its unfolded file
 // names, and those given their first detail while the pane runs. Every other idea's details are folded.
 type IdeaFolds struct {
 	dir  string
@@ -19,7 +19,7 @@ type IdeaFolds struct {
 }
 
 func newIdeaFolds(dir string) *IdeaFolds {
-	return &IdeaFolds{dir: dir, open: later.ReadOpenIdeas(dir)}
+	return &IdeaFolds{dir: dir, open: later.ReadUnfoldedIdeas(dir)}
 }
 
 // isOpen is whether the idea in file shows its details; an idea with no file yet, being typed, does.
@@ -32,11 +32,11 @@ func (f *IdeaFolds) setOpen(file string, open bool) {
 		return
 	}
 	f.open[filepath.Base(file)] = open
-	later.WriteOpenIdeas(f.dir, f.open)
+	later.WriteUnfoldedIdeas(f.dir, f.open)
 }
 
-// look opens each idea that has details now and had none, or wasn't there, at the last look.
-func (f *IdeaFolds) look(e *MarkdownEditor) {
+// openIdeasGivenDetails opens each idea that has details now and had none, or wasn't there, at the last look.
+func (f *IdeaFolds) openIdeasGivenDetails(e *MarkdownEditor) {
 	first := f.hadDetails == nil
 	looked := map[string]bool{}
 	for _, block := range later.IdeaBlocks(e.Lines) {
@@ -177,9 +177,9 @@ func (e *MarkdownEditor) pressFoldKey(key Key) bool {
 	return true
 }
 
-// dropDetailsOfEmptiedFold takes a folded idea's details out with its first line once that is
-// emptied, so the idea is dropped whole, as one whose details show is when they are emptied too.
-func (e *MarkdownEditor) dropDetailsOfEmptiedFold() {
+// dropDetailsOfEmptiedFoldedIdea takes a folded idea's details out with its first line once that is
+// emptied, so an emptied folded idea is dropped whole, details and all.
+func (e *MarkdownEditor) dropDetailsOfEmptiedFoldedIdea() {
 	if len(later.IdeaBlocks(e.Lines)) != e.ideas.Len() {
 		// An edit that added or joined ideas emptied no folded one, and the files no longer line up with them.
 		return

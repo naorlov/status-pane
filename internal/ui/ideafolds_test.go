@@ -60,7 +60,7 @@ func TestTheLaterTabOpensWithEveryIdeaThatHasDetailsFolded(t *testing.T) {
 
 func TestShiftLeftFoldsAnIdeaFromAnyOfItsLinesAndShiftRightOpensIt(t *testing.T) {
 	dir, files := ideasIn(t, "First\nIts detail\n", "Second\n")
-	later.WriteOpenIdeas(dir, map[string]bool{filepath.Base(files[0]): true})
+	later.WriteUnfoldedIdeas(dir, map[string]bool{filepath.Base(files[0]): true})
 	editor := OpenIdeasEditor(dir, files[0])
 	if got, want := shownRows(editor), []string{"  - First|▼", "    Its detail|", "  - Second|", "|"}; !slices.Equal(got, want) {
 		t.Fatalf("rows %q, want %q", got, want)
@@ -73,15 +73,15 @@ func TestShiftLeftFoldsAnIdeaFromAnyOfItsLinesAndShiftRightOpensIt(t *testing.T)
 	if editor.CaretLine != 0 {
 		t.Fatalf("the caret is on line %d, not the idea's", editor.CaretLine)
 	}
-	if len(later.ReadOpenIdeas(dir)) != 0 {
-		t.Fatal("the folded idea is still named in the open file")
+	if len(later.ReadUnfoldedIdeas(dir)) != 0 {
+		t.Fatal("the folded idea is still named in the unfolded file")
 	}
 	pressKeys(editor, "shift+right")
 	if got := shownRows(editor); !slices.Contains(got, "    Its detail|") {
 		t.Fatalf("opened, rows %q", got)
 	}
-	if !later.ReadOpenIdeas(dir)[filepath.Base(files[0])] {
-		t.Fatal("the opened idea isn't named in the open file")
+	if !later.ReadUnfoldedIdeas(dir)[filepath.Base(files[0])] {
+		t.Fatal("the opened idea isn't named in the unfolded file")
 	}
 	pressKeys(editor, "down", "down", "shift+left")
 	if got := shownRows(editor); !slices.Contains(got, "  - Second|") || editor.CaretLine != 2 {
@@ -151,8 +151,8 @@ func TestAnEditThatWouldChangeAFoldedDetailOpensItFirst(t *testing.T) {
 			if got := shownRows(editor); !slices.Contains(got, "    Its detail|") {
 				t.Fatalf("the folded idea didn't open: %q", got)
 			}
-			if !later.ReadOpenIdeas(dir)[filepath.Base(files[0])] {
-				t.Fatal("the opened idea isn't named in the open file")
+			if !later.ReadUnfoldedIdeas(dir)[filepath.Base(files[0])] {
+				t.Fatal("the opened idea isn't named in the unfolded file")
 			}
 		})
 	}
@@ -194,7 +194,7 @@ func TestCtrlOOpensEveryFoldedIdeaOrFoldsThemAll(t *testing.T) {
 func TestAnIdeaGivenItsFirstDetailWhileThePaneRunsStaysOpen(t *testing.T) {
 	dir, files := ideasIn(t, "First\n", "Second\n")
 	folds := newIdeaFolds(dir)
-	editor := openIdeasEditor(dir, files[0], folds)
+	editor := newIdeasEditor(dir, files[0], folds)
 	pressKeys(editor, "end", "enter", "tab")
 	typeText(editor, "A detail")
 	if got := shownRows(editor); !slices.Contains(got, "    - A detail|") {
@@ -203,7 +203,7 @@ func TestAnIdeaGivenItsFirstDetailWhileThePaneRunsStaysOpen(t *testing.T) {
 	os.WriteFile(files[1], []byte("Second\nAdded by the agent\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "2026-12-09-100000.md"), []byte("Third\nWith a note\n"), 0o644)
 	// Read again by an editor opened anew, as the tab does after another tab was shown.
-	editor = openIdeasEditor(dir, "", folds)
+	editor = newIdeasEditor(dir, "", folds)
 	if got := shownRows(editor); !slices.Contains(got, "    Added by the agent|") || !slices.Contains(got, "    With a note|") {
 		t.Fatalf("details another writer added came folded: %q", got)
 	}
