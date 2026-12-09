@@ -116,7 +116,7 @@ func (m *Model) press(key Key) {
 	case key.Is("ctrl+g") && f.hasThoughts:
 		m.toggleThoughts()
 	case m.tabsFocused && key.Is("left", "right"):
-		tabs := shownTabs(tab, len(f.replies) > 0)
+		tabs := shownTabs(tab, len(f.replies) > 0, m.claude != nil)
 		m.setTab(tabs[min(max(indexOf(tabs, tab)+direction(key), 0), len(tabs)-1)])
 	case key.Is("up") && m.line.Draft == "" && m.answerBox == nil && (f.selecting || m.fileListFocused || m.planListFocused) &&
 		(m.fileListFocused && m.currentListKey() == fileListRowKeys(f.filesInScope)[0] ||
@@ -301,7 +301,7 @@ func (m *Model) press(key Key) {
 		m.openChange(line)
 	case key.Is("ctrl+t", "ctrl+shift+t"):
 		// The next tab, round from the last to the first, or with Shift the one before.
-		tabs := shownTabs(tab, len(f.replies) > 0)
+		tabs := shownTabs(tab, len(f.replies) > 0, m.claude != nil)
 		step := 1
 		if key.Is("ctrl+shift+t") {
 			step = len(tabs) - 1

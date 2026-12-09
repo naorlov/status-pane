@@ -43,6 +43,8 @@ type tabSpan struct {
 
 // frame is what the last drawing worked out, which the keys and clicks after it act on.
 type frame struct {
+	// The rows of the Claude tab's body, which Claude's terminal is given.
+	claudeHeight  int
 	screen        *Screen
 	cursorShown   bool
 	numbered      bool
@@ -672,7 +674,7 @@ func (m *Model) render() {
 			waitingIn["Plan"] = plans.OpenQuestionCount(string(text))
 		}
 	}
-	tabs, spans := tabBar(shownTabs(tab, len(f.replies) > 0), tab, waitingIn, m.tabsFocused)
+	tabs, spans := tabBar(shownTabs(tab, len(f.replies) > 0, m.claude != nil), tab, waitingIn, m.tabsFocused)
 	f.tabSpans = spans
 	// The tabs, then the pause's line and the plan's or the changes', under one rule.
 	var headerLineRows []HeaderRow
@@ -780,7 +782,7 @@ func (m *Model) render() {
 	if f.fileListCoversBody {
 		m.scroll = 0
 	}
-	if f.fileListCoversBody || f.planListCoversBody {
+	if f.fileListCoversBody || f.planListCoversBody || tab == "Claude" {
 		drawnBody = nil
 	}
 	options := DrawOptions{ColourCounts: tab == "Changes", ListWidth: f.left, LinkPieces: &pieces}
@@ -788,6 +790,9 @@ func (m *Model) render() {
 		options.UniquePrefixLengths = m.graph.UniquePrefixLengths
 	}
 	f.shown = Draw(screen, drawnBody, bottom, m.scroll, headerRows, options)
+	if tab == "Claude" {
+		m.drawClaude(&f, len(headerRows), height-len(bottom)-len(headerRows))
+	}
 	f.body = body
 	listHidden := f.left == 0 && !f.fileListCoversBody && !f.planListCoversBody
 	f.listArrowShown = (tab == "Changes" && f.shownFile != nil && m.openedChange == nil || f.planListAvailable) && listHidden

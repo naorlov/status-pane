@@ -132,3 +132,41 @@ func TestRequestsWaitWhileClaudeWaitsForAKey(t *testing.T) {
 	p.Rows()
 	waitForFile(t, typed, "\x1b[200~"+hooks.InboxHeader+"\nfirst\nsecond\n"+hooks.RequestInstructions+"\x1b[201~\r")
 }
+
+func TestTheClaudeTabShowsTheScreenOfTheClaudeThePaneStarted(t *testing.T) {
+	p := newParallelTestPane(t)
+	p.WriteSteps(1, "")
+	p.OpenWithClaude(`printf 'hello from \033[1;31mClaude\033[0m'; sleep 30`)
+	p.WaitFor(contains("Step 0"))
+	if !strings.Contains(p.Rows()[0], "Claude") {
+		t.Fatalf("no Claude tab:\n%s", p.Text())
+	}
+	p.Press("C-S-t")
+	text := p.WaitFor(contains("hello from Claude"))
+	if strings.Contains(text, "Step 0") {
+		t.Fatalf("the Claude tab shows the status too:\n%s", text)
+	}
+	if render := p.model.frame.screen.Render(); !strings.Contains(render, "1;31mClaude") {
+		t.Fatalf("Claude's colours are lost: %q", render)
+	}
+}
+
+func TestAPaneFollowingAClaudeElsewhereHasNoClaudeTab(t *testing.T) {
+	p := newParallelTestPane(t)
+	p.WriteSteps(1, "")
+	p.Open()
+	if text := p.WaitFor(contains("Step 0")); strings.Contains(strings.Split(text, "\n")[0], "Claude") {
+		t.Fatalf("a Claude tab with no Claude to show:\n%s", text)
+	}
+}
+
+func TestClaudesTerminalIsAsBigAsTheTabsBody(t *testing.T) {
+	p := newParallelTestPane(t)
+	p.WriteSteps(1, "")
+	p.OpenWithClaude(`trap 'clear; stty size' WINCH; while :; do sleep 0.05; done`)
+	p.Press("C-S-t")
+	p.WaitFor(contains(fmt.Sprintf("%d %d", p.model.frame.claudeHeight, testWidth)))
+	if p.model.frame.claudeHeight < testHeight-8 || p.model.frame.claudeHeight >= testHeight {
+		t.Fatalf("Claude's terminal has %d rows in a pane of %d", p.model.frame.claudeHeight, testHeight)
+	}
+}

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"path/filepath"
 	"strings"
 
@@ -54,5 +55,25 @@ func (m *Model) typeQueuedRequests() {
 	if queued := state.TakeInbox(m.path); queued != "" {
 		m.claude.Paste(hooks.InboxHeader + "\n" + queued + "\n" + hooks.RequestInstructions)
 		m.claude.SendKey(uv.KeyPressEvent{Code: uv.KeyEnter})
+	}
+}
+
+// drawClaude draws Claude's screen in rows of the frame from top, giving its terminal that size.
+func (m *Model) drawClaude(f *frame, top, rows int) {
+	f.claudeHeight = max(rows, 1)
+	m.claude.Resize(m.width, f.claudeHeight)
+	for y := range f.claudeHeight {
+		for x := 0; x < m.width; x++ {
+			c := m.claude.CellAt(x, y)
+			if c == nil || c.Width == 0 {
+				continue
+			}
+			sgr := ""
+			if !c.Style.IsZero() {
+				sgr = c.Style.String()
+			}
+			f.screen.SetCell(top+y, x, cmp.Or(c.Content, " "), c.Width, sgr)
+			x += c.Width - 1
+		}
 	}
 }

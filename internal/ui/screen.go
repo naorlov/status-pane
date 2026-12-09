@@ -64,6 +64,8 @@ type cell struct {
 	content string
 	attr    Attr
 	link    string
+	// An SGR drawn in place of attr's, for a cell copied from another program's screen with its colours.
+	sgr string
 }
 
 // Screen is the frame being drawn, cell by cell, as curses drew it.
@@ -106,6 +108,17 @@ func (s *Screen) AddNStr(y, x int, text string, n int, attr Attr) {
 			s.rows[y][x+i] = cell{attr: attr}
 		}
 		x += width
+	}
+}
+
+// SetCell puts a grapheme of width columns at y, x, drawn with sgr, as another program's screen has it.
+func (s *Screen) SetCell(y, x int, content string, width int, sgr string) {
+	if y < 0 || y >= s.Height || x < 0 || x+max(width, 1) > s.Width {
+		return
+	}
+	s.rows[y][x] = cell{content: content, sgr: sgr}
+	for i := 1; i < width; i++ {
+		s.rows[y][x+i] = cell{sgr: sgr}
 	}
 }
 
@@ -180,7 +193,8 @@ func (s *Screen) Render() string {
 		for last > 0 && row[last-1] == (cell{content: " "}) {
 			last--
 		}
-		var attr Attr
+		reset := Attr(0).SGR()
+		sgr := reset
 		link := ""
 		for _, c := range row[:last] {
 			if c.link != link {
@@ -196,17 +210,21 @@ func (s *Screen) Render() string {
 				}
 				link = c.link
 			}
-			if c.attr != attr {
-				out.WriteString(c.attr.SGR())
-				attr = c.attr
+			cellSGR := c.attr.SGR()
+			if c.sgr != "" {
+				cellSGR = reset + c.sgr
+			}
+			if cellSGR != sgr {
+				out.WriteString(cellSGR)
+				sgr = cellSGR
 			}
 			out.WriteString(c.content)
 		}
 		if link != "" {
 			out.WriteString("\x1b]8;;\x1b\\")
 		}
-		if attr != 0 {
-			out.WriteString("\x1b[0m")
+		if sgr != reset {
+			out.WriteString(reset)
 		}
 	}
 	return out.String()

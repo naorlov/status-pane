@@ -17,14 +17,14 @@ import (
 	"pitwall/internal/status"
 )
 
-var Tabs = []string{"Status", "Replies", "Plan", "Changes", "Later"}
+var Tabs = []string{"Status", "Replies", "Plan", "Changes", "Later", "Claude"}
 
-// shownTabs are the tabs in the tab bar: Replies only once the agent has replied to a question, or while it is open.
-func shownTabs(current string, hasReplies bool) []string {
-	if hasReplies || current == "Replies" {
-		return Tabs
-	}
-	return slices.DeleteFunc(slices.Clone(Tabs), func(tab string) bool { return tab == "Replies" })
+// shownTabs are the tabs in the tab bar: Replies only once the agent has replied to a question, or
+// while it is open; Claude only for the Claude the pane started.
+func shownTabs(current string, hasReplies, hasClaude bool) []string {
+	return slices.DeleteFunc(slices.Clone(Tabs), func(tab string) bool {
+		return tab == "Replies" && !hasReplies && current != "Replies" || tab == "Claude" && !hasClaude
+	})
 }
 
 const tabDivider = "  │  "
@@ -235,7 +235,7 @@ func (m *Model) openSession(path string) {
 	m.line.QueuePlanComment = m.queuePlanComment
 	m.scroll, m.status, m.answerBox = 0, nil, nil
 	m.planText, m.planWasUnderReview, m.selected = nil, false, 0
-	if m.tab != "Later" {
+	if m.tab != "Later" && m.tab != "Claude" {
 		m.tab = "Status"
 	}
 	m.changes = changes.NewSession(m.sessionID(), isKimi, changes.DefaultDirs())
