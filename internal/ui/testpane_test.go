@@ -248,6 +248,10 @@ func bytesOfKey(key string) string {
 			return fmt.Sprintf("\x1b[1;%d%s", parameter, arrowFinals[m[2]])
 		}
 	}
+	if letter, ok := strings.CutPrefix(key, "C-S-"); ok && len(letter) == 1 {
+		// As the kitty keyboard protocol sends it, which tells it apart from C- alone.
+		return fmt.Sprintf("\x1b[%d;6u", letter[0])
+	}
 	if letter, ok := strings.CutPrefix(key, "C-"); ok && len(letter) == 1 {
 		return string(rune(letter[0] & 0x1f))
 	}

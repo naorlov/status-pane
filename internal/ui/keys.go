@@ -250,6 +250,8 @@ func (m *Model) press(key Key) {
 		m.selected, m.scroll, m.scrollToSelection = 0, 0, true
 	case tab == "Changes" && key.Is("ctrl+y"):
 		m.markSelectionReviewed()
+	case tab == "Plan" && key.Is("ctrl+shift+y") && m.planUnderReviewShown(f):
+		m.reviewAllPlanChanges()
 	case tab == "Plan" && f.selecting && key.Is("ctrl+y"):
 		m.reviewSelectedPlanLine()
 	case (tab == "Replies" || tab == "Status") && key.Is("ctrl+y"):

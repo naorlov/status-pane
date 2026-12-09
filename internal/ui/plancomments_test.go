@@ -136,6 +136,19 @@ func TestEmptyingTheLineShowsTheLatestVersion(t *testing.T) {
 	p.WaitFor(contains("status file."))
 }
 
+func TestCtrlShiftYMakesThePlanAsItIsTheStartingPoint(t *testing.T) {
+	p := paneWithAnAnsweredComment(t)
+	p.WaitFor(contains("Your 1 comment changed 2 lines"))
+	p.Press("C-S-y")
+	text := p.WaitFor(func(text string) bool { return !strings.Contains(text, "Your 1 comment changed") })
+	if strings.Contains(text, ChangedLineBar) || strings.Contains(text, "Name of the file") {
+		t.Fatalf("lines are still marked:\n%s", text)
+	}
+	if r := rounds.Read(p.SessionFile(".plan")); r.Reviewed.Text != answeredPlan {
+		t.Fatal("the reviewed version isn't the plan as it is")
+	}
+}
+
 func TestCtrlDShowsWhatEachCommentChangedAndAgainThePlan(t *testing.T) {
 	p := paneWithAnAnsweredComment(t)
 	p.Press("C-d")
