@@ -280,6 +280,33 @@ func TestLeftFoldsADirectoryInTheFileListAndCtrlNSkipsItsFiles(t *testing.T) {
 	p.WaitFor(contains("tests/ ▸ 1 file"))
 }
 
+func TestCtrlXHidesTheRepoPickedInTheFileListUntilSlashShowHiddenRepos(t *testing.T) {
+	p := newParallelTestPane(t)
+	p.WriteSteps(2, "")
+	repo := p.sessionWithTwoHunks()
+	other := filepath.Join(p.scratchDir, "other")
+	p.Write(filepath.Join(other, "c.py"), "one\n")
+	git(t, other, "init", "-q")
+	git(t, other, "add", ".")
+	git(t, other, "commit", "-q", "-m", "Before the session")
+	p.Write(filepath.Join(other, "c.py"), "one\nother change\n")
+	p.writeTranscript(repo, "a.py", "b.py", "../other/c.py")
+	p.Open()
+	p.Press("C-t", "C-t")
+	// other's c.py comes first, other sorting before repo.
+	p.WaitFor(contains("+other change"))
+	p.Press("C-f", "C-x")
+	if text := p.WaitFor(contains("a.py", "Hidden repos: 1 · /show-hidden-repos")); strings.Contains(text, "c.py") {
+		t.Fatalf("the hidden repo's file is listed:\n%s", text)
+	}
+	if hidden := p.Read(p.SessionFile(".hidden-repos")); hidden != other+"\n" {
+		t.Fatalf(".hidden-repos = %q", hidden)
+	}
+	p.Type("/show-hidden-repos")
+	p.Press("Enter")
+	p.WaitFor(contains("a.py", "c.py"))
+}
+
 func TestALongChangedLineIsColouredAndDimmedOnEveryRowAndReversesEachWordThatChanged(t *testing.T) {
 	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")

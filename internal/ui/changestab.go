@@ -4,6 +4,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ const reviewedFileStaysListedFor = 15 * time.Second
 
 // readChangesFiles works out the files the scope lists and the one whose diff is shown.
 func (m *Model) readChangesFiles(f *frame, snapshot changes.Snapshot) {
+	f.hiddenRepoCount = len(snapshot.HiddenRepos)
 	if m.tab == "Changes" && m.changesScope != changes.ScopeCommits {
 		f.filesInScope = changes.FilesInScope(snapshot.Repos, m.changesScope)
 		if m.changesScope == changes.ScopeSinceReview {
@@ -136,13 +138,16 @@ func (m *Model) drawFileList(f *frame, top, listWidth, listHeight int) {
 		}
 	}
 	rows := changes.FileListRows(f.filesInScope, m.foldedInFileList, listWidth)
+	if f.hiddenRepoCount > 0 {
+		rows = append(rows, changes.FileListRow{Text: " Hidden repos: " + strconv.Itoa(f.hiddenRepoCount) + " · /show-hidden-repos", Kind: changes.FileListRowHiddenRepos})
+	}
 	currentRow := 0
 	attrs := make([]Attr, len(rows))
 	for i, row := range rows {
 		switch row.Kind {
 		case changes.FileListRowRepo:
 			attrs[i] = Bold | Underline
-		case changes.FileListRowDirectory, changes.FileListRowReviewedFile, changes.FileListRowNoFiles:
+		case changes.FileListRowDirectory, changes.FileListRowReviewedFile, changes.FileListRowNoFiles, changes.FileListRowHiddenRepos:
 			attrs[i] = Dim
 		}
 		if key, ok := row.Entry.Key(); ok && current != nil && key == *current {
@@ -191,6 +196,13 @@ func (m *Model) pickInFileList(f *frame, key changes.FileKey) {
 		m.currentDirectory, m.currentFile = &key, new(changes.FilesUnder(f.filesInScope, key)[0].Key())
 	}
 	m.selected, m.scroll, m.scrollToSelection = 0, 0, true
+}
+
+// hideRepo leaves the repo out of the session's changes, until /show-hidden-repos.
+func (m *Model) hideRepo(root string) {
+	changes.HideRepo(m.path, root)
+	m.currentFile, m.currentDirectory = nil, nil
+	m.changes.MarkStale()
 }
 
 // foldInFileList is ← in the file list: it folds the directory or repo picked, else picks the one the row is in.

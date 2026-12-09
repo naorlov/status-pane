@@ -191,6 +191,7 @@ const (
 	FileListRowFile
 	FileListRowReviewedFile
 	FileListRowNoFiles
+	FileListRowHiddenRepos
 )
 
 // FileListRow is a row of the file list as drawn, but for which row is current.

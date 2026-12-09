@@ -40,6 +40,8 @@ type Snapshot struct {
 	FirstCwd string
 	// Where the session works now, which a Claude Code session can move from its first directory; the Later tab follows it.
 	LatestCwd string
+	// Of the repos hidden in <session id>.hidden-repos, those the session touched; the others are left out.
+	HiddenRepos []string
 	// Whether a read has finished, so an empty Repos means no changes rather than none read yet.
 	HasRead bool
 	// Counts the reads, so what is drawn from them is redone only after a new one.
@@ -119,6 +121,36 @@ func (s *Session) MarkStale() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.readAt, s.stale = time.Time{}, true
+}
+
+func hiddenReposFile(statusFile string) string { return withSuffix(statusFile, ".hidden-repos") }
+
+// HiddenRepos are the repos hidden from the session's changes, one root a line in <session id>.hidden-repos.
+func HiddenRepos(statusFile string) []string {
+	text, _ := os.ReadFile(hiddenReposFile(statusFile))
+	return splitLines(string(text), false)
+}
+
+// HideRepo leaves the repo out of the session's changes: its files, its commits and their counts.
+func HideRepo(statusFile, root string) error {
+	if slices.Contains(HiddenRepos(statusFile), root) {
+		return nil
+	}
+	file, err := os.OpenFile(hiddenReposFile(statusFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	_, err = file.WriteString(root + "\n")
+	return err
+}
+
+// ShowHiddenRepos puts every repo hidden back in the session's changes.
+func ShowHiddenRepos(statusFile string) error {
+	if err := os.Remove(hiddenReposFile(statusFile)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }
 
 // A full read happens at least this often, for what the fingerprint misses, such as a base branch that moved.
@@ -433,6 +465,13 @@ func (s *Session) Read(statusFile string, now time.Time) []RepoChanges {
 			firstTouchByRoot[root] = s.startedAt
 		}
 	}
+	var hidden []string
+	for _, root := range HiddenRepos(statusFile) {
+		if _, ok := firstTouchByRoot[root]; ok {
+			hidden = append(hidden, root)
+			delete(firstTouchByRoot, root)
+		}
+	}
 	s.mu.Lock()
 	stale, hasRead := s.stale, s.snapshot.HasRead
 	s.stale = false
@@ -497,6 +536,7 @@ func (s *Session) Read(statusFile string, now time.Time) []RepoChanges {
 	}
 	s.update(func(snapshot *Snapshot) {
 		snapshot.Repos, snapshot.BranchBases, snapshot.StartCommits, snapshot.BaseRef, snapshot.HasRead = repos, branchBases, starts, baseRef, true
+		snapshot.HiddenRepos = hidden
 		snapshot.Generation++
 	})
 	return repos

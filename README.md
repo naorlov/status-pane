@@ -172,6 +172,10 @@ uncommitted work together. It shows the first file you haven't reviewed.
   typed there is on the directory.
 - `/review-all`, Alt+Y, or Ctrl+Shift+Y where the terminal tells it from Ctrl+Y, marks every file in
   the list reviewed.
+- Ctrl+X in the file list, or `/hide-repo` for the file shown, hides a repo from the session's
+  changes, such as `~/.claude` where the session only kept its memory: its files, commits and counts
+  leave every scope. The repos hidden are kept in `<session id>.hidden-repos`, and `/show-hidden-repos`
+  brings them all back.
 - A reviewed file leaves Since review 15 seconds after its review, unless it is the one shown, and
   comes back with ● if it changes again.
 - `/side-by-side`, or `PITWALL_SIDE_BY_SIDE=on`, shows the old lines on the left and the new on the

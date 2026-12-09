@@ -116,6 +116,8 @@ type frame struct {
 	filesInFolds map[changes.FileKey]bool
 	shownFile    *changes.ScopedFile
 	allReviewed  bool
+	// The session's repos hidden from its changes, with Ctrl+X or /hide-repo.
+	hiddenRepoCount int
 	// The rows of the graph that start a commit.
 	commitRows         map[string]bool
 	fileListCoversBody bool
@@ -773,7 +775,7 @@ func (m *Model) render() {
 		HasThoughts:         f.hasThoughts, LaterShown: tab == "Later", IdeaAtCaret: f.caretIdeaFile != "", RepliesShown: tab == "Replies",
 		HasReplies: len(f.replies) > 0, NotDismissedReplyCount: waitingIn["Replies"],
 		PauseState: pauseState, NotifyLevel: m.notifyLevel, AgentName: agentName,
-		HasClaude: m.claude != nil, ClaudeShown: tab == "Claude",
+		HasClaude: m.claude != nil, ClaudeShown: tab == "Claude", FileShown: f.shownFile != nil, HiddenRepoCount: f.hiddenRepoCount,
 	}
 	if commandPrefixPattern.MatchString(m.line.Draft) {
 		for _, command := range SlashCommands(f.context) {
@@ -919,6 +921,10 @@ func (m *Model) footerKeys(f *frame) []string {
 		keys = []string{"←→ tab", "↓ back to the tab"}
 	case m.fileListFocused:
 		keys = []string{"↑↓ file or folder", "←→ fold, diff", "Ctrl+Y reviewed", "Ctrl+B hide list"}
+		// Only four fit: hiding a repo matters when the list holds several.
+		if slices.ContainsFunc(f.filesInScope, func(file *changes.ScopedFile) bool { return file.Root != f.filesInScope[0].Root }) {
+			keys[3] = "Ctrl+X hide repo"
+		}
 	case m.planListFocused:
 		keys = []string{"↑↓ plan", "→ open plan", "Ctrl+B hide list"}
 	case m.tab == "Changes" && m.openedChange != nil:

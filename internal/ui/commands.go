@@ -33,6 +33,9 @@ type CommandContext struct {
 	PlanChangesToReview                bool
 	PauseState, NotifyLevel, AgentName string
 	NotDismissedReplyCount             int
+	// The Changes tab shows a file's diff, and how many of the session's repos are hidden from it.
+	FileShown       bool
+	HiddenRepoCount int
 }
 
 // SlashCommands are the slash commands that apply now, with what each does.
@@ -84,6 +87,12 @@ func SlashCommands(c CommandContext) []Command {
 		found = append(found, Command{"/scope", "Show the changes since review, the uncommitted ones, the commits or the branch: /scope branch"},
 			Command{"/base", "Compare the branch with a ref, or with main again: /base v1.2"}, Command{"/review-all", "Mark every file shown reviewed"},
 			Command{"/split", "Show the file list beside the diff, or the diff alone"}, Command{"/side-by-side", "Show the old lines beside the new, or one under the other"})
+		if c.FileShown {
+			found = append(found, Command{"/hide-repo", "Leave the repo of the file shown out of the session's changes; Ctrl+X in the file list"})
+		}
+		if c.HiddenRepoCount > 0 {
+			found = append(found, Command{"/show-hidden-repos", "Show the repos hidden from the session's changes again"})
+		}
 	} else {
 		found = append(found, Command{"/changes", "Switch to the files and commits " + agent + " changed"})
 	}
@@ -238,6 +247,7 @@ var ShortcutsText = []string{
 	"Ctrl+B      show or hide the list beside a diff or a plan; a click on ◀ or its divider too",
 	"← →         Changes, in the file list: fold or open a directory or repo; ← on a file picks its directory",
 	"Ctrl+N/P    Changes: the next or previous file, past folded directories",
+	"Ctrl+X      Changes, in the file list: hide the picked row's repo from the session's changes; /show-hidden-repos brings them back",
 	"Shift+↑↓    Changes: the previous or next hunk, on into the next file",
 	"Ctrl+Y      Changes: mark the hunk reviewed in a file's diff; the file, directory or commit elsewhere",
 	"Alt+Y       Changes: mark every file reviewed; Ctrl+Shift+Y too where the terminal tells it apart",

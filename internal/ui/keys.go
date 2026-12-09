@@ -259,6 +259,8 @@ func (m *Model) press(key Key) {
 	case m.fileListFocused && strings.TrimSpace(m.line.Draft) == "" && key.IsEnter():
 		m.fileListFocused, m.currentDirectory = false, nil
 		m.selected, m.scroll, m.scrollToSelection = 0, 0, true
+	case tab == "Changes" && f.shownFile != nil && m.openedChange == nil && m.fileListFocused && key.Is("ctrl+x"):
+		m.hideRepo(m.currentListKey().Root)
 	case tab == "Changes" && key.Is("ctrl+y"):
 		m.markSelectionReviewed()
 	case tab == "Plan" && key.Is("ctrl+shift+y") && m.planUnderReviewShown(f):
@@ -565,6 +567,13 @@ func (m *Model) run(command string) {
 		}
 		// Every file in the list, as it is on disk now.
 		m.markFilesReviewed(f.filesInScope)
+	case "/hide-repo":
+		if f.shownFile != nil {
+			m.hideRepo(f.shownFile.Root)
+		}
+	case "/show-hidden-repos":
+		changes.ShowHiddenRepos(m.path)
+		m.changes.MarkStale()
 	case "/side-by-side":
 		m.sideBySide = !m.sideBySide
 	case "/split":
