@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -192,5 +193,27 @@ func TestIdeasEditorEditsTheIdeasAsThePythonViewerDid(t *testing.T) {
 				t.Errorf("case %d row %d runs: %v, want %v", n, row, layout.CaretLineRuns[row], runs)
 			}
 		}
+	}
+}
+
+func TestAWrappedDetailKeepsItsIndentWhenTheCaretMovesOntoIt(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "later")
+	os.Mkdir(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "2026-12-01-120000.md"), []byte("An idea\n\nIts detail, long enough to wrap over two rows of the pane\n"), 0o644)
+	editor := OpenIdeasEditor(dir, "")
+	detail := slices.IndexFunc(editor.Lines, func(line string) bool { return strings.Contains(line, "detail") })
+	detailRowsWithCaretOn := func(line int) []string {
+		editor.CaretLine, editor.CaretColumn = line, 0
+		layout := editor.Layout(30, "")
+		var rows []string
+		for i, row := range layout.Rows {
+			if layout.LineOfRow[i] == detail {
+				rows = append(rows, strings.TrimRight(row.Text, " "))
+			}
+		}
+		return rows
+	}
+	if on, off := detailRowsWithCaretOn(detail), detailRowsWithCaretOn(0); !slices.Equal(on, off) {
+		t.Errorf("with the caret on the detail:\n%q\nwith it elsewhere:\n%q", on, off)
 	}
 }

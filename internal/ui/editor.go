@@ -52,7 +52,7 @@ func wrapSpans(text []rune, firstWidth, restWidth int) [][2]int {
 }
 
 // editorTextIndents are where a draft line's text starts on its first row and on the rows it wraps
-// onto: a list item's under its text.
+// onto: a list item's under its text, an indented paragraph's at its indent.
 func editorTextIndents(source string) (int, int) {
 	first := 2
 	if plans.HeadingPattern.MatchString(source) {
@@ -61,7 +61,10 @@ func editorTextIndents(source string) (int, int) {
 	if item := plans.ListItemStartPattern.FindStringIndex(source); item != nil {
 		return first, first + len([]rune(source[:item[1]]))
 	}
-	return first, first
+	if strings.TrimSpace(source) == "" {
+		return first, first
+	}
+	return first, first + len(source) - len(strings.TrimLeft(source, " "))
 }
 
 // caretLineAttrs are the attributes of each rune of the caret's line: styled as its Markdown says, its marks dimmed.
