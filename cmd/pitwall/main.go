@@ -102,6 +102,11 @@ func view(sessionID string) int {
 		fmt.Fprintln(os.Stderr, "pitwall:", err)
 		return 1
 	}
+	if os.Getenv("REX_BLOCK") != "" {
+		// Rex picks a pane's tab icon by the app id a program reports and has no pitwall
+		// artwork, so the viewer borrows top's.
+		fmt.Print("\x1b]7501;state=idle:app=top\x07")
+	}
 	model := ui.New(path)
 	program := tea.NewProgram(model)
 	signals := make(chan os.Signal, 1)
