@@ -210,7 +210,7 @@ func (m *Model) moveIdeaToDraft() {
 		return
 	}
 	idea := m.editor.CaretIdeaFile()
-	if idea == "" {
+	if idea == "" || m.unstashPlan(idea) {
 		return
 	}
 	draft := plans.NextSessionDraftFile(m.path)

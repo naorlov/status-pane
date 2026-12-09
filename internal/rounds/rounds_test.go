@@ -93,3 +93,23 @@ func TestRoundsAndAnsweredMarksAreReadFromTheirFiles(t *testing.T) {
 		t.Fatalf("a new plan's first comment is numbered %d, which a mark left for an earlier plan answers", round.Number)
 	}
 }
+
+func TestForAnotherSessionHandsUnansweredCommentsOverAgainUnderNumbersItHasntUsed(t *testing.T) {
+	at := time.Date(2026, 12, 9, 10, 0, 0, 0, time.Local)
+	before, after := "# Plan\n", "# Plan\n\nMore\n"
+	r := Rounds{
+		Rounds: []Round{
+			{Number: 1, Comment: "a", Written: at, PlanBefore: &before, HandedOver: at, PlanAfter: &after, Answered: at},
+			{Number: 2, Comment: "b", Written: at, PlanBefore: &after, HandedOver: at},
+			{Number: 3, Comment: "c", Written: at},
+		},
+		Pinned: &PlanVersion{before, at},
+	}
+	r.ForAnotherSession(map[int]bool{2: true, 5: true})
+	if r.Pinned != nil {
+		t.Error("a version is still pinned")
+	}
+	if got := r.Rounds; got[0].Number != 1 || !got[0].IsAnswered() || got[1].Number != 6 || !got[1].Waiting() || got[2].Number != 7 || !got[2].Waiting() {
+		t.Errorf("rounds = %+v", got)
+	}
+}

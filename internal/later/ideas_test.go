@@ -297,3 +297,18 @@ func TestIdeaTextIsTheFileAnIdeaIsSavedAs(t *testing.T) {
 		}
 	}
 }
+
+func TestDropIdeaTakesAStashedPlansFolderWithIt(t *testing.T) {
+	fixClock(t)
+	dir := t.TempDir()
+	files := writeIdeas(t, dir, "Plan: Stashed · not reviewed\n")
+	os.Mkdir(StashedPlanDir(files[0]), 0o755)
+	writeFile(t, filepath.Join(StashedPlanDir(files[0]), StashedPlanFile), "# Stashed\n")
+	if err := DropIdea(files[0]); err != nil {
+		t.Fatal(err)
+	}
+	dropped := filepath.Join(dir, DroppedDirectory, filepath.Base(files[0]))
+	if exists(StashedPlanDir(files[0])) || readFile(t, filepath.Join(StashedPlanDir(dropped), StashedPlanFile)) != "# Stashed\n" {
+		t.Error("the stashed plan's folder isn't moved with its idea")
+	}
+}

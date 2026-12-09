@@ -630,7 +630,11 @@ func (m *Model) run(command string) {
 		m.unsavedNewDraft, m.chosenPlan = "", ""
 		m.selected, m.scroll, m.scrollToSelection = 0, 0, true
 	case "/stash":
-		m.stash(typed)
+		if f.planDraftShown {
+			m.stashDraft()
+		} else {
+			m.stashPlan(note, typed)
+		}
 	case "/drop":
 		if f.caretIdeaFile != "" {
 			later.DropIdea(f.caretIdeaFile)
@@ -705,14 +709,10 @@ func (m *Model) handOverDraft(note, typed string) {
 	m.selected, m.scroll, m.scrollToSelection = 0, 0, true
 }
 
-// stash puts the draft shown, or the thoughts of the plan under review, which is withdrawn, in the
-// Later list, and shows it there.
-func (m *Model) stash(typed string) {
+// stashDraft puts the draft shown in the Later list, and shows it there.
+func (m *Model) stashDraft() {
 	f := &m.frame
-	file := plans.ThoughtsFile(f.planFile)
-	if f.planDraftShown {
-		file = f.shownPlanFile
-	}
+	file := f.shownPlanFile
 	nameFile := later.DraftIdeaNamePath(file)
 	if f.ideasDir == "" {
 		m.textBox = &TextBox{"Can't stash the draft", []string{"The session's repo isn't known yet."}}
@@ -727,10 +727,4 @@ func (m *Model) stash(typed string) {
 	}
 	os.Remove(nameFile)
 	m.tab, m.chosenPlan, m.ideaToShow = "Later", "", stashed
-	if !f.planDraftShown {
-		// Kept as rejected, as every decided plan is kept.
-		rejected := plans.DecidedPlanFile(f.planFile, "rejected")
-		movePlan(f.planFile, rejected)
-		m.line.Send(fmt.Sprintf("The plan is withdrawn: don't implement it. It is now in %s, and the thoughts it was made from are in the Later list, at %s.", rejected, stashed), typed)
-	}
 }

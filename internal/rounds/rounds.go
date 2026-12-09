@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -186,6 +187,31 @@ func (r Rounds) RoundsSince(since time.Time) []Round {
 		}
 	}
 	return found
+}
+
+// AllAnswered is whether every comment on the plan is answered, and there is at least one.
+func (r Rounds) AllAnswered() bool {
+	return len(r.Rounds) > 0 && !slices.ContainsFunc(r.Rounds, func(round Round) bool { return !round.IsAnswered() })
+}
+
+// ForAnotherSession readies a stashed plan's rounds to come back under review, maybe in another
+// session: nothing pinned, and the comments not answered waiting to be handed over again, under
+// numbers neither the rounds nor that session's answered marks have used, so no mark answers them.
+func (r *Rounds) ForAnotherSession(answered map[int]bool) {
+	r.Pinned = nil
+	next := 1
+	for _, round := range r.Rounds {
+		next = max(next, round.Number+1)
+	}
+	for n := range answered {
+		next = max(next, n+1)
+	}
+	for i := range r.Rounds {
+		if round := &r.Rounds[i]; !round.IsAnswered() {
+			round.Number, round.PlanBefore, round.HandedOver = next, nil, time.Time{}
+			next++
+		}
+	}
 }
 
 // Unpin lets the Plan tab show the plan as it is now, the lines changed since the reviewed version marked.

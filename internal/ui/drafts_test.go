@@ -223,27 +223,3 @@ func TestReadyWithAPlanUnderReviewKeepsTheDraftShownAndSaysItWasHandedToClaude(t
 	p.inboxIs("@draft 2 ready: make a plan of it. The draft is " + draft + ".\n")
 	p.WaitFor(contains("Handed to Claude · another plan is under review", "Later"))
 }
-
-func TestStashOnAPlanUnderReviewMovesItsThoughtsIntoTheLaterListAndWithdrawsThePlan(t *testing.T) {
-	p := newParallelTestPane(t)
-	p.WriteSteps(2, "")
-	later := p.laterDirOfSessionIn(filepath.Join(p.scratchDir, "work"))
-	p.Write(p.SessionFile(".plan.thoughts"), "An idea\n")
-	p.Open()
-	p.Write(p.SessionFile(".plan"), testPlan)
-	p.WaitFor(contains("Under review · Plan"))
-	p.Type("/stash")
-	p.Press("Enter")
-	stashed := ideaFiles(later)
-	if len(stashed) != 1 {
-		t.Fatalf("the Later list holds %q", stashed)
-	}
-	withdrawn := p.SessionFile(".plan.1.rejected")
-	p.inboxIs("The plan is withdrawn: don't implement it. It is now in " + withdrawn + ", and the thoughts it was made from are in the Later list, at " + stashed[0] + ".\n")
-	if p.Read(stashed[0]) != "An idea\n" || p.Read(withdrawn) != testPlan {
-		t.Fatal("the thoughts or the plan weren't kept")
-	}
-	if exists(p.SessionFile(".plan")) || exists(p.SessionFile(".plan.thoughts")) {
-		t.Fatal("the plan or its thoughts are still under review")
-	}
-}

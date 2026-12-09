@@ -884,7 +884,11 @@ func (m *Model) footerKeys(f *frame) []string {
 	case f.newPlanShown:
 		keys = []string{"Enter or → opens a draft", "← plans"}
 	case m.tab == "Later" && f.editorShown && f.typingInDraft:
-		keys = []string{"Ctrl+R requests and commands", "Ctrl+A to a plan draft", "Tab makes it a detail"}
+		toPlan := "Ctrl+A to a plan draft"
+		if f.caretIdeaFile != "" && fileExists(filepath.Join(later.StashedPlanDir(f.caretIdeaFile), later.StashedPlanFile)) {
+			toPlan = "Ctrl+A to review"
+		}
+		keys = []string{"Ctrl+R requests and commands", toPlan, "Tab makes it a detail"}
 	case m.tab == "Later" && f.editorShown:
 		keys = []string{"typing sends a request", "Ctrl+R back to the list", "/drop"}
 	case f.planDraftShown && f.typingInDraft:

@@ -77,7 +77,7 @@ func TestTypingASlashListsTheCommands(t *testing.T) {
 	p.WaitFor(func(text string) bool {
 		return strings.Contains(text, "/approve") && strings.Contains(text, "/status") && !strings.Contains(text, "/plan")
 	})
-	p.Type("st")
+	p.Type("stat")
 	if text := p.WaitFor(func(text string) bool { return !strings.Contains(text, "/approve") }); !strings.Contains(text, "❯ /status") {
 		t.Fatalf("/status isn't picked:\n%s", text)
 	}

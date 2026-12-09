@@ -25,6 +25,9 @@ const (
 	// LegacyPlanDraftsDirectory is where /stash kept drafts before the Later tab, under Claude Code's project
 	// directory; MoveLegacyPlanDrafts moves them into the Later list.
 	LegacyPlanDraftsDirectory = "plan-drafts"
+	// A stashed plan's folder holds these: the plan, the thoughts it was made from and its rounds of comments.
+	StashedPlanFile     = "plan.md"
+	StashedThoughtsFile = "thoughts.md"
 )
 
 var (
@@ -184,13 +187,25 @@ func AddIdea(ideasDir, text string) (string, error) {
 	return MoveToUnusedName(typed, ideasDir, "")
 }
 
-// DropIdea moves an idea out of the list, into dropped/, where it can be taken back from.
+// DropIdea moves an idea out of the list, into dropped/, where it can be taken back from; a stashed
+// plan's folder goes with it.
 func DropIdea(file string) error {
 	if _, err := os.Stat(file); err != nil {
 		return nil
 	}
-	_, err := MoveToUnusedName(file, filepath.Join(filepath.Dir(file), DroppedDirectory), filepath.Base(file))
-	return err
+	dropped, err := MoveToUnusedName(file, filepath.Join(filepath.Dir(file), DroppedDirectory), filepath.Base(file))
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(StashedPlanDir(file), StashedPlanDir(dropped)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// StashedPlanDir is the folder beside an idea that holds the plan /stash set aside as that idea.
+func StashedPlanDir(ideaFile string) string {
+	return strings.TrimSuffix(ideaFile, ".md") + ".plan"
 }
 
 // DraftIdeaNamePath is where the file beside a draft Ctrl+A made from an idea is kept: it holds the

@@ -57,8 +57,8 @@ func SlashCommands(c CommandContext) []Command {
 	if c.PlanUnderReview && !c.ChangesShown {
 		found = append(found, Command{"/approve", "Approve the plan and have " + agent + " implement it"}, Command{"/reject", "Reject the plan and tell " + agent + " not to implement it"})
 	}
-	if c.PlanUnderReview && c.HasThoughts && !c.ChangesShown && !c.LaterShown {
-		found = append(found, Command{"/stash", "Put the thoughts the plan was made from in the Later list, and withdraw the plan"})
+	if c.PlanUnderReview && !c.ChangesShown && !c.LaterShown {
+		found = append(found, Command{"/stash", "Set the plan aside in the Later list, whole, to bring back with Ctrl+A"})
 	}
 	if c.LaterShown && c.IdeaAtCaret {
 		found = append(found, Command{"/drop", "Move the idea at the caret out of the list, into dropped/"})
