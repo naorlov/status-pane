@@ -259,7 +259,13 @@ Later list, below.
 
 The Later tab holds ideas put off for later in the session's repo, the same list in every session of it,
 whichever agent runs it. It is edited as a draft is, saved as you type, but shown as a bullet list: Enter
-starts the next idea, and Tab makes a line a detail of the idea above, indented under it. Underneath, each
+starts the next idea, and Tab makes a line a detail of the idea above, indented under it. The tab opens with
+every idea's details folded, so it reads one line per idea, ▶ and how many lines are folded in the right
+margin: Shift+← on an idea or any of its details folds them, Shift+→ opens them, ▼ in the margin, and Ctrl+O
+opens every idea, or folds them all. ↑↓ step over folded details, Enter at a folded idea starts the next one
+after them, and an edit that would change one opens the idea instead. Which ideas are open is kept in an `open`
+file beside them, so every session of the repo opens the list as it was left; an idea given its first detail
+while the pane runs stays open. Underneath, each
 idea is a plain-text file of its own in `~/.local/state/pitwall/later/<repo path>/`, the main worktree's
 path with each `/` as `-`, its first line the idea: an edit rewrites only that idea's file, so one the agent
 adds meanwhile, as the instructions tell it to when you put something off, is never overwritten, and shows
