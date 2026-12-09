@@ -148,6 +148,8 @@ type Model struct {
 	fileListFocused bool
 	// A directory picked in the file list, which Ctrl+Y reviews whole; the diff shows its first file.
 	currentDirectory *changes.FileKey
+	// The directories and repos folded in the file list, whose files Ctrl+N and the next file to review skip.
+	foldedInFileList map[changes.FileKey]bool
 	// The commit opened from the changes, Commit "" for the uncommitted changes; and the line selected before it opened, to go back to.
 	openedChange       *changes.OpenedChange
 	selectedBeforeOpen int
@@ -222,6 +224,7 @@ func New(path string) *Model {
 		sideBySide:               os.Getenv("PITWALL_SIDE_BY_SIDE") == "on",
 		openedCommits:            map[string]bool{},
 		reviewedAt:               map[changes.FileKey]time.Time{},
+		foldedInFileList:         map[changes.FileKey]bool{},
 		openedDiffs:              map[changes.OpenedChange]openedDiff{},
 		selectingIn:              map[string]bool{"Status": os.Getenv("PITWALL_SELECTION") == "on", "Replies": true, "Plan": true, "Changes": true, "Later": true},
 		centredScrolling:         os.Getenv("PITWALL_SCROLL") == "centre",

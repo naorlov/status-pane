@@ -72,10 +72,17 @@ type RepoChanges struct {
 	BranchFiles []*ScopedFile
 }
 
-// FileKey names a file in a repo, or a directory, whose path then ends with /.
+// FileKey names a file in a repo, or a directory, whose path then ends with /, or with path "" the repo.
 type FileKey struct {
 	Root string
 	Path string
+}
+
+func (k FileKey) IsFile() bool { return k.Path != "" && !strings.HasSuffix(k.Path, "/") }
+
+// IsUnder is whether the file or directory is in the directory or repo, and not it.
+func (k FileKey) IsUnder(folder FileKey) bool {
+	return k != folder && k.Root == folder.Root && strings.HasPrefix(k.Path, folder.Path)
 }
 
 // ScopedFile is a file of the Changes tab: its counts, and what its diff starts from.

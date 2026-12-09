@@ -3,36 +3,41 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
+
+	"pitwall/internal/changes"
 
 	tea "charm.land/bubbletea/v2"
 )
 
 // reloadState is what the pane shows, kept across /dev-update, which restarts it on its current code.
 type reloadState struct {
-	Tab                string          `json:"tab"`
-	Scroll             int             `json:"scroll"`
-	SelectingIn        map[string]bool `json:"selecting_in"`
-	SelectedKey        string          `json:"selected_key"`
-	CentredScrolling   bool            `json:"centred_scrolling"`
-	NotifyLevel        string          `json:"notify_level"`
-	ReviewInStatus     bool            `json:"review_in_status"`
-	OpenedFolds        []string        `json:"opened_folds"`
-	PlanWasUnderReview bool            `json:"plan_was_under_review"`
-	Selected           int             `json:"selected"`
-	FoldedSections     []string        `json:"folded_sections"`
-	ChosenPlan         string          `json:"chosen_plan"`
+	Tab                string            `json:"tab"`
+	Scroll             int               `json:"scroll"`
+	SelectingIn        map[string]bool   `json:"selecting_in"`
+	SelectedKey        string            `json:"selected_key"`
+	CentredScrolling   bool              `json:"centred_scrolling"`
+	NotifyLevel        string            `json:"notify_level"`
+	ReviewInStatus     bool              `json:"review_in_status"`
+	OpenedFolds        []string          `json:"opened_folds"`
+	PlanWasUnderReview bool              `json:"plan_was_under_review"`
+	Selected           int               `json:"selected"`
+	FoldedSections     []string          `json:"folded_sections"`
+	ChosenPlan         string            `json:"chosen_plan"`
+	FoldedInFileList   []changes.FileKey `json:"folded_in_file_list"`
 }
 
 const reloadStateVariable = "PITWALL_RELOAD_STATE"
 
 // reload quits, for the binary to start again in its place, with what the pane shows in the environment.
 func (m *Model) reload() {
-	saved := reloadState{m.tab, m.scroll, m.selectingIn, m.selectedKey, m.centredScrolling, m.notifyLevel, m.reviewInStatus, nil, m.planWasUnderReview, m.selected, nil, m.chosenPlan}
+	saved := reloadState{m.tab, m.scroll, m.selectingIn, m.selectedKey, m.centredScrolling, m.notifyLevel, m.reviewInStatus, nil, m.planWasUnderReview, m.selected, nil, m.chosenPlan, slices.Collect(maps.Keys(m.foldedInFileList))}
 	for fold := range m.openedFolds {
 		saved.OpenedFolds = append(saved.OpenedFolds, fold)
 	}
@@ -61,6 +66,9 @@ func (m *Model) restore() {
 	}
 	for _, heading := range saved.FoldedSections {
 		m.foldedSections[heading] = true
+	}
+	for _, folder := range saved.FoldedInFileList {
+		m.foldedInFileList[folder] = true
 	}
 	m.selected, m.chosenPlan = saved.Selected, saved.ChosenPlan
 	if indexOf(Tabs, m.tab) < 0 {

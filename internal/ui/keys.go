@@ -123,7 +123,7 @@ func (m *Model) press(key Key) {
 		tabs := shownTabs(tab, len(f.replies) > 0, m.claude != nil)
 		m.setTab(tabs[min(max(indexOf(tabs, tab)+direction(key), 0), len(tabs)-1)])
 	case key.Is("up") && m.line.Draft == "" && m.answerBox == nil && (f.selecting || m.fileListFocused || m.planListFocused) &&
-		(m.fileListFocused && m.currentListKey() == fileListRowKeys(f.filesInScope)[0] ||
+		(m.fileListFocused && m.currentListKey() == fileListRowKeys(f.filesInScope, m.foldedInFileList)[0] ||
 			m.planListFocused && m.currentPlanEntry() == f.planListEntries[0] ||
 			f.selecting && len(items) > 0 && m.selected == 0 ||
 			f.selecting && len(items) == 0 && indexOf(f.render.Selectable, m.selectedKey) <= 0):
@@ -194,7 +194,7 @@ func (m *Model) press(key Key) {
 		m.selectingIn[tab] = true
 		following := -1
 		if f.shownFile != nil && m.openedChange == nil {
-			following = slices.Index(f.fileKeys, *m.currentFile) + direction(key)
+			following = f.nextUnfoldedFile(slices.Index(f.fileKeys, *m.currentFile), direction(key))
 		}
 		switch {
 		case len(targets) > 0:
@@ -233,24 +233,26 @@ func (m *Model) press(key Key) {
 		m.showScopeFromTheTop()
 	case tab == "Changes" && f.shownFile != nil && m.openedChange == nil && key.Is("ctrl+f"):
 		m.fileListFocused = !m.fileListFocused
+	case tab == "Changes" && f.shownFile != nil && m.openedChange == nil && m.fileListFocused && m.line.Draft == "" && m.answerBox == nil && key.Is("left"):
+		m.foldInFileList(f)
+	case tab == "Changes" && f.shownFile != nil && m.openedChange == nil && m.fileListFocused && m.line.Draft == "" && m.answerBox == nil && key.Is("right") &&
+		m.foldedInFileList[m.currentListKey()]:
+		delete(m.foldedInFileList, m.currentListKey())
 	case tab == "Changes" && f.shownFile != nil && m.openedChange == nil && m.line.Draft == "" && m.answerBox == nil && key.Is("left", "right"):
 		// ← and → go between the file list and a file's diff, in place of folding a section of the diff.
 		m.fileListFocused = key.Is("left")
 	case tab == "Changes" && f.shownFile != nil && m.openedChange == nil && m.fileListFocused && m.answerBox == nil && key.Is("up", "down"):
-		// ↑↓ stop on directories too, Ctrl+N/P only on files.
-		keys := fileListRowKeys(f.filesInScope)
-		next := keys[min(max(slices.Index(keys, m.currentListKey())+direction(key), 0), len(keys)-1)]
-		m.currentDirectory, m.currentFile = nil, &next
-		if strings.HasSuffix(next.Path, "/") {
-			m.currentDirectory, m.currentFile = &next, new(changes.FilesUnder(f.filesInScope, next)[0].Key())
-		}
-		m.selected, m.scroll, m.scrollToSelection = 0, 0, true
+		// ↑↓ stop on directories and repos too, Ctrl+N/P only on files.
+		keys := fileListRowKeys(f.filesInScope, m.foldedInFileList)
+		m.pickInFileList(f, keys[min(max(slices.Index(keys, m.currentListKey())+direction(key), 0), len(keys)-1)])
 	case tab == "Changes" && f.shownFile != nil && m.openedChange == nil && key.Is("ctrl+n", "ctrl+p"):
 		step := 1
 		if key.Is("ctrl+p") {
 			step = -1
 		}
-		m.currentFile = &f.fileKeys[min(max(slices.Index(f.fileKeys, *m.currentFile)+step, 0), len(f.fileKeys)-1)]
+		if next := f.nextUnfoldedFile(slices.Index(f.fileKeys, *m.currentFile), step); next >= 0 {
+			m.currentFile = &f.fileKeys[next]
+		}
 		m.currentDirectory, m.selected, m.scroll, m.scrollToSelection = nil, 0, 0, true
 	case tab == "Status" && f.replyCardShown && !f.selecting && strings.TrimSpace(m.line.Draft) == "" && key.IsEnter():
 		m.setTab("Replies")

@@ -112,12 +112,14 @@ type frame struct {
 	changeLines  changes.ChangeLines
 	filesInScope []*changes.ScopedFile
 	fileKeys     []changes.FileKey
+	// The files a directory or repo folded in the file list folds away.
+	filesInFolds map[changes.FileKey]bool
 	shownFile    *changes.ScopedFile
 	allReviewed  bool
 	// The rows of the graph that start a commit.
 	commitRows         map[string]bool
 	fileListCoversBody bool
-	// What each row of the file list drawn stands for, from its first shown; nil for a repo's heading.
+	// What each row of the file list drawn stands for, from its first shown.
 	shownRowKeys []*changes.FileKey
 }
 
@@ -916,7 +918,7 @@ func (m *Model) footerKeys(f *frame) []string {
 	case m.tabsFocused:
 		keys = []string{"←→ tab", "↓ back to the tab"}
 	case m.fileListFocused:
-		keys = []string{"↑↓ file or folder", "→ diff", "Ctrl+Y reviewed", "Ctrl+B hide list"}
+		keys = []string{"↑↓ file or folder", "←→ fold, diff", "Ctrl+Y reviewed", "Ctrl+B hide list"}
 	case m.planListFocused:
 		keys = []string{"↑↓ plan", "→ open plan", "Ctrl+B hide list"}
 	case m.tab == "Changes" && m.openedChange != nil:

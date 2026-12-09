@@ -97,14 +97,22 @@ func (m *Model) mouse(msg tea.MouseMsg) {
 	switch {
 	case len(f.shownRowKeys) > 0 && (f.fileListCoversBody || column < f.left):
 		// A click on a file shows its diff; beside the diff the list keeps the focus, else the diff takes its place.
+		// A click on the directory or repo picked folds or opens it.
 		if 0 <= row && row < len(f.shownRowKeys) && f.shownRowKeys[row] != nil {
 			clicked := *f.shownRowKeys[row]
-			m.currentDirectory, m.fileListFocused = nil, f.left > 0
-			if strings.HasSuffix(clicked.Path, "/") {
-				m.currentDirectory, m.fileListFocused = &clicked, true
-				clicked = changes.FilesUnder(f.filesInScope, clicked)[0].Key()
+			switch {
+			case clicked.IsFile():
+				m.pickInFileList(f, clicked)
+				m.fileListFocused = f.left > 0
+			case m.fileListFocused && m.currentDirectory != nil && *m.currentDirectory == clicked:
+				m.foldedInFileList[clicked] = !m.foldedInFileList[clicked]
+				if !m.foldedInFileList[clicked] {
+					delete(m.foldedInFileList, clicked)
+				}
+			default:
+				m.pickInFileList(f, clicked)
+				m.fileListFocused = true
 			}
-			m.currentFile, m.selected, m.scroll, m.scrollToSelection = &clicked, 0, 0, true
 		}
 		return
 	case f.left > 0 && !clickedTab:

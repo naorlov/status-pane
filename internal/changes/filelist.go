@@ -115,40 +115,64 @@ type FileListEntry struct {
 	File  *ScopedFile
 	// The directory's path, with its trailing /.
 	Directory string
+	// A folded directory or heading leaves out the rows under it.
+	Folded bool
 }
 
 func (e FileListEntry) IsHeading() bool { return e.File == nil && e.Directory == "" }
 
-// Key is what the row stands for: a file, or a directory with its trailing /; ok is false for a heading.
+// Key is what the row stands for: a file, a directory with its trailing /, or a heading's repo with
+// path ""; ok is false for no row.
 func (e FileListEntry) Key() (key FileKey, ok bool) {
 	if e.File != nil {
 		return e.File.Key(), true
 	}
-	return FileKey{e.Root, e.Directory}, e.Directory != ""
+	return FileKey{e.Root, e.Directory}, e.Root != ""
 }
 
-// FileListEntries is the rows of the file list, each repo's as a directory tree.
-func FileListEntries(files []*ScopedFile) []FileListEntry {
+// isInsideFold is whether a directory or repo folded in the file list folds the file or directory away.
+func isInsideFold(key FileKey, folded map[FileKey]bool) bool {
+	for folder := range folded {
+		if key.IsUnder(folder) {
+			return true
+		}
+	}
+	return false
+}
+
+// FileListEntries is the rows of the file list, each repo's as a directory tree, leaving out what
+// the directories and repos folded leave out.
+func FileListEntries(files []*ScopedFile, folded map[FileKey]bool) []FileListEntry {
 	var roots []string
 	for _, file := range files {
 		if !slices.Contains(roots, file.Root) {
 			roots = append(roots, file.Root)
 		}
 	}
+	if len(roots) == 1 && folded[FileKey{roots[0], ""}] {
+		// A lone repo has no heading to open it from.
+		folded = maps.Clone(folded)
+		delete(folded, FileKey{roots[0], ""})
+	}
 	var entries []FileListEntry
 	for _, root := range roots {
 		if len(roots) > 1 {
-			entries = append(entries, FileListEntry{Root: root, Name: filepath.Base(root)})
+			entries = append(entries, FileListEntry{Root: root, Name: filepath.Base(root), Folded: folded[FileKey{root, ""}]})
 		}
 		inRoot := slices.DeleteFunc(slices.Clone(files), func(file *ScopedFile) bool { return file.Root != root })
 		for _, row := range DirectoryTree(inRoot) {
-			entries = append(entries, FileListEntry{root, row.Depth, row.Name, row.File, row.Directory})
+			entry := FileListEntry{root, row.Depth, row.Name, row.File, row.Directory, false}
+			key, _ := entry.Key()
+			if !isInsideFold(key, folded) {
+				entry.Folded = folded[key]
+				entries = append(entries, entry)
+			}
 		}
 	}
 	return entries
 }
 
-// FilesUnder is the files in the directory, which is given with its trailing /.
+// FilesUnder is the files in the directory, given with its trailing /, or in the repo, given with path "".
 func FilesUnder(files []*ScopedFile, directory FileKey) []*ScopedFile {
 	var under []*ScopedFile
 	for _, file := range files {
@@ -178,15 +202,21 @@ type FileListRow struct {
 
 // FileListRows is the Changes tab's list of files as a directory tree, width wide: ● on one changed
 // since its review, ✓ on one reviewed as it is, or on a directory all of whose files are, each file
-// with its counts; under a heading per repo when there are several.
-func FileListRows(files []*ScopedFile, width int) []FileListRow {
+// with its counts; under a heading per repo when there are several. A folded directory or heading
+// shows how many files it folds away.
+func FileListRows(files []*ScopedFile, folded map[FileKey]bool, width int) []FileListRow {
 	var rows []FileListRow
-	for _, entry := range FileListEntries(files) {
+	for _, entry := range FileListEntries(files, folded) {
 		indent := strings.Repeat("  ", entry.Depth)
+		foldedCount := ""
+		if entry.Folded {
+			count := len(FilesUnder(files, FileKey{entry.Root, entry.Directory}))
+			foldedCount = fmt.Sprintf(" ▸ %d file%s", count, plural(count))
+		}
 		var row FileListRow
 		switch {
 		case entry.IsHeading():
-			row = FileListRow{" " + entry.Name, FileListRowRepo, entry}
+			row = FileListRow{" " + entry.Name + foldedCount, FileListRowRepo, entry}
 		case entry.File == nil:
 			mark := "✓"
 			for _, file := range FilesUnder(files, FileKey{entry.Root, entry.Directory}) {
@@ -194,7 +224,7 @@ func FileListRows(files []*ScopedFile, width int) []FileListRow {
 					mark = " "
 				}
 			}
-			row = FileListRow{" " + mark + " " + indent + entry.Name, FileListRowDirectory, entry}
+			row = FileListRow{" " + mark + " " + indent + entry.Name + foldedCount, FileListRowDirectory, entry}
 		default:
 			file := entry.File
 			mark, kind, tail := " ", FileListRowFile, " ·"+Glue+file.Counts()

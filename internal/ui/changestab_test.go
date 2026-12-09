@@ -263,6 +263,23 @@ func TestADirectoryPickedInTheFileListTakesACommentAndCtrlYReviewsItsFiles(t *te
 	p.WaitFor(contains("+three"))
 }
 
+func TestLeftFoldsADirectoryInTheFileListAndCtrlNSkipsItsFiles(t *testing.T) {
+	p := paneWithChanges(t)
+	p.Press("C-f", "Down", "Left")
+	if text := p.WaitFor(contains("tests/ ▸ 1 file")); strings.Contains(text, "notes.md") {
+		t.Fatalf("the folded directory's file is listed:\n%s", text)
+	}
+	p.Press("Enter", "C-p")
+	p.WaitFor(contains("+three"))
+	p.Press("C-n")
+	p.WaitFor(contains("+three"))
+	// → opens it; ← on a file in it picks it, and ← again folds it.
+	p.Press("C-f", "Down", "Right")
+	p.WaitFor(contains("notes.md"))
+	p.Press("Down", "Left", "Left")
+	p.WaitFor(contains("tests/ ▸ 1 file"))
+}
+
 func TestALongChangedLineIsColouredAndDimmedOnEveryRowAndReversesEachWordThatChanged(t *testing.T) {
 	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")

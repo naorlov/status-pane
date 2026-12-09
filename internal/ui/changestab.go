@@ -30,13 +30,24 @@ func (m *Model) readChangesFiles(f *frame, snapshot changes.Snapshot) {
 		for _, file := range f.filesInScope {
 			f.fileKeys = append(f.fileKeys, file.Key())
 		}
+		f.filesInFolds = map[changes.FileKey]bool{}
+		listed := fileListRowKeys(f.filesInScope, m.foldedInFileList)
+		for _, key := range f.fileKeys {
+			f.filesInFolds[key] = true
+		}
+		for _, key := range listed {
+			delete(f.filesInFolds, key)
+		}
 		if m.currentFile == nil || !slices.Contains(f.fileKeys, *m.currentFile) {
 			m.currentFile = nil
 			for _, file := range f.filesInScope {
-				if !file.Reviewed {
+				if !file.Reviewed && !f.filesInFolds[file.Key()] {
 					m.currentFile = new(file.Key())
 					break
 				}
+			}
+			if next := f.nextUnfoldedFile(-1, 1); m.currentFile == nil && next >= 0 {
+				m.currentFile = new(f.fileKeys[next])
 			}
 			if m.currentFile == nil && len(f.fileKeys) > 0 {
 				m.currentFile = new(f.fileKeys[0])
@@ -124,7 +135,7 @@ func (m *Model) drawFileList(f *frame, top, listWidth, listHeight int) {
 			current = m.currentFile
 		}
 	}
-	rows := changes.FileListRows(f.filesInScope, listWidth)
+	rows := changes.FileListRows(f.filesInScope, m.foldedInFileList, listWidth)
 	currentRow := 0
 	attrs := make([]Attr, len(rows))
 	for i, row := range rows {
@@ -152,15 +163,50 @@ func (m *Model) drawFileList(f *frame, top, listWidth, listHeight int) {
 	}
 }
 
-// fileListRowKeys are what the file list's rows stand for, files and directories, leaving out repos' headings.
-func fileListRowKeys(files []*changes.ScopedFile) []changes.FileKey {
+// fileListRowKeys are what the file list's rows stand for: files, directories and repos' headings.
+func fileListRowKeys(files []*changes.ScopedFile, folded map[changes.FileKey]bool) []changes.FileKey {
 	var keys []changes.FileKey
-	for _, entry := range changes.FileListEntries(files) {
+	for _, entry := range changes.FileListEntries(files, folded) {
 		if key, ok := entry.Key(); ok {
 			keys = append(keys, key)
 		}
 	}
 	return keys
+}
+
+// nextUnfoldedFile is the index of the file step files on from index, skipping those folded away; -1 for none.
+func (f *frame) nextUnfoldedFile(index, step int) int {
+	for i := index + step; i >= 0 && i < len(f.fileKeys); i += step {
+		if !f.filesInFolds[f.fileKeys[i]] {
+			return i
+		}
+	}
+	return -1
+}
+
+// pickInFileList makes the row of the file list current: a file shows its diff, a directory or repo its first file.
+func (m *Model) pickInFileList(f *frame, key changes.FileKey) {
+	m.currentDirectory, m.currentFile = nil, &key
+	if !key.IsFile() {
+		m.currentDirectory, m.currentFile = &key, new(changes.FilesUnder(f.filesInScope, key)[0].Key())
+	}
+	m.selected, m.scroll, m.scrollToSelection = 0, 0, true
+}
+
+// foldInFileList is ← in the file list: it folds the directory or repo picked, else picks the one the row is in.
+func (m *Model) foldInFileList(f *frame) {
+	current := m.currentListKey()
+	if !current.IsFile() && !m.foldedInFileList[current] {
+		m.foldedInFileList[current] = true
+		return
+	}
+	keys := fileListRowKeys(f.filesInScope, m.foldedInFileList)
+	for i := slices.Index(keys, current) - 1; i >= 0; i-- {
+		if current.IsUnder(keys[i]) {
+			m.pickInFileList(f, keys[i])
+			return
+		}
+	}
 }
 
 func (m *Model) markReviewedNow(versions map[changes.FileKey]string) {
@@ -250,7 +296,7 @@ func (m *Model) markSelectionReviewed() {
 		m.currentDirectory = nil
 		index := slices.Index(f.fileKeys, reviewing[len(reviewing)-1].Key())
 		for i := 1; i < len(f.fileKeys); i++ {
-			if next := (index + i) % len(f.fileKeys); !f.filesInScope[next].Reviewed {
+			if next := (index + i) % len(f.fileKeys); !f.filesInScope[next].Reviewed && !f.filesInFolds[f.fileKeys[next]] {
 				m.currentFile = new(f.fileKeys[next])
 				break
 			}

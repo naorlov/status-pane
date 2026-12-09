@@ -47,7 +47,7 @@ func TestDirectoryTreeSharesARowWithAnOnlySubdirectory(t *testing.T) {
 func TestTheFileListHasAHeadingPerRepoWhenThereAreSeveral(t *testing.T) {
 	files := append(sampleFiles(), &ScopedFile{Root: "/w/other", Path: "z.py", Added: "1", Removed: "0"})
 	var texts []string
-	for _, row := range FileListRows(files, 24) {
+	for _, row := range FileListRows(files, nil, 24) {
 		texts = append(texts, strings.ReplaceAll(row.Text, Glue, "_"))
 	}
 	want := []string{
@@ -57,15 +57,15 @@ func TestTheFileListHasAHeadingPerRepoWhenThereAreSeveral(t *testing.T) {
 	if !reflect.DeepEqual(texts, want) {
 		t.Errorf("rows =\n%q\nwant\n%q", texts, want)
 	}
-	if rows := FileListRows(files[:6], 12); rows[0].Text != "   a/" || rows[2].Text != "       …y ·"+Glue {
+	if rows := FileListRows(files[:6], nil, 12); rows[0].Text != "   a/" || rows[2].Text != "       …y ·"+Glue {
 		t.Errorf("12 wide = %q, %q", rows[0].Text, rows[2].Text)
 	}
-	entries := FileListEntries(files)
+	entries := FileListEntries(files, nil)
 	if !entries[0].IsHeading() || entries[0].Name != "repo" || entries[11].Root != "/w/other" {
 		t.Errorf("entries = %+v", entries)
 	}
-	if _, ok := entries[0].Key(); ok {
-		t.Error("a heading has a key")
+	if key, ok := entries[0].Key(); !ok || key != (FileKey{"/w/repo", ""}) {
+		t.Errorf("the heading's key = %v", key)
 	}
 	if key, ok := entries[2].Key(); !ok || key != (FileKey{"/w/repo", "a/b/"}) {
 		t.Errorf("b/'s key = %v", key)
@@ -76,12 +76,29 @@ func TestTheFileListHasAHeadingPerRepoWhenThereAreSeveral(t *testing.T) {
 	if under := FilesUnder(files, FileKey{"/w/repo", "a/"}); len(under) != 3 || under[2].Path != "a/e.py" {
 		t.Errorf("files under a/ = %v", under)
 	}
-	if rows := FileListRows(nil, 24); len(rows) != 1 || rows[0].Text != " No files" || rows[0].Kind != FileListRowNoFiles {
+	if rows := FileListRows(nil, nil, 24); len(rows) != 1 || rows[0].Text != " No files" || rows[0].Kind != FileListRowNoFiles {
 		t.Errorf("no files = %+v", rows)
 	}
-	allReviewed := FileListRows([]*ScopedFile{{Root: "/r", Path: "d/x", Reviewed: true}}, 24)
+	allReviewed := FileListRows([]*ScopedFile{{Root: "/r", Path: "d/x", Reviewed: true}}, nil, 24)
 	if allReviewed[0].Text != " ✓ d/" || allReviewed[0].Kind != FileListRowDirectory || allReviewed[1].Kind != FileListRowReviewedFile {
 		t.Errorf("a reviewed directory = %+v", allReviewed)
+	}
+}
+
+func TestAFoldedDirectoryOrRepoHidesItsFilesAndCountsThem(t *testing.T) {
+	files := append(sampleFiles(), &ScopedFile{Root: "/w/other", Path: "z.py", Added: "1", Removed: "0"})
+	folded := map[FileKey]bool{{"/w/repo", "a/"}: true, {"/w/repo", "x/y/"}: true, {"/w/other", ""}: true}
+	var texts []string
+	for _, row := range FileListRows(files, folded, 30) {
+		texts = append(texts, strings.ReplaceAll(row.Text, Glue, "_"))
+	}
+	want := []string{" repo", "   a/ ▸ 3 files", " ✓ f.py · reviewed", "   tests/", "     notes.md ·_new", "   x/y/ ▸ 1 file", " other ▸ 1 file"}
+	if !reflect.DeepEqual(texts, want) {
+		t.Errorf("rows =\n%q\nwant\n%q", texts, want)
+	}
+	// A lone repo has no heading, so its fold would hide every file with no row to open it from.
+	if rows := FileListRows(files[:1], map[FileKey]bool{{"/w/repo", ""}: true}, 30); len(rows) != 2 {
+		t.Errorf("a lone repo folded = %+v", rows)
 	}
 }
 
