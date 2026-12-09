@@ -10,6 +10,7 @@ import (
 	"pitwall/internal/agents"
 	"pitwall/internal/childterm"
 	"pitwall/internal/state"
+	"pitwall/internal/ui"
 )
 
 // ownedSessionPrompt tells a Claude Code pitwall started that the pane is already there, and that its
@@ -52,4 +53,22 @@ func newSessionID() string {
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+// adoptedClaude is the Claude the pane started before it restarted on new code, and the status file
+// it followed, handed over in the environment; nil when there is none.
+func adoptedClaude() (*childterm.Child, string, error) {
+	handedOver := os.Getenv(ui.ClaudeTerminalVariable)
+	if handedOver == "" {
+		return nil, "", nil
+	}
+	os.Unsetenv(ui.ClaudeTerminalVariable)
+	var fd uintptr
+	var pid int
+	var path string
+	if _, err := fmt.Sscanf(handedOver, "%d %d %s", &fd, &pid, &path); err != nil {
+		return nil, "", fmt.Errorf("the Claude handed over in %s=%q: %w", ui.ClaudeTerminalVariable, handedOver, err)
+	}
+	child, err := childterm.Adopt(fd, pid, 80, 24)
+	return child, path, err
 }

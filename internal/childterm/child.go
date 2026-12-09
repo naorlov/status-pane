@@ -13,11 +13,12 @@ import (
 	"charm.land/cvt"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/creack/pty"
+	"golang.org/x/sys/unix"
 )
 
 // Child is a program running in a pseudo-terminal, with the screen it has drawn there.
 type Child struct {
-	cmd      *exec.Cmd
+	process  *os.Process
 	terminal *os.File
 	screen   *cvt.SafeEmulator
 	exited   chan struct{}
@@ -32,7 +33,33 @@ func Start(cmd *exec.Cmd, width, height int) (*Child, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Child{cmd: cmd, terminal: terminal, screen: cvt.NewSafeEmulator(width, height), exited: make(chan struct{}), input: make(chan func(), 1024)}
+	return follow(cmd.Process, terminal, width, height), nil
+}
+
+// Handover lets the program's terminal outlive an exec of this process, and returns what Adopt then
+// takes: the terminal's file descriptor and the program's pid. The program stays this process's child.
+func (c *Child) Handover() (fd uintptr, pid int) {
+	fd = c.terminal.Fd()
+	unix.FcntlInt(fd, unix.F_SETFD, 0)
+	return fd, c.process.Pid
+}
+
+// Adopt follows a program started before this process was exec'd, on the terminal Handover left open.
+// Its screen starts blank, so the program is told the terminal was resized, to draw it again.
+func Adopt(fd uintptr, pid, width, height int) (*Child, error) {
+	unix.CloseOnExec(int(fd))
+	process, err := os.FindProcess(pid)
+	if err != nil {
+		return nil, err
+	}
+	terminal := os.NewFile(fd, "pty")
+	pty.Setsize(terminal, &pty.Winsize{Cols: uint16(width), Rows: uint16(height)})
+	syscall.Kill(-pid, syscall.SIGWINCH)
+	return follow(process, terminal, width, height), nil
+}
+
+func follow(process *os.Process, terminal *os.File, width, height int) *Child {
+	c := &Child{process: process, terminal: terminal, screen: cvt.NewSafeEmulator(width, height), exited: make(chan struct{}), input: make(chan func(), 1024)}
 	// Keys, and the screen's answers to the program's queries, go back to the program.
 	go io.Copy(terminal, c.screen)
 	go func() {
@@ -42,17 +69,17 @@ func Start(cmd *exec.Cmd, width, height int) (*Child, error) {
 	}()
 	go func() {
 		io.Copy(c.screen, terminal)
-		cmd.Wait()
+		process.Wait()
 		c.screen.Close()
 		close(c.exited)
 	}()
-	return c, nil
+	return c
 }
 
 // Exited is closed once the program has exited.
 func (c *Child) Exited() <-chan struct{} { return c.exited }
 
-func (c *Child) PID() int { return c.cmd.Process.Pid }
+func (c *Child) PID() int { return c.process.Pid }
 
 func (c *Child) Size() (width, height int) { return c.screen.Width(), c.screen.Height() }
 
@@ -90,7 +117,7 @@ func (c *Child) send(input func()) {
 // End hangs up the program's terminal, and kills the program if it is still running a moment later.
 func (c *Child) End() {
 	c.endOnce.Do(func() {
-		pid := c.cmd.Process.Pid
+		pid := c.process.Pid
 		syscall.Kill(-pid, syscall.SIGHUP)
 		select {
 		case <-c.exited:

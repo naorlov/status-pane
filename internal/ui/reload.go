@@ -2,6 +2,7 @@ package ui
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -78,8 +79,17 @@ func (m *Model) RestartIfReloadRequested() error {
 		return err
 	}
 	os.Setenv(reloadStateVariable, m.reloadStateJSON)
+	if m.claude != nil {
+		// The restarted pane goes on with the same Claude, which stays its child across the exec.
+		fd, pid := m.claude.Handover()
+		os.Setenv(ClaudeTerminalVariable, fmt.Sprintf("%d %d %s", fd, pid, m.path))
+	}
 	return syscall.Exec(executable, os.Args, os.Environ())
 }
+
+// ClaudeTerminalVariable hands the pane restarted on new code the Claude the pane started: its
+// terminal's file descriptor, its pid and the status file followed, separated by spaces.
+const ClaudeTerminalVariable = "PITWALL_CLAUDE_TERMINAL"
 
 // DevUpdateMsg asks the pane to build its code again and restart on it, as /dev-update does.
 type DevUpdateMsg struct{}

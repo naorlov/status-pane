@@ -1,12 +1,16 @@
 package childterm
 
 import (
+	"fmt"
+	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/creack/pty"
 )
 
 func start(t *testing.T, script string, width, height int) *Child {
@@ -87,4 +91,32 @@ func TestEndStopsTheChild(t *testing.T) {
 func TestExitedClosesWhenTheChildExitsByItself(t *testing.T) {
 	child := start(t, `exit 0`, 20, 5)
 	waitForExit(t, child)
+}
+
+// The pane restarted on new code adopts the terminal of the Claude it started: here a test process
+// of its own, handed the terminal as fd 3, stands for the restarted pane.
+func TestAnAdoptedChildIsDrawnAndTakesKeys(t *testing.T) {
+	if pid := os.Getenv("CHILDTERM_ADOPTED_PID"); pid != "" {
+		n, _ := strconv.Atoi(pid)
+		child, err := Adopt(3, n, 20, 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		child.SendKey(uv.KeyPressEvent{Code: 'x', Text: "x"})
+		child.SendKey(uv.KeyPressEvent{Code: uv.KeyEnter})
+		waitForScreen(t, child, "got x")
+		return
+	}
+	cmd := exec.Command("sh", "-c", `read line; printf 'got %s' "$line"; sleep 10`)
+	terminal, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: 20, Rows: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Process.Kill()
+	adopter := exec.Command(os.Args[0], "-test.run=^TestAnAdoptedChildIsDrawnAndTakesKeys$")
+	adopter.Env = append(os.Environ(), fmt.Sprintf("CHILDTERM_ADOPTED_PID=%d", cmd.Process.Pid))
+	adopter.ExtraFiles = []*os.File{terminal}
+	if output, err := adopter.CombinedOutput(); err != nil {
+		t.Fatalf("%v:\n%s", err, output)
+	}
 }

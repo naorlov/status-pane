@@ -16,7 +16,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"pitwall/internal/agents"
-	"pitwall/internal/childterm"
 	"pitwall/internal/hooks"
 	"pitwall/internal/status"
 	"pitwall/internal/ui"
@@ -108,11 +107,19 @@ func run(args []string) int {
 // view shows the session's pane; with no session id, that of the agent beside the pane, or else of a
 // Claude Code the pane starts itself, on a session of its own or, resuming, the directory's last.
 func view(sessionID string, resume bool) int {
-	var claude *childterm.Child
+	claude, adoptedPath, err := adoptedClaude()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "pitwall:", err)
+		return 1
+	}
+	if claude != nil {
+		defer claude.End()
+		sessionID = strings.TrimSuffix(filepath.Base(adoptedPath), ".md")
+	}
 	if sessionID == "" && !resume {
 		sessionID = cmp.Or(agents.RexAgentSessionID(), agents.TmuxAgentSessionID())
 	}
-	if _, err := exec.LookPath("claude"); sessionID == "" && (err == nil || resume) {
+	if _, err := exec.LookPath("claude"); claude == nil && sessionID == "" && (err == nil || resume) {
 		dir, err := os.Getwd()
 		if err == nil {
 			claude, sessionID, err = startClaude("claude", dir, resume)
