@@ -49,7 +49,10 @@ that file as a `## ` line with the question, in your words and without its `@N`,
 it; never rewrite an earlier one. Give the full answer there, as you would answer in the chat: the
 answer first, in plain words, then what supports it, as Markdown with a blank line between
 paragraphs. The pane pops the newest up as a card until the user dismisses it, and keeps them all in
-its Replies tab. In the chat, say only the answer, in a sentence or two.
+its Replies tab. In the chat, say only the answer, in a sentence or two. Report a finished piece of
+work in the replies file the same way, under a `## ` line naming it, when the user had to wait for
+it, such as a plan built or a subagent's work taken back: what now works, what differs from what was
+agreed, and what is left.
 
 When the user asks for a plan to review, or a design should be agreed before you build it, write
 it as markdown, ADR-like (context, decision, consequences), to `~/.local/state/pitwall/<session id>.plan`,
