@@ -51,7 +51,11 @@ func (m *Model) mouse(msg tea.MouseMsg) {
 	// Any mouse report takes the focus off the tabs, as any key but ←→ does. One with a modifier
 	// held, and a drag, do nothing else.
 	m.tabsFocused = false
-	if at := image.Pt(mouse.X, mouse.Y); m.claude != nil && at.In(f.claudeScreen) {
+	// A link Claude shows opens on a click, as one the pane draws does, whether or not Claude takes the mouse.
+	_, isClick := msg.(tea.MouseClickMsg)
+	_, isRelease := msg.(tea.MouseReleaseMsg)
+	onLink := isClick && mouse.Button == tea.MouseLeft && mouse.Mod == 0 && m.opener != "" && urlAt() != "" || isRelease && m.pressedLink != nil
+	if at := image.Pt(mouse.X, mouse.Y); m.claude != nil && at.In(f.claudeScreen) && !onLink {
 		// Without mouse reporting, the wheel scrolls Claude's view through its scrollback, as a terminal's does.
 		if _, isWheel := msg.(tea.MouseWheelMsg); isWheel && !m.claude.TakesMouse() {
 			switch mouse.Button {

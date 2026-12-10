@@ -151,6 +151,13 @@ func (s *Screen) SetLink(y, x, n int, url string) {
 	}
 }
 
+func (s *Screen) LinkAt(y, x int) string {
+	if y < 0 || y >= s.Height || x < 0 || x >= s.Width {
+		return ""
+	}
+	return s.rows[y][x].link
+}
+
 // Text is row y as shown, one character a column: a wide character's second column adds nothing.
 func (s *Screen) Text(y int) string {
 	var out strings.Builder

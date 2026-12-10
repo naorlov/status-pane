@@ -197,6 +197,7 @@ func (m *Model) drawClaude(f *frame, top, rows int) {
 				sgr = c.Style.String()
 			}
 			f.screen.SetCell(top+1+y, 1+x, cmp.Or(c.Content, " "), c.Width, sgr)
+			f.screen.SetLink(top+1+y, 1+x, c.Width, c.Link.URL)
 			x += c.Width - 1
 		}
 	}

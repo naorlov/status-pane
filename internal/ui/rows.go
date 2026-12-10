@@ -48,7 +48,7 @@ func withoutSpanMarks(text string) string {
 	return strings.NewReplacer(ChangedSpanStart, "", ChangedSpanEnd, "").Replace(text)
 }
 
-var urlPattern = regexp.MustCompile("https?://[^\\s<>\"'`\\x00-\\x1f\\x7f]+")
+var urlPattern = regexp.MustCompile("https?://[^\\s<>\"'`\\x00-\\x1f\\x7f\\x{2500}-\\x{257f}]+")
 
 var closingBrackets = map[rune]rune{')': '(', ']': '[', '}': '{'}
 

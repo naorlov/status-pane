@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"pitwall/internal/agents"
 	"pitwall/internal/artifacts"
@@ -976,6 +977,41 @@ func (m *Model) render() {
 	m.frame = f
 }
 
+// wrappedURLParts follows a URL onto the rows below while it runs to the right edge of the screen or of
+// the box it is in, and the next row goes on with it at the box's left, as another program's
+// wrapping, or a table cell's, leaves it; each row's part links to the whole URL.
+func wrappedURLParts(screen *Screen, rows int, link shownLink) []shownLink {
+	isBorder := func(y, x int) bool { return slices.Contains([]string{"│", "┃", "║"}, screen.ContentAt(y, x)) }
+	left := link.x - 1
+	for left >= 0 && !isBorder(link.y, left) {
+		left--
+	}
+	parts := []shownLink{link}
+	for y := link.y; y+1 < rows && (link.x+link.n == screen.Width || isBorder(y, link.x+link.n)) && (left < 0 || isBorder(y+1, left)); y++ {
+		x := left + 1
+		for screen.ContentAt(y+1, x) == " " {
+			x++
+		}
+		var more strings.Builder
+		end := x
+		for content := screen.ContentAt(y+1, end); content != "" && !isBorder(y+1, end) && !strings.ContainsAny(content, " <>\"'`") && content[0] >= ' ' && content[0] != 0x7f; content = screen.ContentAt(y+1, end) {
+			more.WriteString(content)
+			end++
+		}
+		found := URLsIn(link.url + more.String())
+		urlRunes := utf8.RuneCountInString(link.url)
+		if len(found) == 0 || found[0].Start != 0 || found[0].End <= urlRunes {
+			break
+		}
+		link = shownLink{y + 1, x, DisplayWidth(string([]rune(more.String())[:found[0].End-urlRunes])), found[0].URL}
+		parts = append(parts, link)
+	}
+	for i := range parts {
+		parts[i].url = link.url
+	}
+	return parts
+}
+
 // footerKeys are the keys the footer offers: at most four, those that do something here and now; / lists the rest.
 func (m *Model) footerKeys(f *frame) []string {
 	var keys []string
@@ -1092,11 +1128,24 @@ func showLinks(screen *Screen, pieces []LinkPiece, rows int) []shownLink {
 		}
 	}
 	for y := range rows {
+		for x := 0; x < screen.Width; {
+			start, url := x, screen.LinkAt(y, x)
+			for x < screen.Width && screen.LinkAt(y, x) == url {
+				x++
+			}
+			if url != "" && !covered[[2]int{y, start}] {
+				add(y, start, x-start, url)
+			}
+		}
+	}
+	for y := range rows {
 		text := []rune(screen.Text(y))
 		for _, link := range URLsIn(string(text)) {
 			x, n := DisplayWidth(string(text[:link.Start])), DisplayWidth(string(text[link.Start:link.End]))
 			if !slices.ContainsFunc(shown, func(s shownLink) bool { return s.y == y && s.x < x+n && x < s.x+s.n }) && !covered[[2]int{y, x}] {
-				add(y, x, n, link.URL)
+				for _, part := range wrappedURLParts(screen, rows, shownLink{y, x, n, link.URL}) {
+					add(part.y, part.x, part.n, part.url)
+				}
 			}
 		}
 	}
