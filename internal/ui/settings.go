@@ -3,9 +3,9 @@ package ui
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 
 	"pitwall/internal/state"
+	"pitwall/internal/statesync"
 )
 
 // settings are the choices every pane shares, kept across restarts.
@@ -13,7 +13,9 @@ type settings struct {
 	SplitView map[string]bool `json:"split_view"`
 }
 
-func defaultSettingsPath() string { return filepath.Join(state.Dir(), "settings.json") }
+// defaultSettingsPath is settings.json, shared with the other machines the state dir syncs with,
+// unless this machine keeps its settings to itself.
+func defaultSettingsPath() string { return statesync.SettingsFile(state.Dir()) }
 
 func readSettings(path string) settings {
 	var saved settings

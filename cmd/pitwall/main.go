@@ -39,7 +39,7 @@ const usage = `usage: pitwall [<session id> | --resume]
        pitwall paths [<session id>]
        pitwall project move <from> <to>
        pitwall migrate [--force]
-       pitwall sync [init <remote>]
+       pitwall sync [init <remote> | settings [on|off]]
        pitwall status --progress|--stop-reasons
 
 Shows an agent session's live status, plans, changes and ideas put off for later, and takes
@@ -69,6 +69,8 @@ follows the session whose status was written last.
   sync          commit the state dir's Later lists, plans, artifacts and settings, take the
                 remote's changes and push: the state dir is a git repo's working tree
     init        make the state dir a repo with <remote> as its origin, and sync
+    settings    share the panes' settings with other machines, on, or keep settings.local.json
+                to this one, off; this machine's choice, kept in the repo's own config
   status        print the progress line of the status on stdin, with --progress; with
                 --stop-reasons, why a subagent may not stop with that file, a reason a line
   -h, --help    show this`
@@ -337,6 +339,19 @@ func syncCommand(args []string) (code int, ok bool) {
 		}
 		fmt.Printf("%s is a git repo with %s as its origin.\n", state.Dir(), args[1])
 		return syncCommand(nil)
+	case len(args) == 1 && args[0] == "settings":
+		if statesync.SettingsFile(state.Dir()) == filepath.Join(state.Dir(), "settings.json") {
+			fmt.Println("on: this machine's panes share settings.json with the other machines.")
+		} else {
+			fmt.Println("off: this machine's panes keep settings.local.json to themselves.")
+		}
+		return 0, true
+	case len(args) == 2 && args[0] == "settings" && (args[1] == "on" || args[1] == "off"):
+		if err := statesync.SetSettingsSynced(state.Dir(), args[1] == "on"); err != nil {
+			return fail(err), true
+		}
+		fmt.Printf("Panes started from now on read and write %s.\n", statesync.SettingsFile(state.Dir()))
+		return 0, true
 	}
 	return 0, false
 }
