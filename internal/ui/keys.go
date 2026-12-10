@@ -611,6 +611,10 @@ func (m *Model) run(command string) {
 		return
 	}
 	switch command {
+	case "/accept-move", "/decline-move":
+		m.line.Clear()
+		m.answerOffer(command == "/accept-move")
+		return
 	case "/edit":
 		m.line.Draft, m.line.Cursor = "", 0
 		m.line.UnqueueLastRequest(f.numberedItems)

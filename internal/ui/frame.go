@@ -46,6 +46,8 @@ type tabSpan struct {
 
 // frame is what the last drawing worked out, which the keys and clicks after it act on.
 type frame struct {
+	// The move offered above the view, nil when none is.
+	offer *projectOffer
 	// The rows of the Claude tab's body, which Claude's terminal is given.
 	claudeHeight int
 	// Where Claude's terminal is drawn, empty when it isn't; mouse events there go to it.
@@ -351,6 +353,7 @@ func (m *Model) render() {
 	if sessionChanges.LatestCwd != "" {
 		f.ideasDir = later.IdeasDir(state.Dir(), sessionChanges.LatestCwd)
 	}
+	f.offer = m.offerToMove(sessionChanges)
 	if projectDir := filepath.Dir(m.sessionReader.TranscriptPath); f.ideasDir != "" && m.sessionReader.TranscriptPath != "" && projectDir != m.legacyDraftsMovedFor {
 		later.MoveLegacyPlanDrafts(projectDir, f.ideasDir)
 		m.legacyDraftsMovedFor = projectDir
@@ -846,6 +849,11 @@ func (m *Model) render() {
 	headerRows := append([]HeaderRow{tabs}, headerLineRows...)
 	pauseRows := PauseRows(pauseState, width-1)
 	headerRows = append(headerRows, pauseRows[:min(len(pauseRows), 1)]...)
+	if f.offer != nil {
+		for _, row := range Wrap(f.offer.text, width-1-LabelGutterWidth, "") {
+			headerRows = append(headerRows, HeaderRow{{strings.Repeat(" ", LabelGutterWidth) + row, Pair(WaitingColor) | Bold}})
+		}
+	}
 	if notice := m.claudeNotice(); notice != "" {
 		headerRows = append(headerRows, HeaderRow{{notice, Pair(WaitingColor) | Bold}})
 	}
@@ -898,7 +906,7 @@ func (m *Model) render() {
 		ArtifactsShown:          tab == "Artifacts", HasArtifacts: f.hasArtifacts(), ArtifactPicked: tab == "Artifacts" && fileExists(m.currentPlanEntry()),
 		HasThoughts: f.hasThoughts, LaterShown: tab == "Later", IdeaAtCaret: f.caretIdeaFile != "", RepliesShown: tab == "Replies",
 		HasReplies: len(f.replies) > 0, NotDismissedReplyCount: waitingIn["Replies"],
-		PauseState: pauseState, NotifyLevel: m.notifyLevel, AgentName: agentName,
+		PauseState: pauseState, NotifyLevel: m.notifyLevel, AgentName: agentName, Offer: f.offer != nil,
 		HasStartedAgent: m.claude != nil, ClaudeShown: tab == "Claude", CanSwitchAgent: m.claude != nil && m.StartAgent != nil, FileShown: f.shownFile != nil, HiddenRepoCount: f.hiddenRepoCount,
 	}
 	if m.revisionPicker != nil {

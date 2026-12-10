@@ -39,7 +39,9 @@ type CommandContext struct {
 	// Whether the artifact shown, as it is now, has lines changed since the user marked it reviewed.
 	ArtifactChangesToReview            bool
 	PauseState, NotifyLevel, AgentName string
-	NotDismissedReplyCount             int
+	// A move is offered above the view.
+	Offer                  bool
+	NotDismissedReplyCount int
 	// The Changes tab shows a file's diff, and how many of the session's repos are hidden from it.
 	FileShown       bool
 	HiddenRepoCount int
@@ -53,6 +55,9 @@ func SlashCommands(c CommandContext) []Command {
 		pause = Command{"/resume", "Let " + agent + " carry on"}
 	}
 	var found []Command
+	if c.Offer {
+		found = append(found, Command{"/accept-move", "Move what the line above the view offers to"}, Command{"/decline-move", "Keep it where it is, and stop offering"})
+	}
 	if c.PlanDraftShown {
 		found = append(found, Command{"/ready", "Hand the draft to " + agent + " to make a plan of it"}, Command{"/stash", "Put the draft in the Later list"},
 			Command{"/discard", "Delete the draft, or put one made from an idea back in the Later list"})
