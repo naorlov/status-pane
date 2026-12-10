@@ -110,8 +110,6 @@ function editedFile(output: EditOutput): string | undefined {
     : output.originalFile.replace(output.oldString, () => output.newString)
 }
 
-const REQUEST_INSTRUCTIONS =
-  'Turn each into plan changes in the status file: steps added, changed or ticked, or a question under Waiting on you; or, for a question that only asks for information, a reply in the replies file. Never quote the user or say who asked for a step. A request starting `@plan-comment <name> <n>:` is a comment on the plan under review `<session id>.plans/<name>.md`: change that plan for that comment only, or ask about it, then add <n> on a line of its own to `<name>.answered` beside it; the pane hands you the next comment, on any plan, only then. The plan named `plan` is `<session id>.plan`, and its marks go in `<session id>.plan.answered`. A request starting `@artifact-comment <name> <n>:` is a comment on the artifact `<session id>.artifacts/<name>.md`: answer it the same way, by editing the artifact or asking, then add <n> to `<name>.answered` beside it.'
 // A pause can end the turn only after these: tool.run hears just the tools a hook names.
 const PAUSABLE_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'Grep', 'Glob', 'Agent', 'WebFetch', 'WebSearch', 'NotebookEdit', 'Skill'] as const
 // What the viewer appends to a request for Claude: the text of each @N item and the path of each pasted image.
@@ -220,7 +218,7 @@ export const register: Register = on => {
     if (!requests) return ran
     const callId = e.tool_use_id
     if (callId) await update($, requestsByCall, byCall => Object.fromEntries([...Object.entries(byCall), [callId, requests]].slice(-MAX_CALLS_WITH_DRAWN_REQUESTS)))
-    return { ...ran, context: [...(ran.context ?? []), `${INBOX_PROMPT_HEADER}\n${requests}\n${REQUEST_INSTRUCTIONS}`] }
+    return { ...ran, context: [...(ran.context ?? []), `${INBOX_PROMPT_HEADER}\n${requests}`] }
   })
   // A pause asked for in the pane ends the turn after the tool call that is running; the pane then shows it paused.
   for (const tool of PAUSABLE_TOOLS) {

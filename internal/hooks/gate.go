@@ -17,18 +17,9 @@ import (
 	"pitwall/internal/status"
 )
 
-const (
-	InboxHeader         = "The user queued these requests in the pitwall pane:"
-	RequestInstructions = "Turn each into plan changes in the status file: steps added, changed or ticked, or a " +
-		"question under Waiting on you; or, for a question that only asks for information, a reply in the " +
-		"replies file. Never quote the user or say who asked for a step. A request starting `@plan-comment <name> <n>:` " +
-		"is a comment on the plan under review `<session id>.plans/<name>.md`: change that plan for that comment " +
-		"only, or ask about it, then add <n> on a line of its own to `<name>.answered` beside it; the pane hands " +
-		"you the next comment, on any plan, only then. The plan named `plan` is `<session id>.plan`, and its " +
-		"marks go in `<session id>.plan.answered`. A request starting `@artifact-comment <name> <n>:` is a comment on " +
-		"the artifact `<session id>.artifacts/<name>.md`: answer it the same way, by editing the artifact or " +
-		"asking, then add <n> to `<name>.answered` beside it."
-)
+// InboxHeader comes before the requests handed to the agent; how to handle them is in instructions.md,
+// which every session loads.
+const InboxHeader = "The user queued these requests in the pitwall pane:"
 
 // Gate is the Stop hook: in a session with a live status file, a turn that did work beyond reading
 // may not end until that file has been rewritten after the turn's last non-reading tool call, or
@@ -121,7 +112,7 @@ func blockReasons(agent agents.Agent, input agents.HookInput, path string) []str
 	}
 	waiterRunning := state.WaiterRunning(path)
 	if queued := state.TakeInbox(path); queued != "" {
-		reasons = append(reasons, InboxHeader+"\n"+queued+"\n"+RequestInstructions)
+		reasons = append(reasons, InboxHeader+"\n"+queued)
 	}
 	if !waiterRunning {
 		if reason := agent.WaiterReason(input.SessionID); reason != "" {
@@ -191,7 +182,7 @@ func deliverInboxWithStatusWrite(input agents.HookInput, path string, stdout io.
 	}
 	if queued := state.TakeInbox(path); queued != "" {
 		agents.WriteJSON(stdout, map[string]any{"hookSpecificOutput": map[string]string{
-			"updatedToolOutput": output + "\n\n" + InboxHeader + "\n" + queued + "\n" + RequestInstructions,
+			"updatedToolOutput": output + "\n\n" + InboxHeader + "\n" + queued,
 		}})
 	}
 }

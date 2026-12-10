@@ -95,7 +95,7 @@ func echoClearingRecorder(file string, pasteLength int) string {
 
 // pastedRequests is what the pane pastes into Claude for requests.
 func pastedRequests(requests string) string {
-	return "\x1b[200~" + hooks.InboxHeader + "\n" + requests + "\n" + hooks.RequestInstructions + "\x1b[201~"
+	return "\x1b[200~" + hooks.InboxHeader + "\n" + requests + "\x1b[201~"
 }
 
 // RenderUntilFileHolds draws the pane until path holds want, as the half-second tick would.

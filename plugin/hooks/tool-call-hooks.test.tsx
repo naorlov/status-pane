@@ -42,7 +42,7 @@ test('a request queued while a tool runs reaches Claude with its result and coun
   const files = new Map([[`${PREFIX}.md`, '# Goal\nG\n'], [`${PREFIX}.inbox`, `${REQUEST}\n`]])
   sessionWithFiles(on, files)
   const ran = await $.tool.call({ tool: 'Bash', command: 'ls', tool_use_id: 't1' })
-  expect(ran.context?.join('\n')).toContain(REQUEST)
+  expect(ran.context?.join('\n')).toBe(`The user queued these requests in the pitwall pane:\n${REQUEST}`)
   expect(files.has(`${PREFIX}.inbox`)).toBe(false)
   expect(files.get(`${PREFIX}.delivered`)).toBe(`${REQUEST}\n`)
 

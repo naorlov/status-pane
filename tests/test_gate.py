@@ -120,7 +120,7 @@ def test_queued_requests_are_handed_over_and_the_inbox_emptied(home: Path) -> No
     status_file(home).with_suffix(".inbox").write_text("also parse dates\n")
     transcript = claude_transcript(home, ("Write", {"file_path": str(status_file(home))}))
     reason = claude_block_reason(run_gate(home, {"transcript_path": str(transcript)}))
-    assert "The user queued these requests in the pitwall pane:\nalso parse dates" in reason
+    assert reason.endswith("The user queued these requests in the pitwall pane:\nalso parse dates")
     assert not status_file(home).with_suffix(".inbox").exists()
     assert status_file(home).with_suffix(".delivered").read_text() == "also parse dates\n"
 
@@ -208,7 +208,7 @@ def test_kimi_a_status_write_hands_over_the_inbox_with_its_result(home: Path) ->
     assert run_kimi_hook(home, other_write).stdout == ""
     status_write = other_write | {"tool_input": {"path": str(kimi_status_file(home)), "content": FINISHED_STATUS}, "tool_output": f"Wrote 60 bytes to {kimi_status_file(home)}"}
     output = json.loads(run_kimi_hook(home, status_write).stdout)["hookSpecificOutput"]["updatedToolOutput"]
-    assert output.startswith(f"Wrote 60 bytes to {kimi_status_file(home)}\n\nThe user queued these requests in the pitwall pane:\nalso parse dates\n")
+    assert output == f"Wrote 60 bytes to {kimi_status_file(home)}\n\nThe user queued these requests in the pitwall pane:\nalso parse dates"
     assert not kimi_status_file(home).with_suffix(".inbox").exists()
 
 

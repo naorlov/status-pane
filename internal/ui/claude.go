@@ -91,7 +91,7 @@ func (m *Model) typeQueuedRequests() {
 		return
 	}
 	if queued := state.TakeInbox(m.path); queued != "" {
-		m.claude.Paste(hooks.InboxHeader + "\n" + queued + "\n" + hooks.RequestInstructions)
+		m.claude.Paste(hooks.InboxHeader + "\n" + queued)
 		m.unsentRequests = &unsentRequests{pastedAt: m.now()}
 	}
 }
