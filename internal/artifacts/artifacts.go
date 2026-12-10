@@ -208,6 +208,12 @@ func ToggleBox(file, item string) (bool, error) {
 // IsCheckbox is whether an artifact line is a list item with a box to tick.
 func IsCheckbox(item string) bool { return checkboxPattern.MatchString(item) }
 
+// IsTicked is whether an artifact line's box is ticked.
+func IsTicked(item string) bool {
+	box := checkboxPattern.FindStringSubmatch(item)
+	return box != nil && box[2] != " "
+}
+
 // Request is the line the agent gets for a comment on an artifact: the artifact's name, the
 // comment's number, then the comment.
 func Request(name string, number int, comment string) string {

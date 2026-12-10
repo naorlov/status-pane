@@ -12,10 +12,10 @@ import (
 )
 
 var (
-	referencePattern         = regexp.MustCompile(`@(\d+)`)
+	referencePattern         = regexp.MustCompile(`@(\d+)(?:-\d+)?`)
 	trailingReferencePattern = regexp.MustCompile(`@(\d+)\s*$`)
 	imagePattern             = regexp.MustCompile(`\[Image #(\d+)\]`)
-	expandedReferencePattern = regexp.MustCompile(`(@\d+) \("(.*?)"\)`)
+	expandedReferencePattern = regexp.MustCompile(`(@\d+(?:-\d+)?) \("(.*?)"\)`)
 	expandedImagePattern     = regexp.MustCompile(`(\[Image #\d+\]) \([^)]*\)`)
 )
 

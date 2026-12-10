@@ -154,13 +154,13 @@ bright and reversed. It opens on **since review**: each file changed since the s
 from the version you last reviewed, or from where the session started if you haven't, commits and
 uncommitted work together. It shows the first file you haven't reviewed.
 
-- Ctrl+N and Ctrl+P show the next and previous file. Shift+↓ and Shift+↑ go to the next and previous
+- Ctrl+N and Ctrl+P show the next and previous file. Alt+↓ and Alt+↑ go to the next and previous
   hunk, on into the next or previous file past the last one.
 - Ctrl+F switches to the file list and back. The list is a directory tree, a chain of directories
   with nothing else in them on one row, and Ctrl+N goes through it in order. ↑↓ pick a file, Enter shows its diff, typing comments on
   the file. ← goes to the list too, and → back to the diff. In the list, ← folds the directory picked,
   or a repo's heading when there are several, to the count of files under it, and → opens it again; ←
-  on a file picks its directory. Ctrl+N, Shift+↓ and the next file to review skip what is folded. From 120 columns the list stays on the left beside the diff, and Ctrl+F moves the focus
+  on a file picks its directory. Ctrl+N, Alt+↓ and the next file to review skip what is folded. From 120 columns the list stays on the left beside the diff, and Ctrl+F moves the focus
   between them; `PITWALL_DIFF=wide`, `narrow` or a width overrides where that starts, and `/split`, Ctrl+B or a
   click on the ◀ or the list's divider turns the list beside the diff, or the plan, on or off in a
   running pane.
@@ -185,7 +185,7 @@ uncommitted work together. It shows the first file you haven't reviewed.
   changes against HEAD, or the session's commits as a graph, as `jj log` draws it, from the commit
   before the session's first. Each commit shows its change id (in a jj repo) and its hash, the first
   characters that tell each apart in bold, then its description; → lists its files under it and ←
-  folds them, and Shift+↑↓ move from commit to commit. Enter on a commit opens it: the message, then
+  folds them, and Alt+↑↓ move from commit to commit. Enter on a commit opens it: the message, then
   each file and hunk; Ctrl+Y on a commit marks each file it touched reviewed as it was in it. A
   comment on a commit's description is `@commit <hash>:message …`.
 - The fourth scope, `/scope branch`, shows what a pull request would: every file that differs from
@@ -196,7 +196,8 @@ uncommitted work together. It shows the first file you haven't reviewed.
 Select a line of a diff and type to comment on it: the comment goes to Claude as
 `@file <path>:<line> ("the line") …`, or `@commit <hash> <path>:<line> …` in a commit, and shows under
 the line until Claude has it and moves on. On a removed line the line number is the old one, marked
-`(old)`. A comment on a commit is `@commit <hash> …`. A request typed with no line selected starts
+`(old)`. Lines selected together, from one file, are named by the first and last,
+`@file <path>:<line>-<line> ("the first line") …`, and the comment shows under the first. A comment on a commit is `@commit <hash> …`. A request typed with no line selected starts
 with what the tab shows: the file's `@file <path>`, the commit's `@commit <hash>` or the repo's `@repo <repo>`. Reviewed versions are kept in
 `<session id>.reviewed` and in the repo's object store. Esc steps back: from the list to the diff, from
 a commit to the commits, then to the status.
@@ -217,12 +218,12 @@ steps, grouped by the file or commit they are on, until Claude has them.
 
 Ask the agent for a plan to review and it writes one, ADR-like, to
 `~/.local/state/pitwall/<session id>.plan`. The pane shows it as Markdown in place of the status; the
-questions that wait on you stay in the Status tab. ↑/↓ select a line, Shift+↑/↓ go to the previous
-or next section, Shift+←/→ fold and unfold the section the line is in, and Ctrl+O folds or opens
+questions that wait on you stay in the Status tab. ↑/↓ select a line, Shift+↑/↓ or Shift+click extend
+the selection from it to another line, and ↑/↓, a click or Esc go back to one; Alt+↑/↓ go to the previous or next section, Shift+←/→ fold and unfold the section the line is in, and Ctrl+O folds or opens
 them all. The session's plans are listed beside the plan from 120 columns, as the files are beside a
 diff: ← or Ctrl+F moves to the list, ↑/↓ there show another plan, and →, Enter or Ctrl+F go back; on a
 narrower pane ← shows the list in place of the plan. Start typing and you write a comment on the selected line, just
-under it. An `@N` of plan lines in the comment selects them all instead. Enter queues the comment with
+under it; on several lines selected, it names them `@N-M`, lines N to M, followed by the quoted text of line N only. An `@N` of plan lines in the comment selects them all instead. Enter queues the comment with
 the line's text, and it stays under the line until the agent answers by revising the plan or asking you
 something. The agent can ask under Waiting on you or as `- [ ]` items in the plan's
 `## Open questions` section. A line above the plan counts the unanswered questions of both kinds and
@@ -334,7 +335,8 @@ in `<name>.versions/`, and Ctrl+D steps back through them.
 
 Select a line and type to comment on it: the comment reaches the agent as `@artifact-comment <name> <n>:`,
 one at a time, the next once the agent has marked the last answered in `<name>.answered`, as with comments on
-a plan. Space ticks or unticks the box of a `- [ ]` line, in the file itself. Ctrl+X in the list, or
+a plan. Space ticks or unticks the box of a `- [ ]` line, in the file itself; on several lines selected, it
+ticks every box among them, or unticks them all when all are ticked. Ctrl+X in the list, or
 `/archive`, moves the artifact picked to `archive/`, listed under an Archived row at the end of the list;
 Ctrl+X on it brings it back.
 

@@ -134,6 +134,45 @@ func TestAtNumbersOfPlanLinesSelectThemAndTheCommentGoesUnderTheFirst(t *testing
 	p.inboxIs(`@plan-comment 1: @5 ("- [ ] Keep every approved plan?") and @3 ("Keep the plan apart from the status.") both` + "\n")
 }
 
+func TestShiftArrowsSelectSeveralLinesAndACommentNamesThemFromTheFirst(t *testing.T) {
+	p := paneWithPlan(t)
+	p.Press("Down", "Down", "S-Down", "S-Down", "S-Up", "S-Down")
+	if highlighted := p.HighlightedRows(); len(highlighted) != 3 || !strings.Contains(highlighted[0], "Keep the plan apart") ||
+		!strings.Contains(highlighted[2], "Keep every approved plan?") {
+		t.Fatalf("selected %q", highlighted)
+	}
+	p.Type("all three")
+	p.Press("Enter")
+	checkCommentUnder(t, strings.Split(p.WaitFor(contains("▶ all three")), "\n"), "▶ all three", "Keep the plan apart from the status.")
+	p.inboxIs(`@plan-comment 1: @3-5 ("Keep the plan apart from the status.") all three` + "\n")
+}
+
+func TestArrowsClickOrEscEndRangeSelection(t *testing.T) {
+	p := paneWithPlan(t)
+	selectsOne := func() {
+		t.Helper()
+		if highlighted := p.HighlightedRows(); len(highlighted) != 1 {
+			t.Fatalf("selected %q", highlighted)
+		}
+	}
+	p.Press("S-Down", "S-Down", "Down")
+	selectsOne()
+	p.Press("S-Down", "Escape")
+	selectsOne()
+	p.Press("S-Down")
+	p.clickRow(yOfRowWith(t, p.Rows(), "Keep the plan apart"))
+	selectsOne()
+}
+
+func TestShiftClickSelectsTheLinesFromTheSelectedOneToTheOneClicked(t *testing.T) {
+	p := paneWithPlan(t)
+	p.Press("Down")
+	p.ShiftClick(9, yOfRowWith(t, p.Rows(), "Keep every approved plan?"))
+	if highlighted := p.HighlightedRows(); len(highlighted) != 4 || !strings.Contains(highlighted[0], "Decision") {
+		t.Fatalf("selected %q", highlighted)
+	}
+}
+
 func TestCtrlTWithoutAPlanOffersANewPlan(t *testing.T) {
 	p := paneWithThirtySteps(t)
 	p.Press("C-t")
@@ -237,16 +276,16 @@ func TestAPlanDrawsBoldAndCodeWithoutTheirMarks(t *testing.T) {
 	p.WaitFor(contains("1. Keep it in <id>.plan, as ** reads."))
 }
 
-func TestShiftArrowsInAPlanGoFromSectionToSection(t *testing.T) {
+func TestAltArrowsInAPlanGoFromSectionToSection(t *testing.T) {
 	p := paneWithPlan(t)
 	selected := func(want string) func(string) bool {
 		return func(string) bool { return p.SelectedRow() == want }
 	}
-	p.Press("S-Down")
+	p.Press("M-Down")
 	p.WaitFor(selected("Decision"))
-	p.Press("S-Down")
+	p.Press("M-Down")
 	p.WaitFor(selected("Open questions"))
-	p.Press("S-Up")
+	p.Press("M-Up")
 	p.WaitFor(selected("Decision"))
 }
 
@@ -263,7 +302,7 @@ func TestLeftFocusesTheListOfPlansBesideAPlan(t *testing.T) {
 	}
 	p.Press("Left", "Down")
 	p.WaitFor(contains("Done before."))
-	p.Press("Enter", "S-Up")
+	p.Press("Enter", "M-Up")
 	p.WaitFor(func(string) bool { return strings.HasSuffix(p.SelectedRow(), "Earlier plan") })
 	p.Press("Left", "Up", "Up", "Up")
 	p.WaitFor(func(string) bool { return p.tabDrawnSelected("Plan") })

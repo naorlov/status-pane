@@ -265,6 +265,12 @@ func bytesOfKey(key string) string {
 	return key
 }
 
+// ShiftClick is Click with Shift held.
+func (p *testPane) ShiftClick(x, y int) {
+	p.t.Helper()
+	p.Type(fmt.Sprintf("\x1b[<4;%d;%dM\x1b[<4;%d;%dm", x+1, y+1, x+1, y+1))
+}
+
 // Paste sends text as a bracketed paste.
 func (p *testPane) Paste(text string) { p.send(tea.PasteMsg{Content: text}) }
 

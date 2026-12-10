@@ -435,8 +435,10 @@ func (m *Model) render() {
 		if changeReferencePattern.MatchString(r.text) {
 			// A comment on the changes is drawn under the line it names, and only with the changes.
 			changeRequests++
-			if reference, ok := changes.ChangeReferenceOf(r.text, maps.Keys(itemsByReference)); ok {
-				words := cmp.Or(strings.TrimSpace(r.text[len(reference):]), r.text)
+			// A comment on several lines goes under the first.
+			text := changes.CutRangeToFirstLine(r.text)
+			if reference, ok := changes.ChangeReferenceOf(text, maps.Keys(itemsByReference)); ok {
+				words := cmp.Or(strings.TrimSpace(text[len(reference):]), r.text)
 				item := itemsByReference[reference]
 				requestLinesByItem[item] = append(requestLinesByItem[item], RequestLine{r.mark + " " + words, r.attr, r.marginNote})
 				changeComments++
@@ -523,6 +525,11 @@ func (m *Model) render() {
 		}
 		if f.planChanges != nil && !f.planChanges.IsRewrite() {
 			changeMarks = changeMarksOf(*f.planChanges)
+		}
+		if first, last, ok := m.selectedRange(f.selecting); ok {
+			for line := first; line <= last; line++ {
+				mentioned = append(mentioned, line)
+			}
 		}
 		renderPlan := func() RenderedPlan {
 			selected := -1
@@ -695,7 +702,7 @@ func (m *Model) render() {
 	for _, r := range requests {
 		isChange := changeReferencePattern.MatchString(r.text)
 		if tab == "Changes" {
-			if _, placed := changes.ChangeReferenceOf(r.text, maps.Keys(itemsByReference)); isChange && !placed {
+			if _, placed := changes.ChangeReferenceOf(changes.CutRangeToFirstLine(r.text), maps.Keys(itemsByReference)); isChange && !placed {
 				unplaced = append(unplaced, request{WithoutExpansions(r.text, shownItems), r.mark, r.attr, r.marginNote})
 			}
 			continue
@@ -1050,7 +1057,7 @@ func (m *Model) footerKeys(f *frame) []string {
 		if m.changesScope == changes.ScopeSinceReview {
 			review = "Ctrl+Y hunk reviewed"
 		}
-		keys = []string{"Shift+↑↓ hunk", review, "← files", "Ctrl+S scope"}
+		keys = []string{"Alt+↑↓ hunk", review, "← files", "Ctrl+S scope"}
 	case f.newPlanShown:
 		keys = []string{"Enter or → opens a draft", "← plans"}
 	case m.tab == "Later" && f.editorShown && f.typingInDraft:
@@ -1082,7 +1089,7 @@ func (m *Model) footerKeys(f *frame) []string {
 		if f.planListAvailable {
 			fourth = "← plans"
 		}
-		keys = []string{"↑↓ pick", "Shift+↑↓ section", third, fourth}
+		keys = []string{"↑↓ pick", "Alt+↑↓ section", third, fourth}
 		if m.selectedPlanChange() != nil {
 			keys[1] = "Ctrl+Y reviewed"
 		}

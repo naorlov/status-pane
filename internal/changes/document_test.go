@@ -253,3 +253,20 @@ func TestAFenceOnAContextLineStaysInsideTheSideBySideCodeBlock(t *testing.T) {
 		t.Errorf("the last fence's reference = %q", line.Reference)
 	}
 }
+
+func TestRangeReferenceNamesFirstToLastLineOfOneFile(t *testing.T) {
+	first := `@file a.py:3 (old) ("x = 1")`
+	got, ok := RangeReference(first, `@file a.py:5 ("y = 2")`)
+	if want := `@file a.py:3 (old)-5 ("x = 1")`; !ok || got != want {
+		t.Fatalf("got %q, %v; want %q", got, ok, want)
+	}
+	if _, ok := RangeReference(first, `@file b.py:5 ("y = 2")`); ok {
+		t.Fatal("named lines of two files as one range")
+	}
+}
+
+func TestCutRangeToFirstLineKeepsOnlyTheFirstLine(t *testing.T) {
+	if got, want := CutRangeToFirstLine(`@file a.py:3 (old)-5 ("x = 1") why?`), `@file a.py:3 (old) ("x = 1") why?`; got != want {
+		t.Fatalf("cut to %q, want %q", got, want)
+	}
+}

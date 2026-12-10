@@ -131,7 +131,7 @@ func (m *Model) press(key Key) {
 			m.planListFocused && m.currentPlanEntry() == f.planListEntries[0] ||
 			f.selecting && len(items) > 0 && m.selected == 0 ||
 			f.selecting && len(items) == 0 && indexOf(f.render.Selectable, m.selectedKey) <= 0):
-		m.tabsFocused = true
+		m.tabsFocused, m.selectionAnchor = true, nil
 	case m.planListFocused && m.answerBox == nil && key.Is("up", "down"):
 		index := indexOf(f.planListEntries, m.currentPlanEntry()) + direction(key)
 		m.pickListEntry(f.planListEntries[min(max(index, 0), len(f.planListEntries)-1)])
@@ -163,9 +163,9 @@ func (m *Model) press(key Key) {
 	case f.planListAvailable && !m.planListFocused && m.answerBox == nil && (key.Is("ctrl+f") || m.line.Draft == "" && key.Is("left")):
 		// The list of plans: beside the plan on a wide pane, else in its place.
 		m.planListFocused = true
-	case (tab == "Plan" || tab == "Artifacts") && len(items) > 0 && m.answerBox == nil && key.Is("shift+down", "shift+up"):
+	case (tab == "Plan" || tab == "Artifacts") && len(items) > 0 && m.answerBox == nil && key.Is("alt+down", "alt+up"):
 		// The next or previous section.
-		forward, at := key.Is("shift+down"), -1
+		forward, at := key.Is("alt+down"), -1
 		if f.selecting {
 			at = m.selected
 		}
@@ -183,9 +183,9 @@ func (m *Model) press(key Key) {
 			}
 			m.scrollToSelection, m.selectionToTop = true, true
 		}
-	case tab == "Changes" && len(items) > 0 && !m.fileListFocused && m.answerBox == nil && key.Is("shift+down", "shift+up"):
+	case tab == "Changes" && len(items) > 0 && !m.fileListFocused && m.answerBox == nil && key.Is("alt+down", "alt+up"):
 		// The next or previous hunk; past the file's last, the next file's first, and back the same way.
-		forward, at := key.Is("shift+down"), -1
+		forward, at := key.Is("alt+down"), -1
 		if f.selecting {
 			at = m.selected
 		}
@@ -344,7 +344,13 @@ func (m *Model) press(key Key) {
 		if f.roundsShown {
 			m.openedPlansBeforeRewrite[items[min(m.selected, len(items)-1)]] = true
 		}
-	case f.selecting && len(items) > 0 && m.answerBox == nil && key.Is("up", "down"):
+	case f.selecting && len(items) > 0 && m.answerBox == nil && key.Is("up", "down", "shift+up", "shift+down"):
+		// With Shift the selection runs on from the line it was on when Shift+↑↓ began.
+		if strings.HasPrefix(key.Name, "shift+") {
+			m.startRangeSelection()
+		} else {
+			m.selectionAnchor = nil
+		}
 		m.selected = min(max(m.selected+direction(key), 0), len(items)-1)
 		m.scrollToSelection = true
 	case key.Is("pgup", "pgdown"):
@@ -394,7 +400,7 @@ func (m *Model) press(key Key) {
 func abs(n int) int { return max(n, -n) }
 
 func direction(key Key) int {
-	if key.Is("down", "right", "ctrl+down", "shift+down", "shift+right") {
+	if key.Is("down", "right", "ctrl+down", "shift+down", "shift+right", "alt+down") {
 		return 1
 	}
 	return -1
@@ -461,9 +467,17 @@ func (m *Model) typeKey(key Key) {
 	switch {
 	case selectedNumber > 0 && key.IsEnter() && strings.TrimSpace(m.line.Draft) != "" && !referencePattern.MatchString(m.line.Draft) && !strings.HasPrefix(m.line.Draft, "/"):
 		// A comment goes to the agent as an @N of the selected line; on the changes, as what the line names.
+		// Several lines selected are named by the first and last, @N-M.
 		reference := "@" + strconv.Itoa(selectedNumber) + " "
+		first, last, isRange := m.selectedRange(f.selecting)
+		if isRange {
+			reference = fmt.Sprintf("@%d-%d ", selectedNumber-m.selected+first, selectedNumber-m.selected+last)
+		}
 		if line, ok := f.selectedChangeLine(m.selected); m.tab == "Changes" && ok {
 			reference = line.Reference + " "
+			if isRange {
+				reference = m.changesRangeReference(first, last, line.Reference) + " "
+			}
 		}
 		m.line.Draft, m.line.Cursor = reference+m.line.Draft, m.line.Cursor+utf8.RuneCountInString(reference)
 	case hasChangeLines && key.IsEnter() && strings.TrimSpace(m.line.Draft) != "" && !strings.HasPrefix(m.line.Draft, "/") && !strings.HasPrefix(m.line.Draft, "@"):
@@ -517,6 +531,8 @@ func (m *Model) escape() {
 		m.editor.HasFocus = false
 	case m.line.Draft != "":
 		m.line.Clear()
+	case m.selectionAnchor != nil && f.selecting:
+		m.selectionAnchor = nil
 	case f.selecting && f.document == nil:
 		m.selectingIn[m.tab] = false
 	case m.planListFocused:

@@ -109,6 +109,8 @@ type Model struct {
 	openedPlansBeforeRewrite map[string]bool
 	// The selected line of the text a tab other than Status shows, by its index among the lines that can be selected.
 	selected int
+	// Where Shift+↑↓ or Shift+click began to extend the selection, which runs from it to selected; nil for one line.
+	selectionAnchor *selectionAnchor
 	// The plan headings whose sections ← folded, by their text.
 	foldedSections map[string]bool
 	// The changes in the plan under review that Shift+← folded, by changeFoldKey.

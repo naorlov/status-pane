@@ -362,6 +362,28 @@ func SelectedChangeLine(lines ChangeLines, planItems []string, headingOf []int, 
 	return lines.Get(LineKey{heading, item, occurrence})
 }
 
+var (
+	lineReferencePattern  = regexp.MustCompile(`^(.*?):(\d+(?: \(old\))?) (\(".*"\))$`)
+	rangeReferencePattern = regexp.MustCompile(`^(@\S+ \S+:\d+(?: \(old\))?)-\d+(?: \(old\))? \(`)
+)
+
+// RangeReference names the diff lines from first to last, references of two lines of one file, as
+// the first does with the last's place in the file after its own: @file path:3-7 ("first line").
+// ok is false when they aren't lines of one file.
+func RangeReference(first, last string) (string, bool) {
+	from, to := lineReferencePattern.FindStringSubmatch(first), lineReferencePattern.FindStringSubmatch(last)
+	if from == nil || to == nil || from[1] != to[1] {
+		return "", false
+	}
+	return from[1] + ":" + from[2] + "-" + to[2] + " " + from[3], true
+}
+
+// CutRangeToFirstLine is the request with a range of lines it starts with, as RangeReference names
+// it, cut to its first line.
+func CutRangeToFirstLine(request string) string {
+	return rangeReferencePattern.ReplaceAllString(request, "$1 (")
+}
+
 // ChangeReferenceOf is the longest of references the request starts with; ok is false for none.
 func ChangeReferenceOf(request string, references iter.Seq[string]) (reference string, ok bool) {
 	for candidate := range references {

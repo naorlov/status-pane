@@ -64,6 +64,25 @@ func TestSpaceTicksTheBoxOfTheArtifactLineSelectedInItsFile(t *testing.T) {
 	}
 }
 
+func TestSpaceOnSeveralLinesTicksEveryBoxAndUnticksThemOnceAllAreTicked(t *testing.T) {
+	p := paneWithArtifact(t)
+	p.Write(p.artifactFile("merge"), strings.Replace(testArtifact, "- [ ] ai-02", "- [x] ai-02", 1))
+	p.WaitFor(contains("✓ ai-02"))
+	for !strings.Contains(p.SelectedRow(), "Merge the stack") {
+		p.Press("Up")
+	}
+	p.Press("S-Down", "S-Down", "S-Down", " ")
+	ticked := strings.NewReplacer("[ ]", "[x]").Replace(testArtifact)
+	if got := p.Read(p.artifactFile("merge")); got != ticked {
+		t.Fatalf("Space didn't tick every box:\n%s", got)
+	}
+	p.WaitFor(contains("✓ ai-01"))
+	p.Press(" ")
+	if got := p.Read(p.artifactFile("merge")); got != testArtifact {
+		t.Fatalf("Space again didn't untick them all:\n%s", got)
+	}
+}
+
 func TestArtifactCommentsReachTheAgentOneAtATimeEachOnceTheLastIsMarkedAnswered(t *testing.T) {
 	p := paneWithArtifact(t)
 	for !strings.Contains(p.SelectedRow(), "ai-01 on main") {

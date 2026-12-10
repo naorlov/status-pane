@@ -57,22 +57,22 @@ func (p *testPane) writeTranscript(repo string, files ...string) {
 	p.Write(p.Transcript("p"), string(record)+"\n")
 }
 
-func TestShiftArrowsGoFromHunkToHunkAndOnToTheNextFile(t *testing.T) {
+func TestAltArrowsGoFromHunkToHunkAndOnToTheNextFile(t *testing.T) {
 	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	p.sessionWithTwoHunks()
 	p.Open()
 	p.Press("C-t", "C-t")
 	p.WaitFor(contains("+early change"))
-	p.Press("S-Down")
+	p.Press("M-Down")
 	p.WaitFor(func(string) bool { return strings.HasPrefix(p.SelectedRow(), "a.py:1") })
-	p.Press("S-Down")
+	p.Press("M-Down")
 	p.WaitFor(func(string) bool { return strings.HasPrefix(p.SelectedRow(), "a.py:22") })
-	p.Press("S-Down")
+	p.Press("M-Down")
 	p.WaitFor(func(text string) bool {
 		return strings.Contains(text, "+new file") && strings.HasPrefix(p.SelectedRow(), "b.py:1")
 	})
-	p.Press("S-Up")
+	p.Press("M-Up")
 	p.WaitFor(func(text string) bool {
 		return strings.Contains(text, "+late change") && strings.HasPrefix(p.SelectedRow(), "a.py:22")
 	})
@@ -85,7 +85,7 @@ func TestCtrlYInTheDiffReviewsTheHunkAndTheLastOneTheFile(t *testing.T) {
 	p.Open()
 	p.Press("C-t", "C-t")
 	p.WaitFor(contains("+early change"))
-	p.Press("S-Down", "C-y")
+	p.Press("M-Down", "C-y")
 	p.WaitFor(func(text string) bool {
 		return !strings.Contains(text, "+early change") && strings.Contains(text, "+late change") && strings.HasPrefix(p.SelectedRow(), "a.py:22")
 	})
@@ -445,6 +445,15 @@ func TestTheFileListShowsBesideTheDiffOnAWidePaneAndAClickOnTheArrowShowsItInPla
 	p.Resize(45, testHeight)
 	p.clickTheArrow(p.WaitFor(showsButNot([]string{"+notes"}, "notes.md · new")))
 	p.WaitFor(showsButNot([]string{"notes.md · new"}, "+notes"))
+}
+
+func TestACommentOnSeveralDiffLinesNamesThemFromTheFirstAndShowsUnderIt(t *testing.T) {
+	p := paneWithChanges(t)
+	p.Press("Down", "Down", "Down", "S-Down")
+	p.Type("both?")
+	p.Press("Enter")
+	checkCommentUnder(t, strings.Split(p.WaitFor(contains("▶ both?")), "\n"), "▶ both?", "+two")
+	p.inboxIs(`@file parser.py:2-3 ("two") both?` + "\n")
 }
 
 func TestACommentOnTheChangesShowsOnlyInTheChangesTab(t *testing.T) {

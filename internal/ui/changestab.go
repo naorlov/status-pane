@@ -248,6 +248,17 @@ func (f *frame) selectedChangeLine(selected int) (changes.ChangeLine, bool) {
 	return changes.SelectedChangeLine(f.changeLines, f.plan.SelectableLines, f.plan.HeadingOf, selected)
 }
 
+// changesRangeReference names the diff lines from first to last; else, when they aren't lines of one
+// file, it is fallback, the selected line's.
+func (m *Model) changesRangeReference(first, last int, fallback string) string {
+	from, _ := m.frame.selectedChangeLine(first)
+	to, _ := m.frame.selectedChangeLine(last)
+	if both, ok := changes.RangeReference(from.Reference, to.Reference); ok {
+		return both
+	}
+	return fallback
+}
+
 // canOpen is whether Enter on the line opens something: a commit, or the uncommitted changes.
 func (f *frame) canOpen(selected int) bool {
 	line, ok := f.selectedChangeLine(selected)

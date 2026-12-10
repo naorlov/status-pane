@@ -163,12 +163,30 @@ func (m *Model) queueArtifactComment(sent string) bool {
 	return r.WriteRoundsFile(artifacts.RoundsFile(file)) == nil
 }
 
-// toggleSelectedBox ticks or unticks the box of the artifact line selected, in its file.
+// toggleSelectedBox ticks or unticks the box of the artifact line selected, in its file. With several
+// lines selected, it ticks every box among them, or unticks them all when all are ticked.
 func (m *Model) toggleSelectedBox() {
 	f := &m.frame
-	if m.selected < len(f.plan.SelectableLines) {
-		artifacts.ToggleBox(f.shownPlanFile, f.plan.SelectableLines[m.selected])
+	boxes := m.selectedBoxes()
+	allTicked := !slices.ContainsFunc(boxes, func(box string) bool { return !artifacts.IsTicked(box) })
+	for _, box := range boxes {
+		if artifacts.IsTicked(box) == allTicked {
+			artifacts.ToggleBox(f.shownPlanFile, box)
+		}
 	}
+}
+
+// selectedBoxes are the selected artifact lines with a box, not those the agent removed.
+func (m *Model) selectedBoxes() []string {
+	f := &m.frame
+	first, last, _ := m.selectedRange(f.selecting)
+	var boxes []string
+	for line := first; line <= last && line < len(f.plan.SelectableLines); line++ {
+		if !f.plan.RemovedLines[line] && artifacts.IsCheckbox(f.plan.SelectableLines[line]) {
+			boxes = append(boxes, f.plan.SelectableLines[line])
+		}
+	}
+	return boxes
 }
 
 // canToggleSelectedBox is whether Space ticks a box: the artifact shown as it is now, a line selected
@@ -176,7 +194,7 @@ func (m *Model) toggleSelectedBox() {
 func (m *Model) canToggleSelectedBox() bool {
 	f := &m.frame
 	return m.tab == "Artifacts" && f.artifactShown && m.artifactVersionsBack == 0 && f.selecting && m.line.Draft == "" &&
-		m.selected < len(f.plan.SelectableLines) && !f.plan.RemovedLines[m.selected] && artifacts.IsCheckbox(f.plan.SelectableLines[m.selected])
+		len(m.selectedBoxes()) > 0
 }
 
 // toggleArtifactArchived archives the artifact picked in the list, or brings an archived one back,

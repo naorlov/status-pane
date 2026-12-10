@@ -49,7 +49,7 @@ func (m *Model) mouse(msg tea.MouseMsg) {
 		return ""
 	}
 	// Any mouse report takes the focus off the tabs, as any key but ←→ does. One with a modifier
-	// held, and a drag, do nothing else.
+	// held, but for Shift+click, and a drag, do nothing else.
 	m.tabsFocused = false
 	// A link Claude shows opens on a click, as one the pane draws does, whether or not Claude takes the mouse.
 	_, isClick := msg.(tea.MouseClickMsg)
@@ -71,7 +71,8 @@ func (m *Model) mouse(msg tea.MouseMsg) {
 		}
 		return
 	}
-	if mouse.Mod != 0 {
+	shiftClick := isClick && mouse.Mod == tea.ModShift
+	if mouse.Mod != 0 && !shiftClick {
 		return
 	}
 	switch msg.(type) {
@@ -174,13 +175,17 @@ func (m *Model) mouse(msg tea.MouseMsg) {
 	item := slices.Index(f.plan.SelectableLineRows, f.sources[bodyRow])
 	switch {
 	case item < 0 || m.editor != nil:
+	case shiftClick && f.selecting:
+		// Shift+click extends the selection from the line selected to the one clicked.
+		m.startRangeSelection()
+		m.selected = item
 	case item == m.selected && f.selecting && m.tab == "Changes" && m.openedChange == nil && f.canOpen(item):
 		// A click on the selected line opens it, as Enter does.
 		line, _ := f.selectedChangeLine(item)
 		m.openChange(line)
 	default:
 		// A click selects the line, in select mode if the tab was in input mode.
-		m.selected, m.selectingIn[m.tab] = item, true
+		m.selected, m.selectingIn[m.tab], m.selectionAnchor = item, true, nil
 	}
 	clickedKey, clicked := "", false
 	if f.document == nil {
