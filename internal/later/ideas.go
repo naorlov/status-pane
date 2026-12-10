@@ -1,24 +1,23 @@
-// Package later is the ideas put off for later, kept per repo under the state dir, one plain-text
+// Package later is the ideas put off for later, kept per project under the state dir, one plain-text
 // file per idea, which the Later tab edits as one bullet list.
 package later
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"time"
+
+	"pitwall/internal/state"
 )
 
 const (
-	// Directory holds the ideas, under the state dir, one directory per repo.
+	// Directory holds the ideas, in each project's folder.
 	Directory = "later"
 	// DroppedDirectory, under a repo's ideas, holds those /drop or emptying a bullet moved out of the list.
 	DroppedDirectory = "dropped"
@@ -33,53 +32,19 @@ const (
 var (
 	headingMarksPattern = regexp.MustCompile(`^#+` + space + `+`)
 	bulletPattern       = regexp.MustCompile(`^-(?: |$)`)
-	repoRootByCwd       sync.Map
 	// now names an idea's file by when it came in; tests set it.
 	now = time.Now
 )
 
-// IdeasDir is where the ideas put off for later in cwd's repo are kept: under the state dir, named
-// by the path of the repo's main worktree, so its worktrees share them, with each / as -, as Claude
-// Code names its projects. Outside a repo, by cwd itself. "" while git can't say, as when it can't
-// run or times out; a later call asks it again.
+// IdeasDir is where the ideas put off for later in cwd's project are kept: later/ in the project's
+// folder under the state dir, which every checkout of its repo shares. "" while git can't say, as
+// when it can't run or times out; a later call asks it again.
 func IdeasDir(stateDir, cwd string) string {
-	root, ok := repoRootByCwd.Load(cwd)
-	if !ok {
-		foundRoot, ok := repoRoot(cwd)
-		if !ok {
-			return ""
-		}
-		root, _ = repoRootByCwd.LoadOrStore(cwd, foundRoot)
+	name := state.ProjectName(cwd)
+	if name == "" {
+		return ""
 	}
-	return filepath.Join(stateDir, Directory, strings.ReplaceAll(root.(string), "/", "-"))
-}
-
-func repoRoot(cwd string) (root string, ok bool) {
-	common, ok := git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if !ok {
-		return "", false
-	}
-	if common = strings.TrimSpace(common); strings.HasSuffix(common, "/.git") {
-		return filepath.Dir(common), true
-	}
-	top, ok := git(cwd, "rev-parse", "--show-toplevel")
-	if !ok {
-		return "", false
-	}
-	if top = strings.TrimSpace(top); top != "" {
-		return filepath.Clean(top), true
-	}
-	return filepath.Clean(cwd), true
-}
-
-// git is what git prints for args in root, empty when it fails; ok is false when it didn't
-// run to its end: it couldn't start, or was stopped, as after 5 seconds.
-func git(root string, args ...string) (output string, ok bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...).Output()
-	var exitError *exec.ExitError
-	return string(out), err == nil || errors.As(err, &exitError) && exitError.Exited()
+	return filepath.Join(state.ProjectDirIn(stateDir, name), Directory)
 }
 
 // MoveLegacyPlanDrafts moves the drafts /stash kept in projectDir before the Later tab into the list, the

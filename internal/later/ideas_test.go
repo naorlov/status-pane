@@ -55,7 +55,7 @@ func exists(file string) bool {
 	return err == nil
 }
 
-func TestIdeasDirIsNamedByTheReposMainWorktree(t *testing.T) {
+func TestIdeasDirIsInTheProjectOfTheReposMainWorktree(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git")
 	}
@@ -73,16 +73,16 @@ func TestIdeasDirIsNamedByTheReposMainWorktree(t *testing.T) {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}
 	}
-	state := filepath.Join(home, "state")
-	want := filepath.Join(state, "later", strings.ReplaceAll(repo, "/", "-"))
+	stateDir := filepath.Join(home, "state")
+	want := filepath.Join(stateDir, strings.ReplaceAll(repo, "/", "-"), "later")
 	for _, cwd := range []string{repo, worktree, filepath.Join(repo, ".git")} {
-		if got := IdeasDir(state, cwd); got != want {
+		if got := IdeasDir(stateDir, cwd); got != want {
 			t.Errorf("IdeasDir(%q) = %q, want %q", cwd, got, want)
 		}
 	}
 	outside := filepath.Join(home, "outside")
 	os.Mkdir(outside, 0o755)
-	if got := IdeasDir(state, outside); got != filepath.Join(state, "later", strings.ReplaceAll(outside, "/", "-")) {
+	if got := IdeasDir(stateDir, outside); got != filepath.Join(stateDir, strings.ReplaceAll(outside, "/", "-"), "later") {
 		t.Errorf("outside a repo: %q", got)
 	}
 }
@@ -101,14 +101,14 @@ func TestIdeasDirIsUnknownWhileGitCantRunAndFoundOnceItCan(t *testing.T) {
 	}
 	cwd := filepath.Join(repo, "sub")
 	os.Mkdir(cwd, 0o755)
-	state := filepath.Join(home, "state")
+	stateDir := filepath.Join(home, "state")
 	path := os.Getenv("PATH")
 	t.Setenv("PATH", filepath.Join(home, "no-git-here"))
-	if got := IdeasDir(state, cwd); got != "" {
+	if got := IdeasDir(stateDir, cwd); got != "" {
 		t.Errorf("IdeasDir while git can't run = %q", got)
 	}
 	t.Setenv("PATH", path)
-	if got, want := IdeasDir(state, cwd), filepath.Join(state, "later", strings.ReplaceAll(repo, "/", "-")); got != want {
+	if got, want := IdeasDir(stateDir, cwd), filepath.Join(stateDir, strings.ReplaceAll(repo, "/", "-"), "later"); got != want {
 		t.Errorf("IdeasDir once git runs = %q, want %q", got, want)
 	}
 }

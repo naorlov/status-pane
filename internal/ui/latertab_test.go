@@ -10,11 +10,12 @@ import (
 	"testing"
 
 	"pitwall/internal/later"
+	"pitwall/internal/state"
 )
 
 // laterDirOf is the Later list of the repo or directory at dir.
 func (p *testPane) laterDirOf(dir string) string {
-	return filepath.Join(p.home, ".local", "state", "pitwall", "later", strings.ReplaceAll(dir, "/", "-"))
+	return filepath.Join(p.home, ".local", "state", "pitwall", state.ProjectName(dir), "later")
 }
 
 // laterDirOfSessionIn writes a transcript that has the session work in directory, and returns the Later

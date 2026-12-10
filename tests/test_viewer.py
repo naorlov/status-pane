@@ -285,7 +285,8 @@ def ideas_dir_of_session_in(home: Path, directory: Path) -> Path:
     transcript = home / ".claude" / "projects" / "p" / f"{SESSION}.jsonl"
     transcript.parent.mkdir(parents=True, exist_ok=True)
     transcript.write_text(json.dumps({"cwd": str(directory), "timestamp": "2026-12-07T10:00:00Z"}) + "\n")
-    return home / ".local" / "state" / "pitwall" / "later" / str(directory).replace("/", "-")
+    project = "-".join(("home", *directory.relative_to(home).parts))
+    return home / ".local" / "state" / "pitwall" / project / "later"
 
 
 def test_the_viewer_exits_when_its_terminal_closes_even_with_hangups_ignored(home: Path) -> None:
