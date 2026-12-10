@@ -73,23 +73,7 @@ func MoveProject(fromDir, toDir string) (Moves, error) {
 		return nil, err
 	}
 	moves := Moves{}
-	all := func(string) bool { return true }
-	errs := []error{movePlans(fromDir, toDir, all, moves), moveArtifacts(fromDir, toDir, all, moves),
-		moveIdeas(filepath.Join(fromDir, later.Directory), filepath.Join(toDir, later.Directory), moves)}
-	from, to := state.ReadProjectRecord(fromDir), state.ReadProjectRecord(toDir)
-	if to.NamedFrom == "" {
-		to.NamedFrom = from.NamedFrom
-	}
-	for host, checkouts := range from.Checkouts {
-		for _, checkout := range checkouts {
-			if !slices.Contains(to.Checkouts[host], checkout) {
-				to.Checkouts[host] = append(to.Checkouts[host], checkout)
-			}
-		}
-	}
-	if from.NamedFrom != "" || len(from.Checkouts) > 0 {
-		errs = append(errs, state.WriteProjectRecord(toDir, to))
-	}
+	errs := []error{moveSharedFiles(fromDir, toDir, moves)}
 	entries, _ := os.ReadDir(fromDir)
 	for _, entry := range entries {
 		name := entry.Name()
@@ -123,6 +107,55 @@ func MoveProject(fromDir, toDir string) (Moves, error) {
 	errs = append(errs, os.WriteFile(filepath.Join(fromDir, state.MovedToFile), []byte(filepath.Base(toDir)+"\n"), 0o644))
 	errs = append(errs, RewriteIdeas(filepath.Join(toDir, later.Directory), moves))
 	return moves, errors.Join(errs...)
+}
+
+// moveSharedFiles moves the plans, artifacts and ideas of the project at fromDir into the one at
+// toDir, and adds its record's checkouts to that one's.
+func moveSharedFiles(fromDir, toDir string, moves Moves) error {
+	all := func(string) bool { return true }
+	errs := []error{movePlans(fromDir, toDir, all, moves), moveArtifacts(fromDir, toDir, all, moves),
+		moveIdeas(filepath.Join(fromDir, later.Directory), filepath.Join(toDir, later.Directory), moves)}
+	from, to := state.ReadProjectRecord(fromDir), state.ReadProjectRecord(toDir)
+	if to.NamedFrom == "" {
+		to.NamedFrom = from.NamedFrom
+	}
+	for host, checkouts := range from.Checkouts {
+		for _, checkout := range checkouts {
+			if !slices.Contains(to.Checkouts[host], checkout) {
+				to.Checkouts[host] = append(to.Checkouts[host], checkout)
+			}
+		}
+	}
+	if from.NamedFrom != "" || len(from.Checkouts) > 0 {
+		errs = append(errs, state.WriteProjectRecord(toDir, to))
+	}
+	return errors.Join(errs...)
+}
+
+// ApplyMovedTo moves what syncs between machines of the project at fromDir, which another machine
+// moved into another, into the project its moved-to file names: the plans, artifacts and ideas this
+// machine still has there, and its record's checkouts. Its session folders stay where they are.
+func ApplyMovedTo(fromDir string) (Moves, error) {
+	toDir := state.ProjectDirIn(filepath.Dir(fromDir), filepath.Base(fromDir))
+	moves := Moves{}
+	if toDir == fromDir {
+		return moves, nil
+	}
+	hasShared := false
+	for _, name := range []string{"plans", "artifacts", later.Directory, state.ProjectFile} {
+		hasShared = hasShared || exists(filepath.Join(fromDir, name))
+	}
+	if !hasShared {
+		return moves, nil
+	}
+	if err := os.MkdirAll(toDir, 0o755); err != nil {
+		return moves, err
+	}
+	err := moveSharedFiles(fromDir, toDir, moves)
+	if err == nil {
+		os.Remove(filepath.Join(fromDir, state.ProjectFile))
+	}
+	return moves, errors.Join(err, RewriteIdeas(filepath.Join(toDir, later.Directory), moves))
 }
 
 // isSessionFolder is whether path is a session's folder, or the link a moved one left.
