@@ -186,6 +186,11 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 		}
 		start = end - 1
 	}
+	var codeRows map[int]codeRow
+	if !options.IsDiff {
+		// A diff's lines are coloured as added and removed instead.
+		codeRows = highlightCodeBlocks(lines)
+	}
 	if options.ChangeMarks != nil {
 		for after, removed := range options.ChangeMarks.RemovedAfter {
 			if options.FoldedChanges[changeFoldKey(rounds.LineChange{Kind: rounds.Removed, AfterLine: after})] {
@@ -278,6 +283,10 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 			render.Rows = append(render.Rows, grid.border("├", "┼", "┤"))
 		}
 		shown, style := plans.StyleLine(source, line.InCode)
+		code, highlighted := codeRows[index]
+		if highlighted {
+			shown, style = code.text, style&^plans.Dim
+		}
 		var tableLines []string
 		var tableLinks [][]Link
 		if grid != nil {
@@ -319,7 +328,7 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 			}
 		}
 		folded := line.isHeading && options.FoldedSections[item]
-		row := Row{Text: shown, Attr: attr, PrewrappedRows: tableLines, PrewrappedLinks: tableLinks, ChangeBar: changeBar}
+		row := Row{Text: shown, Attr: attr, PrewrappedRows: tableLines, PrewrappedLinks: tableLinks, ChangeBar: changeBar, Colours: code.colours}
 		if grid == nil && !line.InCode {
 			row.Links = findLinkSpans(shown, plans.MarkdownLinks(source))
 		}
@@ -350,6 +359,39 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 		return RenderPlan(text, numberedItems, options)
 	}
 	return render
+}
+
+type codeRow struct {
+	text    string
+	colours []ColourSpan
+}
+
+// highlightCodeBlocks are the lines of code blocks in a language chroma knows, by their index in
+// lines, coloured; a block is its lines one after another in the source.
+func highlightCodeBlocks(lines []plans.Line) map[int]codeRow {
+	var rows map[int]codeRow
+	for start := 0; start < len(lines); {
+		end := start + 1
+		for lines[start].InCode && end < len(lines) && lines[end].InCode && lines[end].Language == lines[start].Language && lines[end].Start == lines[end-1].End {
+			end++
+		}
+		if lines[start].InCode && lines[start].Language != "" {
+			texts := make([]string, end-start)
+			for i, line := range lines[start:end] {
+				texts[i] = line.Text
+			}
+			if block, ok := highlightCode(lines[start].Language, texts); ok {
+				if rows == nil {
+					rows = map[int]codeRow{}
+				}
+				for i := range texts {
+					rows[start+i] = codeRow{block.texts[i], block.colours[i]}
+				}
+			}
+		}
+		start = end
+	}
+	return rows
 }
 
 // planHeaderRows are the line above the plan, if it has anything to say: first leadingParts, then

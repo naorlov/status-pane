@@ -31,10 +31,17 @@ const (
 	ContradictedColor
 	ItemNumberColor
 	AddedColor
+	// A code block's keywords, strings, numbers and constants, functions, and types.
+	CodeKeywordColor
+	CodeStringColor
+	CodeConstantColor
+	CodeFunctionColor
+	CodeTypeColor
 )
 
 // The 16 basic ANSI colours, which the tests read back from tmux as they are written.
-var pairForegrounds = map[int]int{CurrentColor: 3, WaitingColor: 5, QueuedColor: 6, ContradictedColor: 1, ItemNumberColor: 4, AddedColor: 2}
+var pairForegrounds = map[int]int{CurrentColor: 3, WaitingColor: 5, QueuedColor: 6, ContradictedColor: 1, ItemNumberColor: 4, AddedColor: 2,
+	CodeKeywordColor: 5, CodeStringColor: 2, CodeConstantColor: 6, CodeFunctionColor: 4, CodeTypeColor: 3}
 
 func Pair(n int) Attr { return Attr(n) << colorShift }
 

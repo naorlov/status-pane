@@ -39,14 +39,16 @@ type Row struct {
 	// ChangeBar draws a bar in the gutter, on every row the line wraps onto, where no label is: a line
 	// of the plan changed since the version the user read.
 	ChangeBar bool
+	// Colours are the parts of the text drawn in colours of their own: a code block's syntax.
+	Colours []ColourSpan
 	// IsOldText has the words that changed drawn on red rather than green, where the row has no colour
 	// pair of its own: a line's text before a comment changed it.
 	IsOldText bool
 }
 
-func withoutSpanMarks(text string) string {
-	return strings.NewReplacer(ChangedSpanStart, "", ChangedSpanEnd, "").Replace(text)
-}
+var spanMarksRemover = strings.NewReplacer(ChangedSpanStart, "", ChangedSpanEnd, "")
+
+func withoutSpanMarks(text string) string { return spanMarksRemover.Replace(text) }
 
 var urlPattern = regexp.MustCompile("https?://[^\\s<>\"'`\\x00-\\x1f\\x7f\\x{2500}-\\x{257f}]+")
 
@@ -108,6 +110,39 @@ func wrappedLinks(text string, parts []string, indent string, lineLinks []Link) 
 	if len(urls) == 0 {
 		return links
 	}
+	for i, row := range rowRanges(text, parts, indent) {
+		for _, url := range urls {
+			if row.found && url.Start < row.end && url.End > row.start {
+				links[i] = append(links[i], Link{row.lead + max(url.Start, row.start) - row.start, row.lead + min(url.End, row.end) - row.start, url.URL})
+			}
+		}
+	}
+	return links
+}
+
+// wrappedColours gives, for each row text was wrapped into, the parts of the line's coloured spans on it.
+func wrappedColours(text string, parts []string, indent string, colours []ColourSpan) [][]ColourSpan {
+	rowColours := make([][]ColourSpan, len(parts))
+	for i, row := range rowRanges(withoutSpanMarks(text), parts, indent) {
+		for _, colour := range colours {
+			if row.found && colour.Start < row.end && colour.End > row.start {
+				rowColours[i] = append(rowColours[i], ColourSpan{row.lead + max(colour.Start, row.start) - row.start, row.lead + min(colour.End, row.end) - row.start, colour.Attr})
+			}
+		}
+	}
+	return rowColours
+}
+
+// rowRange is the runes of a line that a row it was wrapped into shows, from start to end, after
+// lead runes of indent; found is false for a row not found in the line.
+type rowRange struct {
+	start, end, lead int
+	found            bool
+}
+
+// rowRanges finds each row text, without changed-span marks, was wrapped into; rows after the first start with indent.
+func rowRanges(text string, parts []string, indent string) []rowRange {
+	ranges := make([]rowRange, len(parts))
 	runes := []rune(text)
 	position := 0
 	for i, part := range parts {
@@ -118,18 +153,14 @@ func wrappedLinks(text string, parts []string, indent string, lineLinks []Link) 
 		}
 		found := strings.Index(string(runes[min(position, len(runes)):]), string(row[lead:]))
 		if found < 0 {
-			// Tabs, which wrapping expands, leave a row unmatched; it shows its URLs as text.
+			// Tabs, which wrapping expands, leave a row unmatched.
 			continue
 		}
 		start := position + utf8.RuneCountInString(string(runes[position:])[:found])
 		position = start + len(row) - lead
-		for _, url := range urls {
-			if url.Start < position && url.End > start {
-				links[i] = append(links[i], Link{lead + max(url.Start, start) - start, lead + min(url.End, position) - start, url.URL})
-			}
-		}
+		ranges[i] = rowRange{start, position, lead, true}
 	}
-	return links
+	return ranges
 }
 
 // indentWidth is how many whitespace characters text starts with.
@@ -180,6 +211,10 @@ func Wrapped(lines []Row, width int, sources *[]int) []Row {
 				links = wrappedLinks(line.Text, parts, indent, line.Links)
 			}
 		}
+		var colours [][]ColourSpan
+		if len(line.Colours) > 0 {
+			colours = wrappedColours(line.Text, parts, indent, line.Colours)
+		}
 		for i := 0; i < len(parts)-1; i++ {
 			// A changed span that goes on to the next row ends on this one and starts again there.
 			if strings.LastIndex(parts[i], ChangedSpanStart) > strings.LastIndex(parts[i], ChangedSpanEnd) {
@@ -192,12 +227,16 @@ func Wrapped(lines []Row, width int, sources *[]int) []Row {
 			}
 		}
 		for i, part := range parts {
+			var rowColours []ColourSpan
+			if colours != nil {
+				rowColours = colours[i]
+			}
 			if i == 0 {
 				first := line
-				first.Text, first.Links, first.PrewrappedRows, first.PrewrappedLinks = part, links[0], nil, nil
+				first.Text, first.Links, first.Colours, first.PrewrappedRows, first.PrewrappedLinks = part, links[0], rowColours, nil, nil
 				rows = append(rows, first)
 			} else {
-				rows = append(rows, Row{Text: part, Attr: line.Attr, Links: links[i], ChangeBar: line.ChangeBar, IsOldText: line.IsOldText})
+				rows = append(rows, Row{Text: part, Attr: line.Attr, Links: links[i], Colours: rowColours, ChangeBar: line.ChangeBar, IsOldText: line.IsOldText})
 			}
 			if sources != nil {
 				*sources = append(*sources, index)

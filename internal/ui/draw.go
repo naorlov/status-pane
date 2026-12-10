@@ -258,6 +258,11 @@ func Draw(screen *Screen, body []Row, bottom []BottomRow, scroll int, headerRows
 		screen.AddNStr(y, gutter, plain, max(width-gutter-1, 0), row.Attr&^Underline)
 		plainColumns := DisplayWidth(plain)
 		screen.AddNStr(y, gutter+plainColumns, string(text[min(plainWidth, len(text)):]), max(width-gutter-1-plainColumns, 0), row.Attr)
+		for _, colour := range row.Colours {
+			if x := gutter + columnOf(text, colour.Start); colour.Start < len(text) && x < width-1 {
+				screen.AddNStr(y, x, string(text[colour.Start:min(colour.End, len(text))]), width-1-x, row.Attr&^(ColorMask|Dim)|colour.Attr)
+			}
+		}
 		drawChangedSpans(screen, y, gutter, width, spansText, changedWordsAttr(row.Row))
 		textString := string(text)
 		if counts := changeCountsPattern.FindStringSubmatchIndex(textString); options.ColourCounts && strings.HasPrefix(textString, "  "+SideBySideMark) && strings.Contains(textString, SideBySideDivider) {

@@ -28,7 +28,12 @@ func ReplyCardRows(notDismissed []replies.Reply, width, height int) []BoxRow {
 	}
 	var content []BoxRow
 	for _, row := range Wrapped(RenderPlan(reply.Text, nil, PlanRenderOptions{Selected: -1, Width: inner + 1}).Rows, inner+1, nil) {
-		content = append(content, BoxRow{strings.TrimRight(row.Text, " "), row.Attr})
+		attr := row.Attr
+		if len(row.Colours) > 0 {
+			// The card draws a row in one attribute: code stays dim there, as without colours.
+			attr |= Dim
+		}
+		content = append(content, BoxRow{strings.TrimRight(row.Text, " "), attr})
 	}
 	for len(content) > 0 && strings.TrimSpace(content[0].Text) == "" {
 		content = content[1:]

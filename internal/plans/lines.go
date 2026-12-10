@@ -28,10 +28,12 @@ var (
 )
 
 // Line is a plan line without code fences: a blank one is empty. Start and End are the range of
-// source lines it came from, more than one when it was joined.
+// source lines it came from, more than one when it was joined. A line in a code block has the
+// language its opening fence names, if any.
 type Line struct {
 	Text       string
 	InCode     bool
+	Language   string
 	Start, End int
 }
 
@@ -39,10 +41,13 @@ type Line struct {
 // Markdown reads it, is joined to it.
 func Lines(text string, joinWrapped bool) []Line {
 	var found []Line
-	inCode := false
+	inCode, language := false, ""
 	for index, source := range SplitLines(text) {
-		if FencePattern.MatchString(source) {
-			inCode = !inCode
+		if fence := FencePattern.FindStringIndex(source); fence != nil {
+			inCode, language = !inCode, ""
+			if fields := strings.Fields(source[fence[1]:]); inCode && len(fields) > 0 {
+				language = fields[0]
+			}
 			continue
 		}
 		source = rstrip(source)
@@ -54,7 +59,7 @@ func Lines(text string, joinWrapped bool) []Line {
 			last := &found[len(found)-1]
 			last.Text, last.End = previous+" "+strip(source), index+1
 		} else {
-			found = append(found, Line{source, inCode, index, index + 1})
+			found = append(found, Line{source, inCode, language, index, index + 1})
 		}
 	}
 	return found

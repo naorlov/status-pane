@@ -7,7 +7,7 @@ import (
 
 func TestLinesJoinWrappedParagraphsAndListItems(t *testing.T) {
 	got := Lines("# Plan\n\nalpha\nbeta\n\n- one\n  two\n- three\n", true)
-	want := []Line{{"# Plan", false, 0, 1}, {"", false, 1, 2}, {"alpha beta", false, 2, 4}, {"", false, 4, 5}, {"- one two", false, 5, 7}, {"- three", false, 7, 8}}
+	want := []Line{{"# Plan", false, "", 0, 1}, {"", false, "", 1, 2}, {"alpha beta", false, "", 2, 4}, {"", false, "", 4, 5}, {"- one two", false, "", 5, 7}, {"- three", false, "", 7, 8}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v", got)
 	}
@@ -30,8 +30,8 @@ func TestHeadingsQuotesAndTableRowsTakeNoContinuation(t *testing.T) {
 }
 
 func TestCodeFencesAreLeftOutAndCodeIsNeverJoined(t *testing.T) {
-	got := Lines("para\n```\ncode one\ncode two\n```\nafter\n~~~\n", true)
-	want := []Line{{"para", false, 0, 1}, {"code one", true, 2, 3}, {"code two", true, 3, 4}, {"after", false, 5, 6}}
+	got := Lines("para\n```go\ncode one\ncode two\n```\nafter\n~~~\n", true)
+	want := []Line{{"para", false, "", 0, 1}, {"code one", true, "go", 2, 3}, {"code two", true, "go", 3, 4}, {"after", false, "", 5, 6}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v", got)
 	}
