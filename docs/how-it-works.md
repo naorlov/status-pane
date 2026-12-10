@@ -46,6 +46,10 @@ them: `ProjectName()`, `FindCheckout()`, `SessionDir()`, which finds a session's
 | `<session>/paused` | plugin or viewer | The pause took effect: the plugin renames `pause` to it as it ends the turn, the viewer when the turn ended without a tool call; `/resume` deletes it and queues a request to carry on |
 | `<session>/waiter.pid` | plugin or waiter | The pid of whatever delivers the inbox, so the hook knows something will |
 | `<session>/move-offer-answers`, `<session>/previous-project` | viewer, hook | The answers to the pane's offers to move the session into a repo's project, and the project a checkout's origin named before it changed |
+| `settings.json` | viewer | The choices every pane shares, such as where a tab shows its list; it syncs |
+| `settings.local.json` | `pitwall sync settings off` | Those choices on a machine that keeps them to itself; it never syncs |
+| `.gitignore` | `pitwall sync` | What of the state dir syncs; everything else is ignored |
+| `.git/pitwall-last-sync.json` | `pitwall sync` | When the last sync succeeded, and when the last one failed and why, for the Later tab's footer |
 
 A state dir laid out as before session folders, every file named `<session id>.<suffix>` side by
 side, keeps working until `pitwall migrate` moves it, with every pane and session stopped.
@@ -61,6 +65,49 @@ pane offers to move that project into this one; `/decline-move` drops the checko
 `pitwall project move <from> <to>`, and `/accept-move` there, run `projects.MoveProject()`: every plan, artifact,
 idea and session folder moves, under `-2`, `-3` and so on when its name is taken, decided plans taking the
 next numbers, oldest first, and ideas naming a path moved are rewritten.
+
+## Syncing between machines
+
+`internal/statesync` makes the state dir the working tree of a git repo, one branch, `main`, whose
+`.gitignore` lets in only each project's `later/`, `plans/`, `artifacts/`, `project.json` and `moved-to`, and
+`settings.json`. `pitwall sync`, `Sync()`, takes a `flock` on `.git/pitwall-sync.lock`, so a second run
+leaves at once, and then:
+
+1. commits whatever changed, rewriting `.gitignore` first so it matches the binary;
+2. fetches `origin`; when that fails, it stops there, and the commits wait for the next sync;
+3. pushes when the remote has nothing this machine lacks; otherwise
+4. `Merge()`s this machine's changes since the commit both share with the remote's, in plumbing: it lists
+   the three trees, settles each document, writes the result into a temporary index and makes it a
+   commit whose only parent is the remote's, so the history stays linear, as a rebase would leave it;
+5. checks that commit out with `git read-tree -m -u`, which refuses to overwrite a file a pane or an
+   agent wrote since step 1, and moves `main` to it;
+6. tells the owner of each plan or artifact it moved, through its inbox, and applies each project move
+   another machine made, as its `moved-to` file says, with `projects.ApplyMovedTo()`;
+7. pushes. A refused checkout, a push the remote moved on from and an applied project move each start
+   it over, up to five times.
+
+It runs git with hooks and commit signing off, and ssh in batch mode, so nothing waits on a prompt, and
+records how it went in `.git/pitwall-last-sync.json`.
+
+`Merge()` works on documents, not files. `documentOf()` groups a plan or artifact with what is kept
+beside it under its name (`.owner`, `.rounds.json`, `.answered`, `.thoughts`, `.reviewed`, `.seen`,
+`.versions/`; an archived artifact's are in `artifacts/`), and an idea with the plan stashed as it, in
+`<idea>.plan/`. A document changed on one side takes that side's files; changed on both in different
+files, it merges file by file. Where both changed one of its files differently: one side deleted it, and
+the other side's whole document stays; both added it, and the remote's keeps the name while this
+machine's moves to `freeStem()`; else this machine's stays and the remote's is filed under `freeStem()`.
+`freeStem()` is `<name>-2`, `-3` and so on, free across the project's plans and artifacts, or within the
+Later list's folder; for a decided plan, the project's next number. Files kept only to mark a document,
+`.owner`, `.reviewed`, `.seen`, `.versions/` and `.answered`, never split one: `.answered` takes both
+sides' lines, and the others this machine's. `project.json` merges each machine's checkouts, and
+`settings.json` key by key. Last, `renumberDecidedPlans()` gives this machine's decided plans whose
+number the remote's took the next numbers.
+
+`state.ProjectDirOf()` follows `moved-to`, so a session whose folder is still in a project another
+machine moved finds its plans and artifacts in the new one. `SettingsFile()` is `settings.json`, or
+`settings.local.json` once `pitwall.syncSettings` is false in `.git/config`. `pitwall sync timer on` writes
+`~/Library/LaunchAgents/pitwall.sync.plist` and bootstraps it, or writes the `pitwall-sync` service and
+timer in `~/.config/systemd/user/` and enables the timer, both with the PATH of the shell that ran it.
 
 ## Delivering a request
 

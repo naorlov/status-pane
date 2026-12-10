@@ -59,6 +59,51 @@ Then ask the agent to "watch the status" and open the pane beside it, for exampl
 the Claude Code or Kimi Code running in another pane of its tab (of several, the one whose
 status was written last), and in tmux the Claude Code running in another pane of its window.
 
+## Sharing Later lists, plans and artifacts between machines
+
+The Later list, plans and artifacts of every project, and the panes' settings, can be shared between
+machines through a private git repo of your own: the state dir becomes the repo's working tree, and each
+machine commits, pulls and pushes it.
+
+```sh
+pitwall sync init git@github.com:you/pitwall-state.git
+pitwall sync timer on
+```
+
+`pitwall sync init` makes the state dir a repo with that remote as its `origin`, and syncs: on a second
+machine, that first sync merges what the machine has with what the remote has. `pitwall sync timer on`
+syncs every two minutes from then on, from a launchd agent on macOS or a systemd user timer elsewhere,
+and `off` stops it; `pitwall sync` syncs once. The panes never run git themselves: the Later tab's footer
+says when the last sync was, or why it failed. A machine that can't reach the remote keeps committing,
+and pushes on its next sync, so neither machine needs the other to be up.
+
+What leaves the machine is what the repo's `.gitignore`, which pitwall writes, lets in: each project's
+`later/`, `plans/`, `artifacts/`, `project.json` and `moved-to`, and `settings.json`. Session folders stay:
+statuses, replies, the inbox, drafts and the Changes tab's review marks mean something only on the
+machine the session runs on.
+
+When both machines changed one thing between syncs, nothing is lost:
+
+- an idea, plan or artifact both changed keeps this machine's version under its name, and the other's
+  is filed beside it as `<name>-2`, with what is kept beside it, such as its comments;
+- one decided, dropped or archived on one machine and changed on the other comes back as the other left it;
+- a name both gave a different document stays with the remote's, and this machine's becomes `<name>-2`;
+  its session's agent is told the new path;
+- decided plans numbered alike on both: this machine's takes the project's next number;
+- `project.json` keeps each machine's checkouts, a plan's answered comments are those of both, and
+  settings are merged key by key.
+
+A project moved with `pitwall project move` on one machine reaches the other as its `moved-to` file. The
+other moves what it still has of the project after it, and its sessions in the old folder find their
+project's plans and artifacts in the new one; their own folders stay until `pitwall project move` runs
+there too.
+
+`pitwall sync settings off` keeps this machine's panes' settings to themselves, in `settings.local.json`,
+a copy of `settings.json` to start with, and `on` goes back to the shared file. The choice is kept in the
+repo's own git config, `pitwall.syncSettings`, so it never reaches the other machines; panes started
+afterwards use the file it names. pitwall knows the remote only as the repo's `origin`, so moving it is
+`git -C ~/.local/state/pitwall remote set-url origin <url>` on each machine.
+
 ## Claude Code inside the pane
 
 With no Claude session beside it, `pitwall` starts Claude Code itself, in the working directory,
@@ -513,6 +558,9 @@ for the end-of-turn check and for waking an idle session with a request.
   followed by the item text Claude received for it, so you can see what Claude took the `@N` to
   mean, in ctrl+o too. It is a plugin of its own
   because Claude Code doesn't run a plugin's hooks on the rows of the prompts that plugin submits.
+- `pitwall sync` commits the state dir's Later lists, plans, artifacts and settings, merges the
+  remote's changes with this machine's and pushes; see
+  [Sharing Later lists, plans and artifacts between machines](#sharing-later-lists-plans-and-artifacts-between-machines).
 - `pitwall inbox-wait <session id>` does the same without the plugin: it exits as soon as the
   inbox has something in it, printing the requests. Run as a background command, its exit
   wakes the session.

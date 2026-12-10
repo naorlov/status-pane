@@ -5,7 +5,9 @@ session's folder, `~/.local/state/pitwall/<project>/<session id>/` (under `$XDG_
 when that is set; your session id is given at the end, for each agent). The project is the repo the
 session started in, and every session of it shares the project's folder, which holds its plans,
 artifacts and Later list. The session-start hook names both folders, and `pitwall paths` prints them
-again. The status file holds a `# Goal` line, a `# Waiting on you` list,
+again. The project's folder may be shared with the user's other machines by `pitwall sync`, which may
+add plans, artifacts and ideas from them, and may move one of yours to a new name, telling you its new
+path through your inbox; never run git in the state dir yourself. The status file holds a `# Goal` line, a `# Waiting on you` list,
 and a `# Steps` checklist of `- [x]` done, `- [>]` in progress, `- [~]` paused (the
 current step while the session is idle) and `- [ ]` planned items, one short line each,
 with substeps indented under the current step. Keep finished steps in the file; the viewer
