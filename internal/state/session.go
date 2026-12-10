@@ -22,17 +22,20 @@ var (
 
 // SessionDir is the folder of the session id, <project>/<id>/ under the state dir; "" when it has
 // none. A session moved to another project leaves a link where its folder was, which this resolves.
-func SessionDir(id string) string {
+func SessionDir(id string) string { return SessionDirIn(Dir(), id) }
+
+// SessionDirIn is SessionDir under stateDir.
+func SessionDirIn(stateDir, id string) string {
 	if id == "" || strings.ContainsAny(id, `/\`) || id == "." || id == ".." {
 		return ""
 	}
-	key := Dir() + "\x00" + id
+	key := stateDir + "\x00" + id
 	if dir, ok := sessionDirByID.Load(key); ok {
 		if info, err := os.Lstat(dir.(string)); err == nil && info.IsDir() {
 			return dir.(string)
 		}
 	}
-	matches, _ := filepath.Glob(filepath.Join(globMetacharacters.Replace(Dir()), "*", globMetacharacters.Replace(id)))
+	matches, _ := filepath.Glob(filepath.Join(globMetacharacters.Replace(stateDir), "*", globMetacharacters.Replace(id)))
 	found := ""
 	for _, match := range matches {
 		info, err := os.Lstat(match)

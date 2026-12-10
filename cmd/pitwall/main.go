@@ -25,6 +25,7 @@ import (
 	"pitwall/internal/plans"
 	"pitwall/internal/projects"
 	"pitwall/internal/state"
+	"pitwall/internal/statesync"
 	"pitwall/internal/status"
 	"pitwall/internal/ui"
 )
@@ -38,6 +39,7 @@ const usage = `usage: pitwall [<session id> | --resume]
        pitwall paths [<session id>]
        pitwall project move <from> <to>
        pitwall migrate [--force]
+       pitwall sync [init <remote>]
        pitwall status --progress|--stop-reasons
 
 Shows an agent session's live status, plans, changes and ideas put off for later, and takes
@@ -64,6 +66,9 @@ follows the session whose status was written last.
   migrate       move this machine's state dir, laid out as before session folders, into a folder
                 per project; it refuses while a pane or an agent session runs, unless --force,
                 as for a copy of the state dir that XDG_STATE_HOME names
+  sync          commit the state dir's Later lists, plans, artifacts and settings, take the
+                remote's changes and push: the state dir is a git repo's working tree
+    init        make the state dir a repo with <remote> as its origin, and sync
   status        print the progress line of the status on stdin, with --progress; with
                 --stop-reasons, why a subagent may not stop with that file, a reason a line
   -h, --help    show this`
@@ -116,6 +121,10 @@ func run(args []string) int {
 	case "migrate":
 		if len(args) == 1 || len(args) == 2 && args[1] == "--force" {
 			return migrate(len(args) == 2)
+		}
+	case "sync":
+		if code, ok := syncCommand(args[1:]); ok {
+			return code
 		}
 	case "status":
 		if slices.Contains(args, "--progress") {
@@ -302,6 +311,34 @@ func printPaths(args []string) int {
 		}
 	}
 	return 0
+}
+
+// syncCommand runs pitwall sync and its subcommands; ok is false for arguments it doesn't take.
+func syncCommand(args []string) (code int, ok bool) {
+	fail := func(err error) int {
+		fmt.Fprintln(os.Stderr, "pitwall sync:", err)
+		return 1
+	}
+	switch {
+	case len(args) == 0:
+		outcome, err := statesync.Sync(state.Dir())
+		if err == statesync.ErrBusy {
+			fmt.Println("Another pitwall sync is running.")
+			return 0, true
+		}
+		fmt.Print(outcome.Summary())
+		if err != nil {
+			return fail(err), true
+		}
+		return 0, true
+	case len(args) == 2 && args[0] == "init":
+		if err := statesync.Init(state.Dir(), args[1]); err != nil {
+			return fail(err), true
+		}
+		fmt.Printf("%s is a git repo with %s as its origin.\n", state.Dir(), args[1])
+		return syncCommand(nil)
+	}
+	return 0, false
 }
 
 func agentName(args []string) string {
