@@ -17,7 +17,7 @@ func TestReviewingOneHunkLeavesOnlyTheOtherHunksToReview(t *testing.T) {
 	now := time.Now()
 	a := fileNamed(t, session.Read(f.statusFile, now)[0].FilesSinceReview, "a.py")
 	diff := FileDiff(a, ScopeSinceReview)
-	if headings := hunkHeadings(FileDiffDocument(a, diff, session.ShownPath, 0)); strings.Join(headings, ",") != "### a.py:1,### a.py:22 line 21" {
+	if headings := hunkHeadings(FileDiffDocument(a, diff, session.ShownPath, 0, "")); strings.Join(headings, ",") != "### a.py:1,### a.py:22 line 21" {
 		t.Fatalf("hunk headings = %v", headings)
 	}
 	reviewed, ok := WithHunkApplied(BaseContent(a), diff, 0)
@@ -40,7 +40,7 @@ func TestReviewingOneHunkLeavesOnlyTheOtherHunksToReview(t *testing.T) {
 	if !strings.Contains(diff, "+late change") || strings.Contains(diff, "early change") {
 		t.Errorf("diff since the review = %q", diff)
 	}
-	if headings := hunkHeadings(FileDiffDocument(a, diff, session.ShownPath, 0)); strings.Join(headings, ",") != "### a.py:22 line 21" {
+	if headings := hunkHeadings(FileDiffDocument(a, diff, session.ShownPath, 0, "")); strings.Join(headings, ",") != "### a.py:22 line 21" {
 		t.Errorf("hunk headings = %v", headings)
 	}
 	reviewed, _ = WithHunkApplied(BaseContent(a), diff, 0)

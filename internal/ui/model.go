@@ -88,10 +88,12 @@ type Model struct {
 	// Whether ↑ from the first line moved the selection up to the tabs, where ←→ pick one.
 	tabsFocused   bool
 	commandChoice int
-	textBox       *TextBox
-	opener        string
-	pressedLink   *pressedLink
-	pendingBell   bool
+	// The revisions /base or /source offers in the menu, nil when neither is picking one.
+	revisionPicker *revisionPicker
+	textBox        *TextBox
+	opener         string
+	pressedLink    *pressedLink
+	pendingBell    bool
 	// The clock the pane goes by, time.Now but in tests, which move it on.
 	now      func() time.Time
 	quitting bool

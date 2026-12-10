@@ -14,7 +14,6 @@ import (
 	"pitwall/internal/changes"
 	"pitwall/internal/later"
 	"pitwall/internal/plans"
-	"pitwall/internal/state"
 	"pitwall/internal/status"
 )
 
@@ -42,6 +41,13 @@ func (m *Model) press(key Key) {
 	case key.Is("ctrl+t") && m.claudeWaiting() && tab != "Claude":
 		m.setTab("Claude")
 	case leavingTabs:
+	case m.revisionPicker != nil && key.IsEnter():
+		m.pickRevision()
+	case m.revisionPicker != nil && key.Is("ctrl+r"):
+		m.swapRange()
+	case m.revisionPicker != nil && key.Is("esc"):
+		m.revisionPicker = nil
+		m.line.Set("", 0)
 	case m.textBox != nil && m.textBox.Title == HistoryBoxTitle && len(key.Text) == 1 && key.Text >= "1" && key.Text <= "9" && int(key.Text[0]-'0') <= len(recent):
 		// A request picked from the history box goes on the line, to edit or send.
 		picked := recent[key.Text[0]-'1']
@@ -629,21 +635,35 @@ func (m *Model) run(command string) {
 		m.fileListFocused = false
 	case "/scope":
 		next := changes.Scopes[(slices.Index(changes.Scopes, m.changesScope)+1)%len(changes.Scopes)]
-		if fields := strings.Fields(m.line.Draft); len(fields) > 1 && slices.Contains(changes.Scopes, changes.Scope(fields[1])) {
+		fields := strings.Fields(m.line.Draft)
+		if len(fields) > 1 && slices.Contains(changes.Scopes, changes.Scope(fields[1])) {
 			next = changes.Scope(fields[1])
+		}
+		if next == changes.ScopeBranch && len(fields) > 1 {
+			// /scope branch diffs from the merge base, /scope branch exact from the base itself, and /scope branch default goes back to the defaults.
+			option := strings.Join(fields[2:], " ")
+			m.changeRange(func(r *changes.ChosenRange) {
+				if option == "default" {
+					*r = changes.ChosenRange{}
+				}
+				r.Exact = option == "exact"
+			})
 		}
 		m.changesScope = next
 		m.showScopeFromTheTop()
-	case "/base":
-		baseFile := state.WithSuffix(m.path, ".base")
+	case "/base", "/source":
+		rangeSide := strings.TrimPrefix(command, "/")
 		if fields := strings.Fields(m.line.Draft); len(fields) > 1 {
-			os.WriteFile(baseFile, []byte(fields[1]+"\n"), 0o644)
+			m.changeRange(func(r *changes.ChosenRange) {
+				if rangeSide == "base" {
+					r.Base = fields[1]
+				} else {
+					r.Source = fields[1]
+				}
+			})
 		} else {
-			os.Remove(baseFile)
+			m.openRevisionPicker(rangeSide)
 		}
-		m.changes.MarkStale()
-		m.changesScope = changes.ScopeBranch
-		m.showScopeFromTheTop()
 	case "/review-in-status":
 		m.reviewInStatus = !m.reviewInStatus
 	case "/centre":

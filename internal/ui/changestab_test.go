@@ -397,16 +397,55 @@ func TestTheBranchScopeFallsBackToMasterAndSlashBasePicksAnotherRef(t *testing.T
 	p.WaitFor(contains("No main in repo"))
 	p.Type("/base HEAD")
 	p.Press("Enter")
-	p.WaitFor(showsButNot([]string{"Since HEAD · 2 files · +1 −0", "+three"}, "+two"))
-	if base := p.Read(p.SessionFile(".base")); base != "HEAD\n" {
-		t.Fatalf("the base file holds %q", base)
+	p.WaitFor(showsButNot([]string{"HEAD..working-copy · 2 files · +1 −0", "+three"}, "+two"))
+	if ranges := p.Read(p.SessionFile(".ranges")); !strings.Contains(ranges, `"base": "HEAD"`) {
+		t.Fatalf("the ranges file holds %q", ranges)
 	}
-	p.Type("/base")
+	p.Type("/scope branch default")
 	p.Press("Enter")
 	p.WaitFor(contains("Since master"))
-	if exists(p.SessionFile(".base")) {
-		t.Fatal("/base alone kept the base file")
+	if ranges := p.Read(p.SessionFile(".ranges")); strings.TrimSpace(ranges) != "{}" {
+		t.Fatalf("/scope branch default kept %q", ranges)
 	}
+}
+
+func TestBaseAndSourcePickARevisionFromAMenuAndCtrlRSwapsThem(t *testing.T) {
+	p := newParallelTestPane(t)
+	p.WriteSteps(2, "")
+	repo, _ := p.sessionWithChanges("Add the parser")
+	git(t, repo, "branch", "feature")
+	git(t, repo, "reset", "-q", "--soft", "HEAD~1")
+	git(t, repo, "tag", "v0")
+	p.Open()
+	p.Press("C-t", "C-t")
+	p.WaitFor(contains("Since review"))
+	p.Type("/scope branch")
+	p.Press("Enter")
+	p.WaitFor(contains("Since master"))
+	// The menu offers the branches, then the tags, then the recent commits.
+	p.Type("/base")
+	p.Press("Enter")
+	p.WaitFor(contains("❯ feature", "master", "v0", "tag", "Before the session"))
+	p.Type("v")
+	p.Press("Enter")
+	p.WaitFor(contains("v0..working-copy · 2 files"))
+	// A click on the source picks another.
+	rows := strings.Split(p.WaitFor(contains("v0..working-copy")), "\n")
+	p.Click(strings.Index(rows[1], "working"), 1)
+	p.WaitFor(contains("working-copy", "the files as they are on disk"))
+	p.Type("feature")
+	p.Press("Enter")
+	p.WaitFor(showsButNot([]string{"v0..feature · 1 file", "+two"}, "+three"))
+	// A revision typed that the menu doesn't offer is taken as typed; Ctrl+R in the menu swaps the two ends.
+	p.Type("/source")
+	p.Press("Enter")
+	p.Type("HEAD~0")
+	p.Press("Enter")
+	p.WaitFor(contains("v0..HEAD~0 · 0 files"))
+	p.Type("/source")
+	p.Press("Enter")
+	p.Press("C-r")
+	p.WaitFor(contains("HEAD~0..v0 · 0 files"))
 }
 
 // clickTheArrow clicks the ◀ that shows the hidden file list.

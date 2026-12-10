@@ -309,34 +309,65 @@ func isDigits(text string) bool {
 	return text != "" && strings.Trim(text, "0123456789") == ""
 }
 
-func baseRefs(branchBases map[string]BranchBase) []string {
+func baseRefs(branchRanges map[string]BranchRange) []string {
 	var refs []string
-	for _, base := range branchBases {
-		if base.MergeBase != "" && !slices.Contains(refs, base.Ref) {
-			refs = append(refs, base.Ref)
+	for _, branchRange := range branchRanges {
+		if branchRange.BaseCommit != "" && !slices.Contains(refs, branchRange.BaseRef) {
+			refs = append(refs, branchRange.BaseRef)
 		}
 	}
 	slices.Sort(refs)
 	return refs
 }
 
-// BranchScopeTitle is what the Branch scope compares with, "Since main", and each repo that lacks
-// its base.
-func BranchScopeTitle(branchBases map[string]BranchBase) string {
+// CommitRangeName is the base and source a chosen range compares, as a comment names them: main..feature-x,
+// with exact when it diffs from the base itself; "" for a range left at the defaults.
+func (b BranchRange) CommitRangeName() string {
+	if !b.Chosen {
+		return ""
+	}
+	source := b.Source
+	if source == "" {
+		source = WorkingCopy
+	}
+	name := b.BaseRef + ".." + source
+	if b.Exact {
+		name += " exact"
+	}
+	return name
+}
+
+// BranchScopeTitle is what the Branch scope compares: "Since main" with the defaults, each chosen
+// range, main..feature-x, and each repo that lacks its base.
+func BranchScopeTitle(branchRanges map[string]BranchRange) string {
 	var parts []string
-	if refs := baseRefs(branchBases); len(refs) > 0 {
+	defaults := map[string]BranchRange{}
+	for root, branchRange := range branchRanges {
+		if !branchRange.Chosen {
+			defaults[root] = branchRange
+		}
+	}
+	if refs := baseRefs(defaults); len(refs) > 0 {
 		parts = append(parts, "Since "+strings.Join(refs, ", "))
 	}
-	for _, root := range slices.SortedFunc(maps.Keys(branchBases), comparePaths) {
-		if base := branchBases[root]; base.MergeBase == "" {
-			parts = append(parts, "No "+base.Ref+" in "+filepath.Base(root))
+	var ranges []string
+	for _, branchRange := range branchRanges {
+		if branchRange.BaseCommit != "" && branchRange.Chosen && !slices.Contains(ranges, branchRange.CommitRangeName()) {
+			ranges = append(ranges, branchRange.CommitRangeName())
+		}
+	}
+	slices.Sort(ranges)
+	parts = append(parts, ranges...)
+	for _, root := range slices.SortedFunc(maps.Keys(branchRanges), comparePaths) {
+		if branchRange := branchRanges[root]; branchRange.BaseCommit == "" {
+			parts = append(parts, "No "+branchRange.MissingRevision+" in "+filepath.Base(root))
 		}
 	}
 	return strings.Join(parts, " · ")
 }
 
 // EmptyScopeText is what the Changes tab shows in place of a diff when the scope has no file.
-func EmptyScopeText(scope Scope, allReviewed bool, branchBases map[string]BranchBase) string {
+func EmptyScopeText(scope Scope, allReviewed bool, branchRanges map[string]BranchRange) string {
 	switch {
 	case allReviewed:
 		return "Everything is reviewed."
@@ -345,7 +376,7 @@ func EmptyScopeText(scope Scope, allReviewed bool, branchBases map[string]Branch
 	case scope == ScopeUncommitted:
 		return "Nothing uncommitted."
 	}
-	if refs := baseRefs(branchBases); len(refs) > 0 {
+	if refs := baseRefs(branchRanges); len(refs) > 0 {
 		return "Nothing differs from " + strings.Join(refs, ", ") + "."
 	}
 	return "No repo has a base to compare with; /base names one."

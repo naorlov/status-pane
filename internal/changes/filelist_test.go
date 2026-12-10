@@ -141,7 +141,7 @@ func TestTheHeaderLineSaysWhatIsShownAndHowToLeave(t *testing.T) {
 }
 
 func TestEmptyScopeTextAndBranchScopeTitle(t *testing.T) {
-	bases := map[string]BranchBase{"/w/repo": {"main", "x"}, "/w/a-b": {"master", ""}, "/w/a/b": {"main", ""}, "/w/c": {"dev", "y"}}
+	bases := map[string]BranchRange{"/w/repo": {BaseRef: "main", BaseCommit: "x"}, "/w/a-b": {MissingRevision: "master"}, "/w/a/b": {MissingRevision: "main"}, "/w/c": {BaseRef: "dev", BaseCommit: "y"}}
 	if got := BranchScopeTitle(bases); got != "Since dev, main · No main in b · No master in a-b" {
 		t.Errorf("title = %q", got)
 	}
@@ -157,7 +157,7 @@ func TestEmptyScopeTextAndBranchScopeTitle(t *testing.T) {
 	if got := EmptyScopeText(ScopeSinceReview, true, nil); got != "Everything is reviewed." {
 		t.Errorf("all reviewed: %q", got)
 	}
-	if got := EmptyScopeText(ScopeBranch, false, map[string]BranchBase{"/w/a": {"main", ""}}); got != "No repo has a base to compare with; /base names one." {
+	if got := EmptyScopeText(ScopeBranch, false, map[string]BranchRange{"/w/a": {MissingRevision: "main"}}); got != "No repo has a base to compare with; /base names one." {
 		t.Errorf("no base: %q", got)
 	}
 	if NoChangesText("Kimi") != "No changes in this session yet: none in its working directory's repo or a repo Kimi edited a file in." {

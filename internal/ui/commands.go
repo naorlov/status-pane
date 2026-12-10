@@ -98,7 +98,9 @@ func SlashCommands(c CommandContext) []Command {
 	}
 	if c.ChangesShown {
 		found = append(found, Command{"/scope", "Show the changes since review, the uncommitted ones, the commits or the branch: /scope branch"},
-			Command{"/base", "Compare the branch with a ref, or with main again: /base v1.2"}, Command{"/review-all", "Mark every file shown reviewed"},
+			Command{"/base", "Pick what the branch is compared with, or name it: /base v1.2"},
+			Command{"/source", "Pick what is compared with the base (the working copy by default), or name it: /source feature-x"},
+			Command{"/review-all", "Mark every file shown reviewed"},
 			Command{"/split", "Show the file list beside the diff, or the diff alone"}, Command{"/side-by-side", "Show the old lines beside the new, or one under the other"})
 		if c.FileShown {
 			found = append(found, Command{"/hide-repo", "Leave the repo of the file shown out of the session's changes; Ctrl+X in the file list"})

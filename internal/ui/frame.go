@@ -62,11 +62,14 @@ type frame struct {
 	headerRows    int
 	bodyHeight    int
 	tabSpans      []tabSpan
-	commands      []Command
-	context       CommandContext
-	selecting     bool
-	queued        []string
-	links         []shownLink
+	// Where the Branch scope's range is in the header's second row: from start, the source from
+	// sourceStart, 0 when the title names no source, to end.
+	rangeTitle struct{ start, sourceStart, end int }
+	commands   []Command
+	context    CommandContext
+	selecting  bool
+	queued     []string
+	links      []shownLink
 	// The first row under the body.
 	bodyBottom int
 
@@ -875,7 +878,9 @@ func (m *Model) render() {
 		PauseState: pauseState, NotifyLevel: m.notifyLevel, AgentName: agentName,
 		HasClaude: m.claude != nil, ClaudeShown: tab == "Claude", FileShown: f.shownFile != nil, HiddenRepoCount: f.hiddenRepoCount,
 	}
-	if commandPrefixPattern.MatchString(m.line.Draft) {
+	if m.revisionPicker != nil {
+		f.commands = m.revisionPicker.matching(m.line.Draft)
+	} else if commandPrefixPattern.MatchString(m.line.Draft) {
 		for _, command := range SlashCommands(f.context) {
 			if strings.HasPrefix(command.Name, m.line.Draft) {
 				f.commands = append(f.commands, command)

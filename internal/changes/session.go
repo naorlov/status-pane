@@ -21,11 +21,19 @@ import (
 // A transcript record's working directory, found without parsing the record.
 var cwdFieldPattern = regexp.MustCompile(`"cwd":\s*"((?:[^"\\]|\\.)*)"`)
 
-// BranchBase is what the Branch scope compares a repo with: a ref, and the commit HEAD forked from
-// it at, "" when the repo lacks the ref.
-type BranchBase struct {
-	Ref       string
-	MergeBase string
+// BranchRange is what the Branch scope compares in a repo: from the commit its source forked from
+// BaseRef at, or BaseRef itself when Exact, to the source; BaseCommit is "" when the repo lacks the
+// base or the source, MissingRevision naming the one it lacks.
+type BranchRange struct {
+	BaseRef         string
+	BaseCommit      string
+	MissingRevision string
+	// The source as /source named it, and its commit; both "" for the working copy.
+	Source       string
+	SourceCommit string
+	Exact        bool
+	// Whether the repo's range was chosen, by /base, /source or /scope branch exact, rather than the defaults.
+	Chosen bool
 }
 
 // Snapshot is what a Session's last read found.
@@ -33,11 +41,9 @@ type Snapshot struct {
 	Repos []RepoChanges
 	// Each repo's starting commit, by its root, as kept in <session id>.repos.
 	StartCommits map[string]string
-	// Each repo's base for the Branch scope, by its root.
-	BranchBases map[string]BranchBase
-	// The ref /base set, kept in <session id>.base; "" for each repo's main branch.
-	BaseRef  string
-	FirstCwd string
+	// Each repo's range for the Branch scope, by its root.
+	BranchRanges map[string]BranchRange
+	FirstCwd     string
 	// Where the session works now, which a Claude Code session can move from its first directory; the Later tab follows it.
 	LatestCwd string
 	// Of the repos hidden in <session id>.hidden-repos, those the session touched; the others are left out.
@@ -161,7 +167,7 @@ const fullReadInterval = 30 * time.Second
 func fingerprint(statusFile string, firstTouchByRoot map[string]string, touchedFileCount int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d files touched\n", touchedFileCount)
-	for _, suffix := range []string{".reviewed", ".base", ".repos"} {
+	for _, suffix := range []string{".reviewed", ".ranges", ".range-reviewed", ".repos"} {
 		if info, err := os.Stat(withSuffix(statusFile, suffix)); err == nil {
 			fmt.Fprintf(&b, "%s %d %d\n", suffix, info.ModTime().UnixNano(), info.Size())
 		}
@@ -207,21 +213,36 @@ func gitStatusPaths(gitStatus string) []string {
 	return paths
 }
 
-func branchBaseOf(root, baseRef string) BranchBase {
-	candidates := []string{baseRef}
-	if baseRef == "" {
+func branchRangeOf(root string, chosen ChosenRange) BranchRange {
+	candidates := []string{chosen.Base}
+	if chosen.Base == "" {
 		remoteDefault := strings.TrimSpace(Git(root, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"))
 		candidates = append(slices.Clone(DefaultBaseBranches), remoteDefault)
 	}
-	for _, ref := range candidates {
-		if ref == "" {
-			continue
+	branchRange := BranchRange{BaseRef: candidates[0], Source: chosen.Source, Exact: chosen.Exact, Chosen: chosen != (ChosenRange{})}
+	source := "HEAD"
+	if chosen.Source != "" {
+		if branchRange.SourceCommit = resolveRevision(root, chosen.Source); branchRange.SourceCommit == "" {
+			branchRange.MissingRevision = chosen.Source
+			return branchRange
 		}
-		if mergeBase := strings.TrimSpace(Git(root, "merge-base", ref, "HEAD")); mergeBase != "" {
-			return BranchBase{ref, mergeBase}
+		source = branchRange.SourceCommit
+	}
+	for _, ref := range candidates {
+		commit := ""
+		if ref != "" {
+			commit = resolveRevision(root, ref)
+		}
+		if commit != "" && !chosen.Exact {
+			commit = strings.TrimSpace(Git(root, "merge-base", commit, source))
+		}
+		if commit != "" {
+			branchRange.BaseRef, branchRange.BaseCommit = ref, commit
+			return branchRange
 		}
 	}
-	return BranchBase{Ref: candidates[0]}
+	branchRange.MissingRevision = candidates[0]
+	return branchRange
 }
 
 // withNewFiles is changed and the new files of uncommitted it lacks.
@@ -501,12 +522,9 @@ func (s *Session) Read(statusFile string, now time.Time) []RepoChanges {
 	if added {
 		writeJSON(reposFile, starts)
 	}
-	baseRef := ""
-	if text, err := os.ReadFile(withSuffix(statusFile, ".base")); err == nil {
-		baseRef = strip(string(text))
-	}
+	ranges, rangeReviews := ReadChosenRanges(statusFile), CommitRangeReviews(statusFile)
 	var repos []RepoChanges
-	branchBases := map[string]BranchBase{}
+	branchRanges := map[string]BranchRange{}
 	for _, root := range slices.SortedFunc(maps.Keys(firstTouchByRoot), comparePaths) {
 		uncommitted := numstatFiles(Git(root, "diff", "--numstat", "--no-renames", "HEAD"))
 		// Of the untracked files, only the session's own: others are often build output or scratch files.
@@ -525,17 +543,20 @@ func (s *Session) Read(statusFile string, now time.Time) []RepoChanges {
 			}
 		}
 		reviewed := ReviewedVersions(statusFile)
-		branchBases[root] = branchBaseOf(root, baseRef)
+		branchRanges[root] = branchRangeOf(root, ranges[root])
 		var branchFiles []*ScopedFile
-		if mergeBase := branchBases[root].MergeBase; mergeBase != "" {
-			branchFiles = readBranchFiles(root, mergeBase, uncommitted, reviewed)
+		switch branchRange := branchRanges[root]; {
+		case branchRange.BaseCommit != "" && branchRange.SourceCommit != "":
+			branchFiles = readCommitRangeFiles(root, branchRange.BaseCommit, branchRange.SourceCommit, rangeReviews)
+		case branchRange.BaseCommit != "":
+			branchFiles = readBranchFiles(root, branchRange.BaseCommit, uncommitted, reviewed)
 		}
 		if len(uncommitted) > 0 || len(commits) > 0 || len(branchFiles) > 0 {
 			repos = append(repos, RepoChanges{root, uncommitted, commits, readFilesSinceReview(root, start, uncommitted, reviewed), branchFiles})
 		}
 	}
 	s.update(func(snapshot *Snapshot) {
-		snapshot.Repos, snapshot.BranchBases, snapshot.StartCommits, snapshot.BaseRef, snapshot.HasRead = repos, branchBases, starts, baseRef, true
+		snapshot.Repos, snapshot.BranchRanges, snapshot.StartCommits, snapshot.HasRead = repos, branchRanges, starts, true
 		snapshot.HiddenRepos = hidden
 		snapshot.Generation++
 	})

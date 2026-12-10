@@ -41,8 +41,8 @@ func TestASessionsChangesAreItsUncommittedFilesItsCommitsAndWhatChangedSinceItSt
 	if !snapshot.HasRead || snapshot.Generation != 1 || snapshot.FirstCwd != repo.root || snapshot.LatestCwd != repo.root || snapshot.StartCommits[repo.root] != start {
 		t.Errorf("snapshot = %+v", snapshot)
 	}
-	if snapshot.BranchBases[repo.root] != (BranchBase{"main", repo.head()}) {
-		t.Errorf("branch base = %+v", snapshot.BranchBases[repo.root])
+	if snapshot.BranchRanges[repo.root] != (BranchRange{BaseRef: "main", BaseCommit: repo.head()}) {
+		t.Errorf("branch base = %+v", snapshot.BranchRanges[repo.root])
 	}
 
 	// Read again within the second, it reads nothing.
@@ -260,7 +260,7 @@ func TestReviewedFilesShowOnlyWhatChangedSinceTheirReview(t *testing.T) {
 	if !parser.Reviewed || !parser.EverReviewed || parser.Added != "0" || parser.Removed != "0" || parser.Base != blobs[parser.Key()] {
 		t.Errorf("reviewed parser.py = %+v", *parser)
 	}
-	if document := FileDiffDocument(parser, FileDiff(parser, ScopeSinceReview), session.ShownPath, 0); !strings.HasSuffix(document.Text, "No changes since your review.") {
+	if document := FileDiffDocument(parser, FileDiff(parser, ScopeSinceReview), session.ShownPath, 0, ""); !strings.HasSuffix(document.Text, "No changes since your review.") {
 		t.Errorf("document = %q", document.Text)
 	}
 
@@ -280,7 +280,7 @@ func TestReviewedFilesShowOnlyWhatChangedSinceTheirReview(t *testing.T) {
 	}
 }
 
-func TestTheBranchScopeFallsBackToMasterAndBaseNamesAnotherRef(t *testing.T) {
+func TestTheBranchScopeFallsBackToMasterAndAChosenBaseNamesAnotherRef(t *testing.T) {
 	f := newFixture(t)
 	repo, _, _ := sessionWithChanges(t, f, "Add the parser")
 	repo.git("checkout", "-q", "-b", "feature")
@@ -296,7 +296,7 @@ func TestTheBranchScopeFallsBackToMasterAndBaseNamesAnotherRef(t *testing.T) {
 		if len(repos) > 0 {
 			files = FilesInScope(repos, ScopeBranch)
 		}
-		return HeaderLine(ScopeBranch, files, 1, 0, nil, BranchScopeTitle(snapshot.BranchBases)), files
+		return HeaderLine(ScopeBranch, files, 1, 0, nil, BranchScopeTitle(snapshot.BranchRanges)), files
 	}
 	// A line committed in the session and one not yet, and the new file, whose lines aren't counted.
 	line, files := branchTitle(0)
@@ -306,24 +306,30 @@ func TestTheBranchScopeFallsBackToMasterAndBaseNamesAnotherRef(t *testing.T) {
 	if diff := FileDiff(fileNamed(t, files, "parser.py"), ScopeBranch); !strings.Contains(diff, "+two") || !strings.Contains(diff, "+three") {
 		t.Errorf("branch diff = %q", diff)
 	}
-	writeFile(t, withSuffix(f.statusFile, ".base"), "main\n")
+	chooseBase := func(base string) {
+		t.Helper()
+		if err := ChangeChosenRange(f.statusFile, repo.root, func(r *ChosenRange) { r.Base = base }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	chooseBase("main")
 	if line, _ := branchTitle(time.Second); !strings.HasPrefix(line, "No main in repo · 0 files") {
 		t.Errorf("status line = %q", line)
 	}
-	if text := EmptyScopeText(ScopeBranch, false, session.Snapshot().BranchBases); text != "No repo has a base to compare with; /base names one." {
+	if text := EmptyScopeText(ScopeBranch, false, session.Snapshot().BranchRanges); text != "No repo has a base to compare with; /base names one." {
 		t.Errorf("empty scope text = %q", text)
 	}
-	writeFile(t, withSuffix(f.statusFile, ".base"), "HEAD\n")
+	chooseBase("HEAD")
 	line, files = branchTitle(2 * time.Second)
-	if line != "Since HEAD · 2 files ·"+Glue+"+1"+Glue+"−0 · Esc back to the status" || session.Snapshot().BaseRef != "HEAD" {
+	if line != "HEAD..working-copy · 2 files ·"+Glue+"+1"+Glue+"−0 · Esc back to the status" {
 		t.Errorf("status line = %q", line)
 	}
 	if diff := FileDiff(fileNamed(t, files, "parser.py"), ScopeBranch); strings.Contains(diff, "+two") || !strings.Contains(diff, "+three") {
 		t.Errorf("branch diff = %q", diff)
 	}
-	os.Remove(withSuffix(f.statusFile, ".base"))
-	if line, _ := branchTitle(3 * time.Second); !strings.HasPrefix(line, "Since master") {
-		t.Errorf("status line = %q", line)
+	chooseBase("")
+	if line, _ := branchTitle(3 * time.Second); !strings.HasPrefix(line, "Since master") || len(ReadChosenRanges(f.statusFile)) != 0 {
+		t.Errorf("status line = %q, ranges %v", line, ReadChosenRanges(f.statusFile))
 	}
 }
 
@@ -334,7 +340,7 @@ func TestTheBranchScopeComparesWithMainFirst(t *testing.T) {
 	repo.git("checkout", "-q", "-b", "feature")
 	session := NewSession("test", false, f.dirs)
 	session.Read(f.statusFile, time.Now())
-	if title := BranchScopeTitle(session.Snapshot().BranchBases); title != "Since main" {
+	if title := BranchScopeTitle(session.Snapshot().BranchRanges); title != "Since main" {
 		t.Errorf("title = %q", title)
 	}
 }

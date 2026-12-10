@@ -114,6 +114,15 @@ func (m *Model) mouse(msg tea.MouseMsg) {
 		}
 	}
 	row, column := mouse.Y-f.headerRows, mouse.X
+	if title := f.rangeTitle; m.tab == "Changes" && mouse.Y == 1 && title.start <= column && column < title.end {
+		// A click on the base or the source in the header picks another, as /base and /source do.
+		if title.sourceStart > 0 && column >= title.sourceStart {
+			m.openRevisionPicker("source")
+		} else {
+			m.openRevisionPicker("base")
+		}
+		return
+	}
 	switch {
 	case f.listArrowShown && row == 0 && column == 0 && changes.ChangesListWidth(UsableWidth(m.width), new(true)) == 0:
 		// Too narrow for the list beside: the ◀ shows it in place, as ← does.

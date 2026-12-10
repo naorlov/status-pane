@@ -324,7 +324,7 @@ func addSideBySideHunks(text []string, lines *ChangeLines, rows []string, path, 
 
 // FileDiffDocument is one file's diff as Markdown for the plan renderer: its path as the title,
 // then its hunks, old beside new unless halfWidth is 0.
-func FileDiffDocument(file *ScopedFile, diff string, shownPath func(string) string, halfWidth int) Document {
+func FileDiffDocument(file *ScopedFile, diff string, shownPath func(string) string, halfWidth int, rangeName string) Document {
 	reference := "@file " + shownPath(filepath.Join(file.Root, file.Path))
 	title := "# " + file.Path
 	text := []string{title, ""}
@@ -342,7 +342,26 @@ func FileDiffDocument(file *ScopedFile, diff string, shownPath func(string) stri
 			text = append(text, "No changes to show.")
 		}
 	}
+	if rangeName != "" {
+		lines = withCommitRangeInReferences(lines, reference, rangeName)
+	}
 	return Document{strings.Join(text, "\n"), lines}
+}
+
+var lineNumberPattern = regexp.MustCompile(`^:\d+(?: \(old\))?`)
+
+// withCommitRangeInReferences is lines with the range their diff compares named after the place in the file of
+// each that has one, as (old) is: @file path:12 (main..feature-x) ("line").
+func withCommitRangeInReferences(lines ChangeLines, fileReference, rangeName string) ChangeLines {
+	var named ChangeLines
+	for key, line := range lines.All() {
+		rest, ok := strings.CutPrefix(line.Reference, fileReference)
+		if where := lineNumberPattern.FindString(rest); ok && where != "" {
+			line.Reference = fileReference + where + " (" + rangeName + ")" + rest[len(where):]
+		}
+		named.Add(key.Heading, key.Item, line)
+	}
+	return named
 }
 
 // SelectedChangeLine is what the selected line of the changes view is, found by its heading, its
@@ -363,8 +382,8 @@ func SelectedChangeLine(lines ChangeLines, planItems []string, headingOf []int, 
 }
 
 var (
-	lineReferencePattern  = regexp.MustCompile(`^(.*?):(\d+(?: \(old\))?) (\(".*"\))$`)
-	rangeReferencePattern = regexp.MustCompile(`^(@\S+ \S+:\d+(?: \(old\))?)-\d+(?: \(old\))? \(`)
+	lineReferencePattern  = regexp.MustCompile(`^(.*?):(\d+(?: \(old\))?)((?: \([^()"]*\.\.[^()"]*\))?) (\(".*"\))$`)
+	rangeReferencePattern = regexp.MustCompile(`^(@\S+ \S+:\d+(?: \(old\))?)-\d+(?: \(old\))?( \([^()"]*\.\.[^()"]*\))? \(`)
 )
 
 // RangeReference names the diff lines from first to last, references of two lines of one file, as
@@ -372,16 +391,16 @@ var (
 // ok is false when they aren't lines of one file.
 func RangeReference(first, last string) (string, bool) {
 	from, to := lineReferencePattern.FindStringSubmatch(first), lineReferencePattern.FindStringSubmatch(last)
-	if from == nil || to == nil || from[1] != to[1] {
+	if from == nil || to == nil || from[1] != to[1] || from[3] != to[3] {
 		return "", false
 	}
-	return from[1] + ":" + from[2] + "-" + to[2] + " " + from[3], true
+	return from[1] + ":" + from[2] + "-" + to[2] + from[3] + " " + from[4], true
 }
 
 // CutRangeToFirstLine is the request with a range of lines it starts with, as RangeReference names
 // it, cut to its first line.
 func CutRangeToFirstLine(request string) string {
-	return rangeReferencePattern.ReplaceAllString(request, "$1 (")
+	return rangeReferencePattern.ReplaceAllString(request, "$1$2 (")
 }
 
 // ChangeReferenceOf is the longest of references the request starts with; ok is false for none.

@@ -111,6 +111,9 @@ func isBlob(root, object string) bool {
 // on disk.
 func FileDiff(file *ScopedFile, scope Scope) string {
 	root, path := file.Root, file.Path
+	if file.Source != "" {
+		return gitVerbatim(root, "diff", file.Base, file.Source, "--", path)
+	}
 	if scope == ScopeUncommitted && !file.isNew() {
 		return gitVerbatim(root, "diff", "HEAD", "--", path)
 	}

@@ -80,7 +80,7 @@ func TestAFileDiffDocumentNamesTheLineACommentIsOn(t *testing.T) {
 	file := &ScopedFile{Root: "/r", Path: "doc.md"}
 	diff := "diff --git a/doc.md b/doc.md\n--- a/doc.md\n+++ b/doc.md\n@@ -4,6 +4,6 @@ Title\n intro\n ```\n-old \"quoted\" line\n+new line\n ```\n \n+```\n"
 	shown := func(path string) string { return strings.TrimPrefix(path, "/r/") }
-	document := FileDiffDocument(file, diff, shown, 0)
+	document := FileDiffDocument(file, diff, shown, 0, "")
 	want := "# doc.md\n\n### doc.md:4 Title\n```\n intro\n\u200b ```\n-old \"quoted\" line\n+new line\n\u200b ```\n \n+```\n```\n"
 	if document.Text != want {
 		t.Errorf("document =\n%q\nwant\n%q", document.Text, want)
@@ -104,12 +104,12 @@ func TestAFileDiffDocumentNamesTheLineACommentIsOn(t *testing.T) {
 		t.Errorf("%d lines; the blank context line takes no comment", document.Lines.Len())
 	}
 
-	empty := FileDiffDocument(file, "", shown, 0)
+	empty := FileDiffDocument(file, "", shown, 0, "")
 	if empty.Text != "# doc.md\n\nNo changes to show." {
 		t.Errorf("empty = %q", empty.Text)
 	}
 	file.Reviewed = true
-	if empty := FileDiffDocument(file, "", shown, 12); empty.Text != "# doc.md\n\nNo changes since your review." {
+	if empty := FileDiffDocument(file, "", shown, 12, ""); empty.Text != "# doc.md\n\nNo changes since your review." {
 		t.Errorf("empty and reviewed = %q", empty.Text)
 	}
 }
@@ -133,7 +133,7 @@ func TestASideBySideDiffPairsEachRunOfRemovedLinesWithTheAddedOnesAfterIt(t *tes
 	}
 
 	file := &ScopedFile{Root: "/r", Path: "a.py"}
-	document := FileDiffDocument(file, "@@ -5,2 +5,2 @@ def f():\n-x\n+y\n z\n", func(path string) string { return "a.py" }, 4)
+	document := FileDiffDocument(file, "@@ -5,2 +5,2 @@ def f():\n-x\n+y\n z\n", func(path string) string { return "a.py" }, 4, "")
 	want2 := "# a.py\n\n### a.py:5 def f():\n```\n" + SideBySideMark + "-x   │ +y\n" + SideBySideMark + " z   │  z\n```\n"
 	if document.Text != want2 {
 		t.Errorf("document = %q", document.Text)
@@ -239,7 +239,7 @@ func TestALineStartingLikeADiffHeaderIsPartOfItsHunk(t *testing.T) {
 func TestAFenceOnAContextLineStaysInsideTheSideBySideCodeBlock(t *testing.T) {
 	file := &ScopedFile{Root: "/r", Path: "doc.md"}
 	diff := "@@ -1,4 +1,4 @@\n intro\n ```\n-old\n+new\n ```\n"
-	document := FileDiffDocument(file, diff, func(string) string { return "doc.md" }, 8)
+	document := FileDiffDocument(file, diff, func(string) string { return "doc.md" }, 8, "")
 	var code []string
 	for _, line := range plans.Lines(document.Text, false) {
 		if line.InCode {
@@ -263,10 +263,34 @@ func TestRangeReferenceNamesFirstToLastLineOfOneFile(t *testing.T) {
 	if _, ok := RangeReference(first, `@file b.py:5 ("y = 2")`); ok {
 		t.Fatal("named lines of two files as one range")
 	}
+	got, ok = RangeReference(`@file a.py:3 (main..feature) ("x = 1")`, `@file a.py:5 (old) (main..feature) ("y = 2")`)
+	if want := `@file a.py:3-5 (old) (main..feature) ("x = 1")`; !ok || got != want {
+		t.Fatalf("got %q, %v; want %q", got, ok, want)
+	}
 }
 
 func TestCutRangeToFirstLineKeepsOnlyTheFirstLine(t *testing.T) {
 	if got, want := CutRangeToFirstLine(`@file a.py:3 (old)-5 ("x = 1") why?`), `@file a.py:3 (old) ("x = 1") why?`; got != want {
 		t.Fatalf("cut to %q, want %q", got, want)
+	}
+	if got, want := CutRangeToFirstLine(`@file a.py:3-5 (main..feature) ("x = 1") why?`), `@file a.py:3 (main..feature) ("x = 1") why?`; got != want {
+		t.Fatalf("cut to %q, want %q", got, want)
+	}
+}
+
+func TestLineReferencesNameTheBranchRangeAfterTheLineNumber(t *testing.T) {
+	file := &ScopedFile{Root: "/r", Path: "a.py"}
+	document := FileDiffDocument(file, "@@ -5,2 +5,2 @@ def f():\n-x\n+y\n z\n", func(string) string { return "a.py" }, 0, "main..feature")
+	for item, reference := range map[string]string{
+		"### a.py:5 def f():": "@file a.py:5 (main..feature)",
+		"-x":                  `@file a.py:5 (old) (main..feature) ("x")`,
+		"+y":                  `@file a.py:5 (main..feature) ("y")`,
+	} {
+		if line := lineOf(t, document.Lines, "### a.py:5 def f():", item, 0); line.Reference != reference {
+			t.Errorf("%q's reference = %q, want %q", item, line.Reference, reference)
+		}
+	}
+	if line := lineOf(t, document.Lines, "# a.py", "# a.py", 0); line.Reference != "@file a.py" {
+		t.Errorf("the title's reference = %q", line.Reference)
 	}
 }

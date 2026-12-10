@@ -93,6 +93,8 @@ type ScopedFile struct {
 	Removed string
 	// A commit or blob to diff the file on disk against; "" for a file that is new since then.
 	Base string
+	// The commit to diff the file in Base against, in place of the file on disk; "" for the file on disk.
+	Source string
 	// Whether its version on disk has been reviewed with Ctrl+Y; false once it changes again.
 	Reviewed bool
 	// Whether it was ever reviewed, so a later change can be marked as new since the review.

@@ -78,7 +78,7 @@ func (m *Model) changesDocument(f *frame, snapshot changes.Snapshot, width int) 
 	case !snapshot.HasRead:
 		return changes.Document{Text: "Reading the session's changes…"}
 	case m.changesScope != changes.ScopeCommits && f.shownFile == nil:
-		return changes.Document{Text: changes.EmptyScopeText(m.changesScope, f.allReviewed, snapshot.BranchBases)}
+		return changes.Document{Text: changes.EmptyScopeText(m.changesScope, f.allReviewed, snapshot.BranchRanges)}
 	case m.changesScope != changes.ScopeCommits:
 		// Read again only after the changes are; a file's diff is one git call.
 		// Each half of a side-by-side row: the diff's width, less the gutter, the code indent and the divider.
@@ -89,7 +89,11 @@ func (m *Model) changesDocument(f *frame, snapshot changes.Snapshot, width int) 
 		key := fileDiffKey{m.changesScope, *m.currentFile, snapshot.Generation, halfWidth}
 		if m.fileDiff == nil || m.fileDiff.key != key {
 			diff := changes.FileDiff(f.shownFile, m.changesScope)
-			m.fileDiff = &cachedFileDiff{key, changes.FileDiffDocument(f.shownFile, diff, m.changes.ShownPath, halfWidth)}
+			rangeName := ""
+			if m.changesScope == changes.ScopeBranch {
+				rangeName = snapshot.BranchRanges[f.shownFile.Root].CommitRangeName()
+			}
+			m.fileDiff = &cachedFileDiff{key, changes.FileDiffDocument(f.shownFile, diff, m.changes.ShownPath, halfWidth, rangeName)}
 		}
 		return m.fileDiff.document
 	}
@@ -121,7 +125,13 @@ func (m *Model) changesHeaderLine(f *frame, snapshot changes.Snapshot, commentCo
 	}
 	title := ""
 	if m.changesScope == changes.ScopeBranch {
-		title = changes.BranchScopeTitle(snapshot.BranchBases)
+		title = changes.BranchScopeTitle(snapshot.BranchRanges)
+		if m.openedChange == nil {
+			f.rangeTitle.start, f.rangeTitle.end = LabelGutterWidth, LabelGutterWidth+DisplayWidth(title)
+			if before, _, ok := strings.Cut(title, ".."); ok {
+				f.rangeTitle.sourceStart = LabelGutterWidth + DisplayWidth(before) + len("..")
+			}
+		}
 	}
 	line := changes.HeaderLine(m.changesScope, f.filesInScope, repoCount, commentCount, m.openedChange, title)
 	return []HeaderRow{{{strings.Repeat(" ", LabelGutterWidth) + line, Bold}}}
@@ -230,6 +240,19 @@ func (m *Model) markReviewedNow(versions map[changes.FileKey]string) {
 
 // markFilesReviewed makes the files as they are on disk their last review, shown so before the next read.
 func (m *Model) markFilesReviewed(files []*changes.ScopedFile) {
+	var onDisk, betweenCommits []*changes.ScopedFile
+	for _, file := range files {
+		if file.Source != "" {
+			betweenCommits = append(betweenCommits, file)
+			file.Reviewed, file.EverReviewed = true, true
+		} else {
+			onDisk = append(onDisk, file)
+		}
+	}
+	if len(betweenCommits) > 0 {
+		changes.MarkCommitRangeReviewed(m.path, betweenCommits)
+	}
+	files = onDisk
 	blobs := changes.StoreFileBlobs(files)
 	for _, file := range files {
 		if blob, ok := blobs[file.Key()]; ok {
@@ -347,4 +370,95 @@ func (m *Model) changesReference(f *frame) string {
 		commented, slash = filepath.Join(m.currentDirectory.Root, m.currentDirectory.Path), "/"
 	}
 	return "@file " + m.changes.ShownPath(commented) + slash + " "
+}
+
+// revisionPicker is /base or /source picking a revision for a repo's range, from the menu or as typed.
+type revisionPicker struct {
+	rangeSide string
+	offered   []changes.Revision
+}
+
+// matching is the revisions offered whose name holds what is typed, as menu entries.
+func (p *revisionPicker) matching(typed string) []Command {
+	var found []Command
+	for _, revision := range p.offered {
+		if strings.Contains(strings.ToLower(revision.Name), strings.ToLower(strings.TrimSpace(typed))) {
+			found = append(found, Command{revision.Name, revision.Label})
+		}
+	}
+	return found
+}
+
+// selectedRepoRoot is the repo whose range /base and /source change: the shown file's or directory's, else the first.
+func (m *Model) selectedRepoRoot() string {
+	switch {
+	case m.currentFile != nil:
+		return m.currentFile.Root
+	case m.currentDirectory != nil:
+		return m.currentDirectory.Root
+	}
+	roots := slices.Sorted(maps.Keys(m.changes.Snapshot().BranchRanges))
+	if len(roots) == 0 {
+		return ""
+	}
+	return roots[0]
+}
+
+// changeRange changes the range of the repo shown and shows the Branch scope with it.
+func (m *Model) changeRange(change func(*changes.ChosenRange)) {
+	if root := m.selectedRepoRoot(); root != "" {
+		changes.ChangeChosenRange(m.path, root, change)
+	}
+	m.changes.MarkStale()
+	m.changesScope = changes.ScopeBranch
+	m.showScopeFromTheTop()
+}
+
+// openRevisionPicker offers the repo's revisions for rangeSide, "base" or "source", in the menu.
+func (m *Model) openRevisionPicker(rangeSide string) {
+	root := m.selectedRepoRoot()
+	if root == "" {
+		return
+	}
+	offered := changes.Revisions(root)
+	if rangeSide == "source" {
+		offered = append([]changes.Revision{{Name: changes.WorkingCopy, Label: "the files as they are on disk"}}, offered...)
+	}
+	m.revisionPicker = &revisionPicker{rangeSide, offered}
+	m.line.Set("", 0)
+	m.commandChoice = 0
+}
+
+// pickRevision makes the entry chosen in the menu, else the revision typed, the end of the range picked.
+func (m *Model) pickRevision() {
+	picker, picked := m.revisionPicker, strings.TrimSpace(m.line.Draft)
+	if entries := m.frame.commands; len(entries) > 0 {
+		picked = entries[m.commandChoice].Name
+	}
+	m.revisionPicker = nil
+	m.line.Set("", 0)
+	if picked == "" {
+		return
+	}
+	m.changeRange(func(r *changes.ChosenRange) {
+		if picker.rangeSide == "base" {
+			r.Base = picked
+		} else {
+			r.Source = picked
+		}
+	})
+}
+
+// swapRange swaps the base and the source of the repo shown; the working copy, never a base, swaps as HEAD.
+func (m *Model) swapRange() {
+	m.revisionPicker = nil
+	m.line.Set("", 0)
+	base := m.changes.Snapshot().BranchRanges[m.selectedRepoRoot()].BaseRef
+	m.changeRange(func(r *changes.ChosenRange) {
+		source := r.Source
+		if source == "" {
+			source = "HEAD"
+		}
+		r.Base, r.Source = source, base
+	})
 }
