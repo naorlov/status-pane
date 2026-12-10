@@ -13,12 +13,17 @@ const readingPlan = "# Reading\n\n" +
 
 // widePaneWithPlan is a pane wide enough for the reading column with the list of plans hidden, showing readingPlan.
 func widePaneWithPlan(t *testing.T, width int) (*testPane, []string) {
+	return widePaneShowing(t, width, readingPlan, "After the tables")
+}
+
+// widePaneShowing is widePaneWithPlan with plan in place of readingPlan, once last is shown.
+func widePaneShowing(t *testing.T, width int, plan, waitFor string) (*testPane, []string) {
 	p := newParallelTestPane(t)
 	p.WriteSteps(1, "")
-	p.Write(p.SessionFile(".plan"), readingPlan)
+	p.Write(p.SessionFile(".plan"), plan)
 	p.Open()
 	p.Resize(width, 30)
-	p.WaitFor(contains("After the tables"))
+	p.WaitFor(contains(waitFor))
 	if p.model.frame.left > 0 {
 		p.Press("C-b")
 	}
@@ -124,5 +129,59 @@ func TestAClickInTheLaterTabOnAWidePanePutsTheCaretWhereItClicked(t *testing.T) 
 	p.Click(x, y)
 	if cursorX, cursorY := p.Cursor(); cursorX != x || cursorY != y {
 		t.Fatalf("the caret is at %d,%d, not at the click, %d,%d:\n%s", cursorX, cursorY, x, y, p.Text())
+	}
+}
+
+var codePlan = "# Code\n\n" +
+	"- A list item with a drawing under it:\n\n" +
+	"  ```\n" +
+	"  ┌─ Core ─────┐\n" +
+	"  │ sql, rpc   │\n" +
+	"  └─────┬──────┘\n" +
+	"        │ uses\n" +
+	"  ```\n\n" +
+	"```go\n" +
+	"func readsTheWholeLine() { return \"" + strings.Repeat("a long string literal ", 6) + "\" }\n" +
+	"```\n\n" +
+	"After the code.\n"
+
+func TestOnAWidePaneACodeBlockIsCentredWholeWithItsLinesAligned(t *testing.T) {
+	p, rows := widePaneShowing(t, 200, codePlan, "After the code")
+	top := yOfRowWith(t, rows, "┌─ Core")
+	first, last := firstAndLastColumn(rows[top])
+	// The block's two columns of indent and the list item's two put it two columns right of the middle.
+	if middle := (first - 4 + last) / 2; middle < textMiddle(200)-1 || middle > textMiddle(200)+1 {
+		t.Fatalf("the drawing spans %d to %d, centred on %d, not %d:\n%s", first, last, middle, textMiddle(200), p.Text())
+	}
+	for y, part := range map[int]string{top + 1: "│ sql", top + 2: "└", top + 3: "│ uses"} {
+		want := first
+		if part == "│ uses" {
+			want = first + 6
+		}
+		if x := DisplayWidth(rows[y][:strings.Index(rows[y], part)]); x != want {
+			t.Fatalf("%q starts at %d, not %d, under the drawing's top:\n%s", part, x, want, p.Text())
+		}
+	}
+	y := yOfRowWith(t, rows, "func readsTheWholeLine")
+	if !strings.Contains(rows[y], strings.TrimSpace(strings.Repeat("a long string literal ", 6))) {
+		t.Fatalf("the code line wider than the column is wrapped:\n%s", p.Text())
+	}
+}
+
+func TestOnAPaneNoWiderThanTheColumnACodeBlockStartsRightOfTheGutter(t *testing.T) {
+	width := ReadingWidth + LabelGutterWidth + 1 + (RightMarginWidth - 1)
+	p, rows := widePaneShowing(t, width, codePlan, "After the code")
+	row := rows[yOfRowWith(t, rows, "┌─ Core")]
+	if x := DisplayWidth(row[:strings.Index(row, "┌")]); x != LabelGutterWidth+4 {
+		t.Fatalf("the drawing starts at %d, not right of the gutter:\n%s", x, p.Text())
+	}
+}
+
+func TestAClickOnACentredCodeLineSelectsIt(t *testing.T) {
+	p, rows := widePaneShowing(t, 200, codePlan, "After the code")
+	y := yOfRowWith(t, rows, "│ sql")
+	p.Click(DisplayWidth(rows[y][:strings.Index(rows[y], "sql")]), y)
+	if got := p.SelectedRow(); !strings.Contains(got, "│ sql, rpc   │") {
+		t.Fatalf("the click selected %q:\n%s", got, p.Text())
 	}
 }

@@ -25,7 +25,8 @@ type PlanRenderOptions struct {
 	// paragraph's lines, and its removed and added lines in red and green, the words that changed
 	// in a pair standing out.
 	IsDiff bool
-	// The columns the rows are wrapped to, which a table is laid out to fit; 0 draws a table at its full width.
+	// The columns the rows are wrapped to, which a table and a code block are laid out to fit; 0 draws a
+	// table at its full width.
 	Width int
 	// ChangeMarks, if set, are the lines of a plan changed since the version the user last read, marked in it.
 	ChangeMarks *ChangeMarks
@@ -191,6 +192,25 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 		// A diff's lines are coloured as added and removed instead.
 		codeRows = highlightCodeBlocks(lines)
 	}
+	// A code block is laid out whole, as wide as its widest line, so that a wide pane centres it as one.
+	codeBlockWidths := map[int]int{}
+	for start := 0; !options.IsDiff && options.Width > 0 && start < len(lines); {
+		end := codeBlockEnd(lines, start)
+		if lines[start].InCode {
+			width := 0
+			for index := start; index < end; index++ {
+				shown, _ := plans.StyleLine(lines[index].Text, true)
+				if code, highlighted := codeRows[index]; highlighted {
+					shown = code.text
+				}
+				width = max(width, DisplayWidth(shown))
+			}
+			for index := start; index < end; index++ {
+				codeBlockWidths[index] = min(width, options.Width-1)
+			}
+		}
+		start = end
+	}
 	if options.ChangeMarks != nil {
 		for after, removed := range options.ChangeMarks.RemovedAfter {
 			if options.FoldedChanges[changeFoldKey(rounds.LineChange{Kind: rounds.Removed, AfterLine: after})] {
@@ -330,7 +350,13 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 		folded := line.isHeading && options.FoldedSections[item]
 		row := Row{Text: shown, Attr: attr, PrewrappedRows: tableLines, PrewrappedLinks: tableLinks, ChangeBar: changeBar, Colours: code.colours}
 		if grid != nil {
-			row.TableWidth = DisplayWidth(shown)
+			row.CentredWidth = DisplayWidth(shown)
+		}
+		if width, inBlock := codeBlockWidths[index]; inBlock {
+			// Wrapped to the whole text area, not the reading column, as a table is.
+			indent := strings.Repeat(" ", indentWidth(shown)+2)
+			row.CentredWidth = width
+			row.PrewrappedRows = slices.Clone(wrappedLineCache.Get(wrappedLineKey{text: shown, indent: indent, width: options.Width}, wrapLine).parts)
 		}
 		if grid == nil && !line.InCode {
 			row.Links = findLinkSpans(shown, plans.MarkdownLinks(source))
@@ -364,20 +390,27 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 	return render
 }
 
+// codeBlockEnd is the index after the code block that starts at start, or start+1 when the line is not code:
+// a block is its lines one after another in the source, in one language.
+func codeBlockEnd(lines []plans.Line, start int) int {
+	end := start + 1
+	for lines[start].InCode && end < len(lines) && lines[end].InCode && lines[end].Language == lines[start].Language && lines[end].Start == lines[end-1].End {
+		end++
+	}
+	return end
+}
+
 type codeRow struct {
 	text    string
 	colours []ColourSpan
 }
 
 // highlightCodeBlocks are the lines of code blocks in a language chroma knows, by their index in
-// lines, coloured; a block is its lines one after another in the source.
+// lines, coloured.
 func highlightCodeBlocks(lines []plans.Line) map[int]codeRow {
 	var rows map[int]codeRow
 	for start := 0; start < len(lines); {
-		end := start + 1
-		for lines[start].InCode && end < len(lines) && lines[end].InCode && lines[end].Language == lines[start].Language && lines[end].Start == lines[end-1].End {
-			end++
-		}
+		end := codeBlockEnd(lines, start)
 		if lines[start].InCode && lines[start].Language != "" {
 			texts := make([]string, end-start)
 			for i, line := range lines[start:end] {

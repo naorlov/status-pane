@@ -174,5 +174,5 @@ func (g *tableGrid) border(left, middle, right string) Row {
 	}
 	text := g.indent + left + strings.Join(segments, middle) + right
 	// Laid out already, as the grid is wider than the text's column on a wide pane.
-	return Row{Text: text, Attr: Dim, PrewrappedRows: []string{text}, TableWidth: DisplayWidth(text)}
+	return Row{Text: text, Attr: Dim, PrewrappedRows: []string{text}, CentredWidth: DisplayWidth(text)}
 }

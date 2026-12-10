@@ -20,7 +20,8 @@ const (
 	SideBySideMark    = " "
 	SideBySideDivider = " │ "
 	// ReadingWidth is the most columns a text view's prose is wrapped to: on a wider pane the text keeps
-	// to a column that wide, centred, and a table takes the width it needs, centred on the same middle.
+	// to a column that wide, centred, and a table or a code block takes the width it needs, centred on
+	// the same middle.
 	ReadingWidth = 100
 )
 
@@ -263,8 +264,8 @@ func Draw(screen *Screen, body []Row, bottom []BottomRow, scroll int, headerRows
 		// The row's gutter starts at left, and its text ends before right.
 		left := options.ListWidth + indent
 		right := left + LabelGutterWidth + textWidth
-		if row.TableWidth > 0 && wide {
-			left, right = options.ListWidth+max(bodyWidth-LabelGutterWidth-1-row.TableWidth, 0)/2, width-1
+		if row.CentredWidth > 0 && wide {
+			left, right = options.ListWidth+max(bodyWidth-LabelGutterWidth-1-row.CentredWidth, 0)/2, width-1
 		}
 		gutter := left + LabelGutterWidth
 		// The indent, and the mark of an underlined line, are drawn without the underline: under a
