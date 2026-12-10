@@ -79,6 +79,8 @@ type frame struct {
 	plan               RenderedPlan
 	// Columns left of the body, for the list beside it.
 	left int
+	// The column the body's text starts at, right of the gutter.
+	textLeft int
 
 	// The plan under review the keys act on: the one shown, else the first.
 	planFile                string
@@ -477,6 +479,11 @@ func (m *Model) render() {
 	if tab == "Changes" && m.changesScope != changes.ScopeCommits && m.openedChange == nil || f.planListAvailable {
 		f.left = changes.ChangesListWidth(width, m.splitViewIn(tab))
 	}
+	indent, textWidth := 0, width-f.left-LabelGutterWidth-1
+	if tab != "Changes" {
+		indent, textWidth = readingColumn(width - f.left)
+	}
+	f.textLeft = f.left + indent + LabelGutterWidth
 	f.fileListCoversBody = m.fileListFocused && f.left == 0
 	m.planListFocused = m.planListFocused && f.planListAvailable
 	// Without room beside the plan, the list of plans takes its place while it has the focus.
@@ -496,7 +503,7 @@ func (m *Model) render() {
 		}
 		// Only the status shows the questions, but they keep their numbers, so an @N names the same line in every tab.
 		f.render = RenderStatus(questionsOnly, StatusRenderOptions{
-			Width: width - f.left - LabelGutterWidth, Numbered: f.numbered, RequestLinesByItem: requestLinesByItem, PickedOptions: pickedOptions,
+			Width: textWidth + 1, Numbered: f.numbered, RequestLinesByItem: requestLinesByItem, PickedOptions: pickedOptions,
 		})
 		f.render.Selectable, f.render.SelectableByLine = nil, nil
 		folded := m.foldedSections
@@ -594,7 +601,7 @@ func (m *Model) render() {
 		f.numberedItems = f.plan.NumberedItems
 	} else if m.status != nil {
 		options := StatusRenderOptions{
-			Width: width - LabelGutterWidth, Numbered: f.numbered, RequestLinesByItem: requestLinesByItem, OpenedFolds: m.openedFolds,
+			Width: textWidth + 1, Numbered: f.numbered, RequestLinesByItem: requestLinesByItem, OpenedFolds: m.openedFolds,
 			Durations: m.stepTimes.Durations(*m.status, m.now()), PickedOptions: pickedOptions, Now: m.now(),
 		}
 		if f.selecting && !m.tabsFocused {
@@ -624,10 +631,10 @@ func (m *Model) render() {
 	}
 	endPart()
 	endPart = m.profile.part("wrap")
-	body := Wrapped(lines, width-f.left-LabelGutterWidth, &f.sources)
+	body := Wrapped(lines, textWidth+1, &f.sources)
 	endPart()
 	endPart = m.profile.part("layout")
-	f.editorWidth = max(width-f.left-LabelGutterWidth-1, 8)
+	f.editorWidth = max(textWidth, 8)
 	var layout EditorLayout
 	f.typingInDraft = m.editor != nil && m.editor.HasFocus && !m.planListFocused && !m.tabsFocused
 	if m.editor != nil {
@@ -640,7 +647,7 @@ func (m *Model) render() {
 		}
 	}
 	if m.reviewInStatus && f.document == nil {
-		extra := reviewRows(requests, width-LabelGutterWidth)
+		extra := reviewRows(requests, textWidth+1)
 		body = append(body, extra...)
 		f.sources = append(f.sources, slices.Repeat([]int{-1}, len(extra))...)
 	}
@@ -650,20 +657,20 @@ func (m *Model) render() {
 	typingInline := draftAt >= 0 && !strings.HasPrefix(m.line.Draft, "/")
 	var commentRows []Row
 	var commentBox InputBox
-	commentBoxLeft := 0
+	commentBoxLeft, commentBoxWidth := 0, 0
 	cursorRow, cursorX := -1, 0
 	if draftAt >= 0 {
 		draftIndent := len(body[draftAt].MarginNote)
-		boxWidth := max(width-f.left-LabelGutterWidth-1-draftIndent, 8)
+		commentBoxWidth = max(textWidth-draftIndent, 8)
 		commentBox = m.inputBox(&f, true)
-		commentBoxLeft = f.left + LabelGutterWidth + draftIndent
+		commentBoxLeft = f.textLeft + draftIndent
 		if typingInline {
-			m.line.RowWidth = commentBox.TextWidth(boxWidth)
+			m.line.RowWidth = commentBox.TextWidth(commentBoxWidth)
 		}
 		var boxY, boxX int
 		if m.line.Draft != "" && typingInline {
 			var boxRows []BoxRow
-			boxRows, boxY, boxX = InputBoxRows(commentBox, m.line.Draft, m.line.Cursor, boxWidth, max(height/3, 3))
+			boxRows, boxY, boxX = InputBoxRows(commentBox, m.line.Draft, m.line.Cursor, commentBoxWidth, max(height/3, 3))
 			for i, row := range boxRows {
 				attr := Pair(QueuedColor)
 				if i == 0 || i == len(boxRows)-1 {
@@ -903,7 +910,7 @@ func (m *Model) render() {
 	if f.fileListCoversBody || f.planListCoversBody || tab == "Claude" {
 		drawnBody = nil
 	}
-	options := DrawOptions{ColourCounts: tab == "Changes", ListWidth: f.left, LinkPieces: &pieces}
+	options := DrawOptions{ColourCounts: tab == "Changes", ListWidth: f.left, LinkPieces: &pieces, KeepToReadingColumn: tab != "Changes"}
 	if tab == "Changes" && m.changesScope == changes.ScopeCommits && m.openedChange == nil {
 		options.UniquePrefixLengths = m.graph.UniquePrefixLengths
 	}
@@ -917,10 +924,10 @@ func (m *Model) render() {
 			drawInputBoxSides(screen, height-1-len(boxRows)+i, 0, width-1, box.BorderAttr())
 		}
 	}
-	if boxWidth := width - commentBoxLeft - 1; len(commentRows) > 0 && commentBox.hasSides(boxWidth) {
+	if len(commentRows) > 0 && commentBox.hasSides(commentBoxWidth) {
 		for i := 1; i < len(commentRows)-1; i++ {
 			if y := slices.IndexFunc(f.shown, func(row ShownRow) bool { return row.Index == draftAt+i }); y >= 0 {
-				drawInputBoxSides(screen, len(headerRows)+y, commentBoxLeft, boxWidth, commentBox.BorderAttr())
+				drawInputBoxSides(screen, len(headerRows)+y, commentBoxLeft, commentBoxWidth, commentBox.BorderAttr())
 			}
 		}
 	}
@@ -979,7 +986,7 @@ func (m *Model) render() {
 	switch {
 	case m.editor != nil && f.typingInDraft:
 		// The caret's line, styled run by run over the row Draw wrote, and the caret on it.
-		textLeft := f.left + LabelGutterWidth
+		textLeft := f.textLeft
 		caretY := -1
 		for y, row := range f.shown {
 			for _, run := range layout.CaretLineRuns[row.Index] {

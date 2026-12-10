@@ -1,0 +1,128 @@
+package ui
+
+import (
+	"strings"
+	"testing"
+)
+
+const readingPlan = "# Reading\n\n" +
+	"The pane keeps a paragraph to a column the eye can follow, however wide the terminal is, and leaves the room on both sides of it empty, so that no line runs on. See [the docs](https://example.com/docs).\n\n" +
+	"| Terminal | Notes |\n|---|---|\n| Rex | no prompt |\n\n" +
+	"| Step | What it does | Where |\n|---|---|---|\n| one | reads the plan file from the session's directory every time it changes on disk, then lays it out again | the frame |\n\n" +
+	"After the tables.\n"
+
+// widePaneWithPlan is a pane wide enough for the reading column with the list of plans hidden, showing readingPlan.
+func widePaneWithPlan(t *testing.T, width int) (*testPane, []string) {
+	p := newParallelTestPane(t)
+	p.WriteSteps(1, "")
+	p.Write(p.SessionFile(".plan"), readingPlan)
+	p.Open()
+	p.Resize(width, 30)
+	p.WaitFor(contains("After the tables"))
+	if p.model.frame.left > 0 {
+		p.Press("C-b")
+	}
+	return p, p.Rows()
+}
+
+func firstAndLastColumn(row string) (int, int) {
+	trimmed := strings.TrimLeft(row, " ")
+	first := len(row) - len(trimmed)
+	return first, first + DisplayWidth(trimmed) - 1
+}
+
+// textMiddle is the column in the middle of the text a body width columns wide has right of its gutter.
+func textMiddle(width int) int {
+	return LabelGutterWidth + (UsableWidth(width)-LabelGutterWidth-1)/2
+}
+
+func TestOnAWidePaneTheTextKeepsToACentredColumnOfReadingWidth(t *testing.T) {
+	p, rows := widePaneWithPlan(t, 200)
+	textArea := UsableWidth(200) - LabelGutterWidth - 1
+	textLeft := LabelGutterWidth + (textArea-ReadingWidth)/2
+	first := yOfRowWith(t, rows, "The pane keeps")
+	if x, _ := firstAndLastColumn(rows[first]); x != textLeft+2 {
+		t.Fatalf("the paragraph starts at %d, want %d:\n%s", x, textLeft+2, p.Text())
+	}
+	for y := first; rows[y] != ""; y++ {
+		if _, last := firstAndLastColumn(rows[y]); last >= textLeft+ReadingWidth {
+			t.Fatalf("row %q runs past the column, to %d:\n%s", rows[y], last, p.Text())
+		}
+	}
+	if !strings.Contains(rows[first+1], "  ") || rows[first+1] == "" {
+		t.Fatalf("the paragraph isn't wrapped:\n%s", p.Text())
+	}
+	if middle := textLeft + ReadingWidth/2; middle != textMiddle(200) {
+		t.Fatalf("the column's middle is %d, the text area's %d", middle, textMiddle(200))
+	}
+}
+
+func TestOnAWidePaneANarrowTableIsCentredAndAWideOneTakesTheRoomItNeeds(t *testing.T) {
+	p, rows := widePaneWithPlan(t, 200)
+	for _, part := range []string{"│ Rex ", "reads the plan file from the session's directory every time it changes on disk, then lays it out again"} {
+		y := yOfRowWith(t, rows, part)
+		first, last := firstAndLastColumn(rows[y])
+		// The table's own two columns of indent put it a column right of the middle.
+		if middle := (first - 2 + last) / 2; middle < textMiddle(200)-1 || middle > textMiddle(200)+1 {
+			t.Fatalf("the table row %q spans %d to %d, centred on %d, not %d:\n%s", part, first, last, middle, textMiddle(200), p.Text())
+		}
+	}
+	if y := yOfRowWith(t, rows, "reads the plan file"); DisplayWidth(strings.TrimSpace(rows[y])) <= ReadingWidth {
+		t.Fatalf("the wide table keeps to the column:\n%s", p.Text())
+	}
+}
+
+func TestAPaneNoWiderThanTheColumnAndItsGutterStartsTextRightOfTheGutter(t *testing.T) {
+	width := ReadingWidth + LabelGutterWidth + 1 + (RightMarginWidth - 1)
+	p, rows := widePaneWithPlan(t, width)
+	for _, part := range []string{"The pane keeps", "│ Rex ", "After the tables"} {
+		row := rows[yOfRowWith(t, rows, part)]
+		if x := DisplayWidth(row[:strings.Index(row, part)]); x != LabelGutterWidth+2 {
+			t.Fatalf("%q starts at %d, not right of the gutter:\n%s", part, x, p.Text())
+		}
+	}
+	if y := yOfRowWith(t, rows, "reads the plan"); DisplayWidth(rows[y]) > UsableWidth(width)-1 || strings.Contains(rows[y], "lays it out") {
+		t.Fatalf("the wide table isn't fitted to the pane:\n%s", p.Text())
+	}
+}
+
+func TestAClickOnACentredLineSelectsItAndItsLinkIsWhereItIsDrawn(t *testing.T) {
+	p, rows := widePaneWithPlan(t, 200)
+	y := yOfRowWith(t, rows, "After the tables")
+	x, _ := firstAndLastColumn(rows[y])
+	p.Click(x+3, y)
+	if got := p.SelectedRow(); got != "After the tables." {
+		t.Fatalf("the click selected %q:\n%s", got, p.Text())
+	}
+	p.Type("@")
+	rows = p.Rows()
+	if y := yOfRowWith(t, rows, "After the tables"); !strings.Contains(rows[y][:strings.Index(rows[y], "After")], "@") {
+		t.Fatalf("no @N beside the centred line:\n%s", p.Text())
+	}
+	if box := rows[yOfRowWith(t, rows, "Comment on")]; strings.Index(box, "╭") <= x-2 {
+		t.Fatalf("the comment box isn't under the centred line:\n%s", p.Text())
+	}
+	y = yOfRowWith(t, rows, "the docs")
+	x = DisplayWidth(rows[y][:strings.Index(rows[y], "the docs")])
+	for _, link := range p.model.frame.links {
+		if link.y == y && link.x == x && link.url == "https://example.com/docs" {
+			return
+		}
+	}
+	t.Fatalf("no link on the docs at %d,%d: %+v", x, y, p.model.frame.links)
+}
+
+func TestAClickInTheLaterTabOnAWidePanePutsTheCaretWhereItClicked(t *testing.T) {
+	p, _, _ := paneWithIdeas(t, "First idea\n", "Second idea\n")
+	p.Resize(200, 30)
+	rows := p.Rows()
+	y := yOfRowWith(t, rows, "Second idea")
+	x := DisplayWidth(rows[y][:strings.Index(rows[y], "idea")])
+	if first, _ := firstAndLastColumn(rows[y]); first <= LabelGutterWidth+2 {
+		t.Fatalf("the ideas aren't in the centred column:\n%s", p.Text())
+	}
+	p.Click(x, y)
+	if cursorX, cursorY := p.Cursor(); cursorX != x || cursorY != y {
+		t.Fatalf("the caret is at %d,%d, not at the click, %d,%d:\n%s", cursorX, cursorY, x, y, p.Text())
+	}
+}

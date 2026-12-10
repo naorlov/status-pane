@@ -329,6 +329,9 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 		}
 		folded := line.isHeading && options.FoldedSections[item]
 		row := Row{Text: shown, Attr: attr, PrewrappedRows: tableLines, PrewrappedLinks: tableLinks, ChangeBar: changeBar, Colours: code.colours}
+		if grid != nil {
+			row.TableWidth = DisplayWidth(shown)
+		}
 		if grid == nil && !line.InCode {
 			row.Links = findLinkSpans(shown, plans.MarkdownLinks(source))
 		}

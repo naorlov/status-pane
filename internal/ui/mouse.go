@@ -166,7 +166,7 @@ func (m *Model) mouse(msg tea.MouseMsg) {
 	if f.editorShown && column >= f.left && f.sources[bodyRow] >= 0 {
 		line := f.sources[bodyRow]
 		m.editor.HasFocus = true
-		m.editor.PlaceCaret(line, bodyRow-slices.Index(f.sources, line), column-f.left-LabelGutterWidth, f.editorWidth)
+		m.editor.PlaceCaret(line, bodyRow-slices.Index(f.sources, line), column-f.textLeft, f.editorWidth)
 	}
 	clickedText := strings.TrimSpace(f.shown[row].Text)
 	if clickedText == "" {

@@ -44,6 +44,8 @@ type Row struct {
 	// IsOldText has the words that changed drawn on red rather than green, where the row has no colour
 	// pair of its own: a line's text before a comment changed it.
 	IsOldText bool
+	// TableWidth is the columns a table's row takes, which a wide pane centres apart from the text's column.
+	TableWidth int
 }
 
 var spanMarksRemover = strings.NewReplacer(ChangedSpanStart, "", ChangedSpanEnd, "")
@@ -236,7 +238,7 @@ func Wrapped(lines []Row, width int, sources *[]int) []Row {
 				first.Text, first.Links, first.Colours, first.PrewrappedRows, first.PrewrappedLinks = part, links[0], rowColours, nil, nil
 				rows = append(rows, first)
 			} else {
-				rows = append(rows, Row{Text: part, Attr: line.Attr, Links: links[i], Colours: rowColours, ChangeBar: line.ChangeBar, IsOldText: line.IsOldText})
+				rows = append(rows, Row{Text: part, Attr: line.Attr, Links: links[i], Colours: rowColours, ChangeBar: line.ChangeBar, IsOldText: line.IsOldText, TableWidth: line.TableWidth})
 			}
 			if sources != nil {
 				*sources = append(*sources, index)

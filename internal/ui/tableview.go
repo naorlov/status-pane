@@ -172,5 +172,7 @@ func (g *tableGrid) border(left, middle, right string) Row {
 	for i, width := range g.widths {
 		segments[i] = strings.Repeat("─", width+2)
 	}
-	return Row{Text: g.indent + left + strings.Join(segments, middle) + right, Attr: Dim}
+	text := g.indent + left + strings.Join(segments, middle) + right
+	// Laid out already, as the grid is wider than the text's column on a wide pane.
+	return Row{Text: text, Attr: Dim, PrewrappedRows: []string{text}, TableWidth: DisplayWidth(text)}
 }

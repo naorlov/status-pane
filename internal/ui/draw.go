@@ -19,7 +19,20 @@ const (
 	// A side-by-side diff row starts with it after its indent, and divides its halves with the divider.
 	SideBySideMark    = " "
 	SideBySideDivider = " │ "
+	// ReadingWidth is the most columns a text view's prose is wrapped to: on a wider pane the text keeps
+	// to a column that wide, centred, and a table takes the width it needs, centred on the same middle.
+	ReadingWidth = 100
 )
+
+// readingColumn is where the text goes in a body width columns wide, its gutter included: indent
+// columns in from the body's left edge, and textWidth columns wide.
+func readingColumn(width int) (indent, textWidth int) {
+	textWidth = width - LabelGutterWidth - 1
+	if textWidth <= ReadingWidth {
+		return 0, textWidth
+	}
+	return (textWidth - ReadingWidth) / 2, ReadingWidth
+}
 
 // RequestMarks are a request's marks: ▶ while queued, ▷ once delivered.
 var RequestMarks = [2]string{"▶", "▷"}
@@ -177,10 +190,11 @@ func ScrollToCentre(body []Row, selected, scroll, height int) int {
 // UsableWidth is the pane's width less the right margin; the drawing already leaves the last column unwritten.
 func UsableWidth(width int) int { return width - (RightMarginWidth - 1) }
 
-func drawMarginNote(screen *Screen, y int, marginNote string, attr Attr) {
+// drawMarginNote draws a margin note right of textEnd, the column after the text.
+func drawMarginNote(screen *Screen, y, textEnd int, marginNote string, attr Attr) {
 	if marginNote != "" {
 		// Like a label in the gutter, a margin note keeps a blank column between it and the text.
-		screen.AddStr(y, screen.Width-(RightMarginWidth-1), rightJustify(marginNote, RightMarginWidth-1), attr)
+		screen.AddStr(y, textEnd+1, rightJustify(marginNote, RightMarginWidth-1), attr)
 	}
 }
 
@@ -208,6 +222,8 @@ type DrawOptions struct {
 	UniquePrefixLengths map[string]int
 	// Gets each piece of a URL drawn.
 	LinkPieces *[]LinkPiece
+	// The text keeps to the reading column on a wide pane, as every tab's but the Changes tab's does.
+	KeepToReadingColumn bool
 }
 
 func columnOf(runes []rune, index int) int {
@@ -236,9 +252,21 @@ func Draw(screen *Screen, body []Row, bottom []BottomRow, scroll int, headerRows
 		}
 	}
 	shown, nextHidden := VisibleRows(body, scroll, height-len(bottom)-len(headerRows))
-	gutter := options.ListWidth + LabelGutterWidth
+	bodyWidth := width - options.ListWidth
+	indent, textWidth := 0, bodyWidth-LabelGutterWidth-1
+	if options.KeepToReadingColumn {
+		indent, textWidth = readingColumn(bodyWidth)
+	}
+	wide := options.KeepToReadingColumn && bodyWidth-LabelGutterWidth-1 > ReadingWidth
 	for i, row := range shown {
 		y := len(headerRows) + i
+		// The row's gutter starts at left, and its text ends before right.
+		left := options.ListWidth + indent
+		right := left + LabelGutterWidth + textWidth
+		if row.TableWidth > 0 && wide {
+			left, right = options.ListWidth+max(bodyWidth-LabelGutterWidth-1-row.TableWidth, 0)/2, width-1
+		}
+		gutter := left + LabelGutterWidth
 		// The indent, and the mark of an underlined line, are drawn without the underline: under a
 		// mark from a fallback font it sits at another height than under the text.
 		trimmed := strings.TrimLeftFunc(row.Text, unicode.IsSpace)
@@ -255,23 +283,23 @@ func Draw(screen *Screen, body []Row, bottom []BottomRow, scroll int, headerRows
 			}
 		}
 		plain := string(text[:min(plainWidth, len(text))])
-		screen.AddNStr(y, gutter, plain, max(width-gutter-1, 0), row.Attr&^Underline)
+		screen.AddNStr(y, gutter, plain, max(right-gutter, 0), row.Attr&^Underline)
 		plainColumns := DisplayWidth(plain)
-		screen.AddNStr(y, gutter+plainColumns, string(text[min(plainWidth, len(text)):]), max(width-gutter-1-plainColumns, 0), row.Attr)
+		screen.AddNStr(y, gutter+plainColumns, string(text[min(plainWidth, len(text)):]), max(right-gutter-plainColumns, 0), row.Attr)
 		for _, colour := range row.Colours {
-			if x := gutter + columnOf(text, colour.Start); colour.Start < len(text) && x < width-1 {
-				screen.AddNStr(y, x, string(text[colour.Start:min(colour.End, len(text))]), width-1-x, row.Attr&^(ColorMask|Dim)|colour.Attr)
+			if x := gutter + columnOf(text, colour.Start); colour.Start < len(text) && x < right {
+				screen.AddNStr(y, x, string(text[colour.Start:min(colour.End, len(text))]), right-x, row.Attr&^(ColorMask|Dim)|colour.Attr)
 			}
 		}
-		drawChangedSpans(screen, y, gutter, width, spansText, changedWordsAttr(row.Row))
+		drawChangedSpans(screen, y, gutter, right+1, spansText, changedWordsAttr(row.Row))
 		textString := string(text)
 		if counts := changeCountsPattern.FindStringSubmatchIndex(textString); options.ColourCounts && strings.HasPrefix(textString, "  "+SideBySideMark) && strings.Contains(textString, SideBySideDivider) {
-			drawSideBySideColours(screen, y, gutter, width, text, row.Attr)
+			drawSideBySideColours(screen, y, gutter, right+1, text, row.Attr)
 		} else if options.ColourCounts && counts != nil {
 			for group, pair := range map[int]int{1: AddedColor, 2: ContradictedColor} {
 				x := gutter + DisplayWidth(textString[:counts[2*group]])
-				if x < width-1 {
-					screen.AddNStr(y, x, textString[counts[2*group]:counts[2*group+1]], width-1-x, row.Attr.WithPair(pair))
+				if x < right {
+					screen.AddNStr(y, x, textString[counts[2*group]:counts[2*group+1]], right-x, row.Attr.WithPair(pair))
 				}
 			}
 		}
@@ -279,24 +307,24 @@ func Draw(screen *Screen, body []Row, bottom []BottomRow, scroll int, headerRows
 			for _, found := range shortHashPattern.FindAllStringIndex(textString, -1) {
 				hash := textString[found[0]:found[1]]
 				x := gutter + DisplayWidth(textString[:found[0]])
-				if length := options.UniquePrefixLengths[hash]; length > 0 && x < width-1 {
-					screen.AddNStr(y, x, hash[:min(length, len(hash))], width-1-x, row.Attr|Bold)
+				if length := options.UniquePrefixLengths[hash]; length > 0 && x < right {
+					screen.AddNStr(y, x, hash[:min(length, len(hash))], right-x, row.Attr|Bold)
 				}
 			}
 		}
 		if row.Label != "" {
-			screen.AddStr(y, options.ListWidth, rightJustify(row.Label, LabelGutterWidth-1), Pair(ItemNumberColor))
+			screen.AddStr(y, left, rightJustify(row.Label, LabelGutterWidth-1), Pair(ItemNumberColor))
 		} else if row.ChangeBar {
-			screen.AddStr(y, options.ListWidth, rightJustify(ChangedLineBar, LabelGutterWidth-1), Pair(AddedColor))
+			screen.AddStr(y, left, rightJustify(ChangedLineBar, LabelGutterWidth-1), Pair(AddedColor))
 		}
-		drawMarginNote(screen, y, row.MarginNote, Dim)
+		drawMarginNote(screen, y, right, row.MarginNote, Dim)
 	}
 	// The scroll arrows give way to a label that fills the gutter.
 	if scroll > 0 && len(shown) > 0 && DisplayWidth(shown[0].Label) < LabelGutterWidth-1 {
-		screen.AddStr(len(headerRows), options.ListWidth, "↑", Dim)
+		screen.AddStr(len(headerRows), options.ListWidth+indent, "↑", Dim)
 	}
 	if nextHidden < len(body) && len(shown) > 0 && DisplayWidth(shown[len(shown)-1].Label) < LabelGutterWidth-1 {
-		screen.AddStr(len(headerRows)+len(shown)-1, options.ListWidth, "↓", Dim)
+		screen.AddStr(len(headerRows)+len(shown)-1, options.ListWidth+indent, "↓", Dim)
 	}
 	for i, row := range bottom {
 		y := height - len(bottom) + i
@@ -305,7 +333,7 @@ func Draw(screen *Screen, body []Row, bottom []BottomRow, scroll int, headerRows
 			continue
 		}
 		screen.AddNStr(y, 0, row.Text, width-1, row.Attr)
-		drawMarginNote(screen, y, row.MarginNote, Dim)
+		drawMarginNote(screen, y, width-1, row.MarginNote, Dim)
 	}
 	return shown
 }
