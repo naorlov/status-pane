@@ -217,7 +217,8 @@ steps, grouped by the file or commit they are on, until Claude has them.
 ## Plan mode
 
 Ask the agent for a plan to review and it writes one, ADR-like, to
-`~/.local/state/pitwall/<session id>.plan`. The pane shows it as Markdown in place of the status; the
+`~/.local/state/pitwall/<session id>.plans/<name>.md`, named for what it is about; several can be under
+review at once, and a session from an older pane may have `<session id>.plan`, named `plan`. The pane shows it as Markdown in place of the status; the
 questions that wait on you stay in the Status tab. ↑/↓ select a line, Shift+↑/↓ or Shift+click extend
 the selection from it to another line, and ↑/↓, a click or Esc go back to one; Alt+↑/↓ go to the previous or next section, Shift+←/→ fold and unfold the section the line is in, and Ctrl+O folds or opens
 them all. The session's plans are listed beside the plan from 120 columns, as the files are beside a
@@ -227,10 +228,10 @@ under it; on several lines selected, it names them `@N-M`, lines N to M, followe
 the line's text, and it stays under the line until the agent answers by revising the plan or asking you
 something. The agent can ask under Waiting on you or as `- [ ]` items in the plan's
 `## Open questions` section. A line above the plan counts the unanswered questions of both kinds and
-the open comments, and says how to approve.
+the open comments, and says how to build it; with several plans under review, it says how many first.
 
-Comments on a plan under review go to the agent one at a time, in the order you wrote them, so each change
-to the plan belongs to one comment. The pane keeps the comments waiting their turn, `▶` under their lines,
+Comments on the plans under review go to the agent one at a time, across all of them, in the order you wrote
+them, each naming its plan, so each change to a plan belongs to one comment. The pane keeps the comments waiting their turn, `▶` under their lines,
 and hands over the next only once the agent has marked the last one answered; a request that isn't about a
 line of the plan goes at once. The Plan tab shows the plan as it is, so the plan updates as the agent answers: every line
 changed since the plan as it was before your first comment has a bar in the margin, its changed words on
@@ -243,8 +244,8 @@ is becomes the starting point. The marks stay until you review them. Shift+← o
 change, drawing it without its changed words, and on a removed line folds the run into one line, "‹ 3 lines
 removed ›"; Shift+← again folds the section, and Shift+→ opens the section first, then the change. Ctrl+O
 folds or opens every change with the sections. A comment on a removed line goes to the agent at once, as a
-request quoting it. Approving while the plan holds a version the agent has changed since shows the latest
-one first, its changes marked, for Enter to approve it.
+request quoting it. Building while the plan holds a version the agent has changed since shows the latest
+one first, its changes marked, for Enter to build it.
 
 Ctrl+D, or `/comments`, shows what each comment changed, in place of the plan: each comment, newest first,
 under the line it was on as you saw it, then what the agent changed for it: each line changed, its old text
@@ -256,22 +257,22 @@ selected. When the agent kept fewer than half of the lines it is a new plan rath
 changed: the plan shows unmarked under "Rewritten after your comment", and the view of what each comment
 changed folds the plan as it was before the rewrite under the comment, for → to open.
 
-`/reject` saves the plan as `<session id>.plan.<n>.rejected` and tells the agent not to implement it.
-`/stash` sets the plan aside, whole, to come back to: it moves into the Later list as an idea, `Plan:` and
+`/reject` saves the plan shown as `<session id>.plan.<n>.rejected` and tells the agent not to implement it.
+`/stash` sets the plan shown aside, whole, to come back to: it moves into the Later list as an idea, `Plan:` and
 its title, then `reviewed` when every comment on it is answered and no line is left changed to review, else
 `not reviewed`, and any words after the command on the next line, as a note. Its thoughts and comments go with
 it, in a folder beside the idea's file, and the agent is told to stop work on it. In the Later tab, Ctrl+A on
 it makes it the plan under review again, in this session or another of the repo: a reviewed plan with
-nothing marked, ready to approve; its comments never answered go to the agent again. With another plan under
-review, it stays where it is.
+nothing marked, ready to build; its comments never answered go to the agent again. It comes back beside any
+other plans under review, named for its title.
 A decided plan keeps its comments and what each changed, as `<session id>.plan.<n>.rounds.json`, and Ctrl+D
 shows them there too; the comments still waiting their turn go to the agent ahead of the decision.
-Type `/approve`, or press Ctrl+A and Enter, to approve the plan: words after the command go to the
-agent with the approval. The pane renames the plan to `<session id>.plan.<n>.approved`, numbered so
+Type `/build`, or press Ctrl+A and Enter, to build the plan shown: words after the command go to the
+agent with the approval, and `/approve`, its old name, still works. The pane renames the plan to `<session id>.plan.<n>.approved`, numbered so
 no decided plan replaces another, tells the agent to implement it, handing the work off to a subagent so
-it stays free for your requests, and shows the status again. The
+it stays free for your requests, and shows the status again, or the next plan under review. The
 session's plans are listed beside the plan, under a `+ New plan` row and the session's drafts (`✎`), the one
-under review first, then the decided ones, newest first, each name wrapped to show in full; ← moves to the
+those under review first (`●`), then the decided ones, newest first, each name wrapped to show in full; ← moves to the
 list, and a click, → or Enter opens one. On a
 pane too narrow for the list beside, ← or a click on ◀ shows it in place of the plan. A paragraph or list item
 wrapped over several lines of the file shows, and is selected and quoted, as one line.
@@ -289,9 +290,8 @@ behind. Esc leaves the text for the input line, where the draft's commands are t
 into it. There is no undo. Ctrl+A and Enter, or `/ready`, hand
 it to the agent, which writes a plan for review from it. The Plan tab then shows the plan being written
 (`◌` in the list): the thoughts, until the agent's plan takes their place. The draft is kept as the plan's thoughts, in
-`<session id>.plan.thoughts`, and moves with the plan when it is decided. While that file holds another plan's
-thoughts, that plan under review or still being written, the draft stays where it is and the agent asks which
-goes first. Ctrl+G or `/thoughts` shows a
+`<session id>.plans/draft-<n>.thoughts`, which the agent renames to `<name>.thoughts` once it names the plan,
+and moves with the plan when it is decided; each draft handed over has its own. Ctrl+G or `/thoughts` shows a
 plan's thoughts in its place, and again goes back. `/discard` deletes the draft; `/stash` moves it into the
 Later list, below.
 

@@ -57,16 +57,21 @@ it, such as a plan built or a subagent's work taken back: what now works, what d
 agreed, and what is left.
 
 When the user asks for a plan to review, or a design should be agreed before you build it, write
-it as markdown, ADR-like (context, decision, consequences), to `~/.local/state/pitwall/<session id>.plan`,
-always that name, even after earlier plans were decided: the pane numbers a plan once it is decided. Keep
-the status file current as usual. The pane shows the plan in place of the status, and the
-user comments on its lines: a comment arrives as a request `@plan-comment <n>:`, then an `@N` followed by
-the plan line it is about, cut to its first sentence when it is long. Answer it by editing the plan, or with a question. Ask either under Waiting on you, or
+it as markdown, ADR-like (context, decision, consequences), to `~/.local/state/pitwall/<session id>.plans/<name>.md`,
+`<name>` made of letters, digits, `.`, `_` and `-`, saying what the plan is about, such as `input-box`,
+and not the name of another plan under review: several can be under review at once, and the pane numbers
+a plan once it is decided. Keep the status file current as usual. The pane shows the plan in place of
+the status, and the user comments on its lines: a comment arrives as a request `@plan-comment <name> <n>:`,
+then an `@N` followed by the plan line it is about, cut to its first sentence when it is long. Answer it
+by editing that plan, or with a question. Ask either under Waiting on you, or
 as a `- [ ]` item in the plan's `## Open questions` section, ticked `- [x]` once settled; the pane
 counts the unticked ones. Change the plan for that one comment only, then, even if you only asked, add
-`<n>` on a line of its own at the end of `<session id>.plan.answered`, beside the status file. The pane
-hands you the comments one at a time, in the order they were written, the next only once the last is
-marked, and keeps the plan as it was at each mark, to show the user what each comment changed. Don't implement until a request says the plan is approved: the pane has
+`<n>` on a line of its own at the end of `<name>.answered`, beside the plan. The pane
+hands you the comments one at a time, across all plans, in the order they were written, the next only
+once the last is marked, and keeps each plan as it was at each mark, to show the user what each comment
+changed. A session from an older pane may have `<session id>.plan`: it is the
+plan named `plan`, and its comments are marked in `<session id>.plan.answered`. Don't implement a plan
+until a request says it is approved: the pane has
 then moved it to the file the approval names, `<session id>.plan.<n>.approved`, and the user can
 reopen it there. Each decided plan is kept, so a new plan never replaces an earlier one. A plan the
 user stashes is set aside in the Later list: stop work on it until a request says it is under review
@@ -112,12 +117,9 @@ rewritten after your last tool call that did more than read, agrees with itself,
 
 The user can write their thoughts for a plan in a draft in the pane first. A request
 `@draft <n> ready: make a plan of it. The draft is <path>.` hands one over: write a plan for review
-from the draft at that path, as above. The draft is usually moved to `<session id>.plan.thoughts`, and
-the pane moves it with the plan when the plan is decided. If that file was taken, the draft stays at the
-path given, and the thoughts file belongs to another plan: one under review, or one not written yet,
-whose request may never have reached you. The pane pairs any plan you write with that file, so don't
-write one from this draft yet: first ask under Waiting on you which goes first, and whether a plan under
-review is set aside. Never edit a draft or thoughts file: they are the user's words. When a comment on the plan seems to go
+from the draft at that path, as above. The draft is usually moved to
+`<session id>.plans/draft-<n>.thoughts`: once you name the plan and write `<name>.md`, rename that file
+to `<name>.thoughts` beside it, and the pane moves it with the plan when the plan is decided. Never edit a draft or thoughts file: they are the user's words. When a comment on the plan seems to go
 against them, read the thoughts again before answering.
 
 The user can also review your changes in the pane. A request that starts `@file <path>`,

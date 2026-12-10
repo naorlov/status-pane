@@ -21,10 +21,11 @@ const (
 	InboxHeader         = "The user queued these requests in the pitwall pane:"
 	RequestInstructions = "Turn each into plan changes in the status file: steps added, changed or ticked, or a " +
 		"question under Waiting on you; or, for a question that only asks for information, a reply in the " +
-		"replies file. Never quote the user or say who asked for a step. A request starting `@plan-comment <n>:` " +
-		"is a comment on the plan under review: change the plan for that comment only, or ask about it, then " +
-		"add <n> on a line of its own to `<session id>.plan.answered`, beside the status file; the pane hands " +
-		"you the next comment only then. A request starting `@artifact-comment <name> <n>:` is a comment on " +
+		"replies file. Never quote the user or say who asked for a step. A request starting `@plan-comment <name> <n>:` " +
+		"is a comment on the plan under review `<session id>.plans/<name>.md`: change that plan for that comment " +
+		"only, or ask about it, then add <n> on a line of its own to `<name>.answered` beside it; the pane hands " +
+		"you the next comment, on any plan, only then. The plan named `plan` is `<session id>.plan`, and its " +
+		"marks go in `<session id>.plan.answered`. A request starting `@artifact-comment <name> <n>:` is a comment on " +
 		"the artifact `<session id>.artifacts/<name>.md`: answer it the same way, by editing the artifact or " +
 		"asking, then add <n> to `<name>.answered` beside it."
 )
@@ -103,9 +104,9 @@ func blockReasons(agent agents.Agent, input agents.HookInput, path string) []str
 	}
 	for _, misnamed := range misnamedPlans(path) {
 		reasons = append(reasons, fmt.Sprintf("The plan %s has a name the pane doesn't show. A plan for review always goes in "+
-			"%s, even after other plans were decided: the pane numbers a plan "+
-			"itself once it is decided. Move it there with Bash mv, unless a plan is already under review there.",
-			misnamed, state.WithSuffix(path, ".plan")))
+			"%s/<name>.md, even after other plans were decided: the pane numbers a plan "+
+			"itself once it is decided. Move it there with Bash mv, under a name no plan under review has.",
+			misnamed, state.WithSuffix(path, ".plans")))
 	}
 	if len(s.NothingWaitsLines) > 0 {
 		reasons = append(reasons, fmt.Sprintf("The live status file %s says under Waiting on you that nothing waits "+
@@ -162,7 +163,7 @@ func denyBuiltinTaskTrackingTools(agent agents.Agent, input agents.HookInput, pa
 	agents.WriteJSON(stdout, map[string]any{"hookSpecificOutput": map[string]string{
 		"permissionDecision": "deny",
 		"permissionDecisionReason": fmt.Sprintf("Track the work in the live status file %s instead. For a new task, write a plan for "+
-			"review to %s and wait for its approval before changing code.", path, state.WithSuffix(path, ".plan")),
+			"review to %s/<name>.md and wait for its approval before changing code.", path, state.WithSuffix(path, ".plans")),
 	}})
 }
 

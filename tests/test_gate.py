@@ -110,7 +110,7 @@ def test_a_plan_saved_as_plan_n_blocks_the_turn_asking_to_rename_it_to_dot_plan(
     status_file(home).with_suffix(".plan.draft.3").write_text("thoughts\n")
     transcript = claude_transcript(home, ("Write", {"file_path": str(status_file(home))}))
     reason = claude_block_reason(run_gate(home, {"transcript_path": str(transcript)}))
-    assert f"The plan {misnamed} has a name the pane doesn't show" in reason and f"goes in {status_file(home).with_suffix('.plan')}" in reason
+    assert f"The plan {misnamed} has a name the pane doesn't show" in reason and f"goes in {status_file(home).with_suffix('.plans')}/<name>.md" in reason
     assert "approved" not in reason and "draft" not in reason
 
 
@@ -226,7 +226,7 @@ def test_kimi_create_goal_and_todo_list_are_denied(home: Path, tool_name: str) -
     call = json.loads(kimi_fixture(home, "hooks/PreToolUse.json")) | {"tool_name": tool_name, "tool_input": {}}
     output = json.loads(run_kimi_hook(home, call).stdout)["hookSpecificOutput"]
     assert output["permissionDecision"] == "deny"
-    assert str(kimi_status_file(home).with_suffix(".plan")) in output["permissionDecisionReason"]
+    assert str(kimi_status_file(home).with_suffix(".plans")) + "/<name>.md" in output["permissionDecisionReason"]
 
 
 def run_start_hook(home: Path, hook_input: str, *args: str, **env: str) -> subprocess.CompletedProcess:
