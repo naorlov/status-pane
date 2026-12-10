@@ -1091,7 +1091,10 @@ func (m *Model) footerKeys(f *frame) []string {
 		if m.canToggleSelectedBox() {
 			keys[1] = "Space tick"
 		}
-		if m.artifactChangesToReview(f) {
+		switch {
+		case m.artifactChangesToReview(f) && m.selectedPlanChange() != nil:
+			keys[2] = "Ctrl+Y hunk reviewed"
+		case m.artifactChangesToReview(f):
 			keys[2] = "Alt+Y reviewed"
 		}
 	case m.tab == "Changes" && m.openedChange != nil:

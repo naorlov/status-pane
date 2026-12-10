@@ -195,3 +195,48 @@ func TestCtrlXArchivesTheArtifactPickedAndBringsItBack(t *testing.T) {
 		t.Fatal("Ctrl+X again didn't bring it back")
 	}
 }
+
+func TestCtrlYReviewsTheSelectedArtifactHunkAndMovesToTheNext(t *testing.T) {
+	p := paneWithArtifact(t)
+	p.Type("/status")
+	p.Press("Enter")
+	p.Text()
+	changed := strings.NewReplacer(
+		"- [ ] ai-01 on main\n", "- [x] ai-01 on main\n- [ ] ai-01b on ai-01\n",
+		"- [ ] ai-02 on ai-01\n", "- [ ] ai-02 on ai-01\n- [ ] ai-03 on ai-02\n",
+	).Replace(testArtifact)
+	p.Write(p.artifactFile("merge"), changed)
+	p.Type("/artifacts")
+	p.Press("Enter")
+	p.WaitFor(contains("3 lines changed since you last reviewed"))
+	for !p.isSelected("ai-02 on ai-01") {
+		p.Press("Down")
+	}
+	p.Press("C-y")
+	if text := p.Text(); !strings.Contains(text, "3 lines changed") {
+		t.Fatalf("Ctrl+Y on a line not changed marked something reviewed:\n%s", text)
+	}
+	for !p.isSelected("ai-01 on main") {
+		p.Press("Up")
+	}
+	if text := p.Text(); !strings.Contains(text, "Ctrl+Y hunk reviewed") {
+		t.Fatalf("the key hints don't offer Ctrl+Y on a changed line:\n%s", text)
+	}
+	p.Press("C-y")
+	rows := strings.Split(p.WaitFor(contains("1 line changed since you last reviewed")), "\n")
+	if row := rows[yOfRowWith(t, rows, "ai-01b on ai-01")]; strings.Contains(row, ChangedLineBar) {
+		t.Fatalf("the hunk's added line is still marked: %q", row)
+	}
+	if reviewed, _ := artifacts.Reviewed(p.artifactFile("merge")); !strings.Contains(reviewed, "- [x] ai-01 on main") ||
+		!strings.Contains(reviewed, "ai-01b on ai-01") || strings.Contains(reviewed, "ai-03") {
+		t.Fatalf("the reviewed text doesn't take in just that hunk:\n%s", reviewed)
+	}
+	if !p.isSelected("ai-03 on ai-02") {
+		t.Fatalf("the next hunk isn't selected:\n%s", p.Text())
+	}
+	p.Press("C-y")
+	text := p.WaitFor(func(text string) bool { return !strings.Contains(text, "changed since you last reviewed") })
+	if strings.Contains(text, ChangedLineBar) {
+		t.Fatalf("with every hunk reviewed, marks stay:\n%s", text)
+	}
+}

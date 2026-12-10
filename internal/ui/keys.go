@@ -283,6 +283,8 @@ func (m *Model) press(key Key) {
 		m.markSelectionReviewed()
 	case tab == "Artifacts" && key.Is("alt+y", "alt+Y", "alt+shift+y", "ctrl+shift+y") && m.artifactChangesToReview(f):
 		markArtifactReviewed(f.shownPlanFile)
+	case tab == "Artifacts" && f.selecting && key.Is("ctrl+y") && m.artifactChangesToReview(f):
+		m.reviewSelectedArtifactHunk()
 	case tab == "Plan" && key.Is("ctrl+shift+y") && m.planUnderReviewShown(f):
 		m.reviewAllPlanChanges()
 	case tab == "Plan" && f.selecting && key.Is("ctrl+y"):

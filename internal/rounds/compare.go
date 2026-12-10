@@ -41,6 +41,23 @@ type Comparison struct {
 // new plan rather than as nearly every line changed.
 func (c Comparison) IsRewrite() bool { return c.Kept*2 < c.OldLineCount }
 
+// Hunks are the changes in runs of lines next to each other, in order. A removed line counts as next to
+// the line it followed.
+func (c Comparison) Hunks() [][]LineChange {
+	var hunks [][]LineChange
+	for i, change := range c.Changes {
+		previous := change.NewIndex - 1
+		if change.Kind == Removed {
+			previous = change.NewIndex
+		}
+		if i == 0 || c.Changes[i-1].NewIndex != previous {
+			hunks = append(hunks, nil)
+		}
+		hunks[len(hunks)-1] = append(hunks[len(hunks)-1], change)
+	}
+	return hunks
+}
+
 // keptFraction is how much of two texts their shared words are, from 0 to 1, as plans.ChangedSpans finds them.
 func keptFraction(old, new string) float64 {
 	oldSpans, newSpans, ok := plans.ChangedSpans(old, new)

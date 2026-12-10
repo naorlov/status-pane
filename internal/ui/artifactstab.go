@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"os"
 	"slices"
 	"strconv"
@@ -74,6 +75,32 @@ func (m *Model) artifactText(f *frame) string {
 func markArtifactReviewed(file string) {
 	if text, err := os.ReadFile(file); err == nil {
 		artifacts.MarkReviewed(file, string(text))
+	}
+}
+
+// reviewSelectedArtifactHunk takes the changes of the hunk at the line selected, the changed lines next to
+// it, into the artifact's reviewed text, which drops their marks, and selects the next hunk, else the one before.
+func (m *Model) reviewSelectedArtifactHunk() {
+	f := &m.frame
+	selected := m.selectedPlanChange()
+	reviewed, ok := artifacts.Reviewed(f.shownPlanFile)
+	if selected == nil || !ok {
+		return
+	}
+	hunks := f.planChanges.Hunks()
+	at := slices.IndexFunc(hunks, func(hunk []rounds.LineChange) bool { return slices.Contains(hunk, *selected) })
+	for _, change := range hunks[at] {
+		reviewed = rounds.WithLineChangeApplied(reviewed, *f.document, change)
+	}
+	if artifacts.MarkReviewed(f.shownPlanFile, reviewed) != nil {
+		return
+	}
+	next := at + 1
+	if next >= len(hunks) {
+		next = at - 1
+	}
+	if next >= 0 {
+		m.pendingSelectedLine = cmp.Or(hunks[next][0].New, hunks[next][0].Old)
 	}
 }
 

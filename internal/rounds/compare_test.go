@@ -1,6 +1,7 @@
 package rounds
 
 import (
+	"cmp"
 	"reflect"
 	"testing"
 )
@@ -58,5 +59,26 @@ func TestAVersionThatKeptFewerThanHalfOfTheLinesIsARewrite(t *testing.T) {
 	}
 	if got := CompareLines(nil, []string{"# Plan"}); got.IsRewrite() {
 		t.Fatal("a first version is no rewrite")
+	}
+}
+
+func TestHunksAreRunsOfChangesWithNoUnchangedLineBetween(t *testing.T) {
+	old := []string{"# Plan", "- [ ] One", "- [ ] Two", "Drop this.", "- [ ] Three", "Keep this.", "And this.", "Remove me."}
+	new := []string{"# Plan", "- [x] One", "- [ ] Two", "- [ ] Two and a half", "- [ ] Three", "Keep this.", "Added at the end."}
+	var got [][]string
+	for _, hunk := range CompareLines(old, new).Hunks() {
+		var texts []string
+		for _, change := range hunk {
+			texts = append(texts, string(change.Kind)+" "+cmp.Or(change.New, change.Old))
+		}
+		got = append(got, texts)
+	}
+	want := [][]string{
+		{"changed - [x] One"},
+		{"removed Drop this.", "added - [ ] Two and a half"},
+		{"removed And this.", "removed Remove me.", "added Added at the end."},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Hunks =\n%q\nnot\n%q", got, want)
 	}
 }

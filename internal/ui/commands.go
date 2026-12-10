@@ -252,6 +252,7 @@ var ShortcutsText = []string{
 	"Ctrl+D      in a plan you commented on, what each comment changed; again, the plan",
 	"Ctrl+Y      in a plan, mark the changed line as reviewed and go to the next",
 	"Ctrl+Shift+Y in a plan, mark every changed line reviewed, as /review-all does",
+	"Ctrl+Y      in an artifact, mark the hunk of changed lines at the selection reviewed and go to the next",
 	"Alt+Y       in an artifact, mark every changed line reviewed, as /review-all does; Ctrl+Shift+Y too",
 	"Shift+←→    in a plan, fold or open a changed line, then its section",
 	"Shift+←→    in Later, fold or open the details of the idea at the caret; Ctrl+O all of them",
