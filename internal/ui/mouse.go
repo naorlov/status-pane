@@ -52,6 +52,16 @@ func (m *Model) mouse(msg tea.MouseMsg) {
 	// held, and a drag, do nothing else.
 	m.tabsFocused = false
 	if at := image.Pt(mouse.X, mouse.Y); m.claude != nil && at.In(f.claudeScreen) {
+		// Without mouse reporting, the wheel scrolls Claude's view through its scrollback, as a terminal's does.
+		if _, isWheel := msg.(tea.MouseWheelMsg); isWheel && !m.claude.TakesMouse() {
+			switch mouse.Button {
+			case tea.MouseWheelUp:
+				m.claude.ScrollBack(3)
+			case tea.MouseWheelDown:
+				m.claude.ScrollBack(-3)
+			}
+			return
+		}
 		if event := claudeMouseEvent(msg, at.Sub(f.claudeScreen.Min)); event != nil {
 			m.claude.SendMouse(event)
 		}

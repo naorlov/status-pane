@@ -12,6 +12,7 @@ import (
 
 	"charm.land/cvt"
 	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
 )
@@ -25,7 +26,16 @@ type Child struct {
 	endOnce  sync.Once
 	// What is sent to the program, in order: the emulator's pipe blocks until the program side reads.
 	input chan func()
+
+	mu sync.Mutex
+	// The terminal modes the program has turned on or off.
+	modes map[ansi.Mode]bool
+	// How many lines the view is scrolled back into the scrollback, and how long the scrollback was
+	// when last looked at, so that output arriving meanwhile doesn't move the view.
+	scrollOffset, lastScrollbackLen int
 }
+
+var mouseReportingModes = []ansi.Mode{ansi.ModeMouseX10, ansi.ModeMouseNormal, ansi.ModeMouseHighlight, ansi.ModeMouseButtonEvent, ansi.ModeMouseAnyEvent}
 
 // Start runs cmd in a pseudo-terminal of width by height cells, as the leader of a session of its own.
 func Start(cmd *exec.Cmd, width, height int) (*Child, error) {
@@ -59,7 +69,15 @@ func Adopt(fd uintptr, pid, width, height int) (*Child, error) {
 }
 
 func attach(process *os.Process, terminal *os.File, width, height int) *Child {
-	c := &Child{process: process, terminal: terminal, screen: cvt.NewSafeEmulator(width, height), exited: make(chan struct{}), input: make(chan func(), 1024)}
+	c := &Child{process: process, terminal: terminal, screen: cvt.NewSafeEmulator(width, height), exited: make(chan struct{}), input: make(chan func(), 1024), modes: map[ansi.Mode]bool{}}
+	setMode := func(on bool) func(ansi.Mode) {
+		return func(mode ansi.Mode) {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.modes[mode] = on
+		}
+	}
+	c.screen.SetCallbacks(cvt.Callbacks{EnableMode: setMode(true), DisableMode: setMode(false)})
 	// Keys, and the screen's answers to the program's queries, go back to the program.
 	go io.Copy(terminal, c.screen)
 	go func() {
@@ -101,15 +119,74 @@ func (c *Child) Cursor() (x, y int, hidden bool) {
 	return position.X, position.Y, c.screen.CursorHidden()
 }
 
-// SendKey sends a key to the program, encoded for the modes it has turned on.
-func (c *Child) SendKey(key uv.KeyPressEvent) { c.send(func() { c.screen.SendKey(key) }) }
+// SendKey sends a key to the program, encoded for the modes it has turned on, and scrolls the view
+// back to the bottom, as a terminal does.
+func (c *Child) SendKey(key uv.KeyPressEvent) {
+	c.ScrollToBottom()
+	c.send(func() { c.screen.SendKey(key) })
+}
+
+// TakesMouse is whether the program has turned mouse reporting on.
+func (c *Child) TakesMouse() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, mode := range mouseReportingModes {
+		if c.modes[mode] {
+			return true
+		}
+	}
+	return false
+}
+
+// ScrollOffset is how many lines of the scrollback the view shows above the screen.
+func (c *Child) ScrollOffset() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.syncScrollOffset()
+}
+
+// ScrollBack scrolls the view lines further back into the scrollback, down when lines is negative,
+// between the bottom and the oldest line kept.
+func (c *Child) ScrollBack(lines int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.scrollOffset = min(max(c.syncScrollOffset()+lines, 0), c.lastScrollbackLen)
+}
+
+// ScrollToBottom shows the screen as it is, as a terminal does when it is typed to.
+func (c *Child) ScrollToBottom() { c.ScrollBack(-c.ScrollOffset()) }
+
+func (c *Child) syncScrollOffset() int {
+	length := c.screen.ScrollbackLen()
+	if c.scrollOffset > 0 {
+		c.scrollOffset = min(c.scrollOffset+length-c.lastScrollbackLen, length)
+	}
+	c.lastScrollbackLen = length
+	return c.scrollOffset
+}
+
+// ViewCellAt is a copy of the cell at x, y of the view scrolled back scrollOffset lines, or nil off it.
+func (c *Child) ViewCellAt(x, y, scrollOffset int) *uv.Cell {
+	if scrollOffset == 0 {
+		return c.screen.CellAt(x, y)
+	}
+	length := c.screen.ScrollbackLen()
+	line := length - scrollOffset + y
+	if line >= length {
+		return c.screen.CellAt(x, line-length)
+	}
+	return c.screen.ScrollbackCellAt(x, line)
+}
 
 // SendMouse sends a mouse event to the program, at a cell of its screen, encoded for the mouse modes it
 // has turned on; nothing reaches it while it has none on.
 func (c *Child) SendMouse(event uv.MouseEvent) { c.send(func() { c.screen.SendMouse(event) }) }
 
-// Paste sends text to the program as pasted.
-func (c *Child) Paste(text string) { c.send(func() { c.screen.Paste(text) }) }
+// Paste sends text to the program as pasted, and scrolls the view back to the bottom.
+func (c *Child) Paste(text string) {
+	c.ScrollToBottom()
+	c.send(func() { c.screen.Paste(text) })
+}
 
 func (c *Child) send(input func()) {
 	select {

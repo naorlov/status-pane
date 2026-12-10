@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"image"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -181,9 +182,13 @@ func (m *Model) drawClaude(f *frame, top, rows int) {
 		f.screen.AddStr(top+1+y, width+1, "│", Dim)
 	}
 	f.screen.AddStr(top+1+height, 0, "╰"+strings.Repeat("─", width)+"╯", Dim)
+	back := m.claude.ScrollOffset()
+	if back > 0 {
+		f.screen.AddNStr(top+1+height, 2, " ↑ "+strconv.Itoa(back)+" lines ", width-2, Dim)
+	}
 	for y := range height {
 		for x := 0; x < width; x++ {
-			c := m.claude.CellAt(x, y)
+			c := m.claude.ViewCellAt(x, y, back)
 			if c == nil || c.Width == 0 {
 				continue
 			}
