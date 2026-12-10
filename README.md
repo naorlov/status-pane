@@ -190,13 +190,23 @@ uncommitted work together. It shows the first file you haven't reviewed.
   comment on a commit's description is `@commit <hash>:message …`.
 - The fourth scope, `/scope branch`, shows what a pull request would: every file that differs from
   where HEAD forked from `main`, else `master`, else the remote's default branch, uncommitted changes
-  included. `/base <ref>` compares with any branch, tag or commit instead, and `/base` alone with the
-  default again; the choice is kept in `<session id>.base`.
+  included. `/base` picks another base and `/source` something other than the files on disk to
+  compare with it, from a menu of the repo's branches, jj bookmarks, tags and recent commits; typing
+  filters it, and Enter takes the entry chosen, or what is typed as a revision, such as `HEAD~3` or
+  `trunk()`; Ctrl+R in the menu swaps the two. `/base v1.2` and `/source feature-x` name one directly,
+  and a click on either name above the file list opens its menu. The header then reads
+  `main..feature-x · 12 files`. The diff starts where the source forked from the base; `/scope branch
+  exact` compares the two ends themselves, `/scope branch` the fork again, and `/scope branch default`
+  goes back to the defaults. Each repo keeps its own range, the selected file's repo being the one
+  changed, in `<session id>.ranges`. Ctrl+Y on a file between two commits marks it reviewed for those
+  two, kept in `<session id>.range-reviewed`, so a branch that moves shows it unreviewed again; a
+  reviewed file stays listed.
 
 Select a line of a diff and type to comment on it: the comment goes to Claude as
 `@file <path>:<line> ("the line") …`, or `@commit <hash> <path>:<line> …` in a commit, and shows under
 the line until Claude has it and moves on. On a removed line the line number is the old one, marked
-`(old)`. Lines selected together, from one file, are named by the first and last,
+`(old)`. In the branch scope with a range chosen, the range follows the line number:
+`@file <path>:<line> (main..feature-x) ("the line") …`. Lines selected together, from one file, are named by the first and last,
 `@file <path>:<line>-<line> ("the first line") …`, and the comment shows under the first. A comment on a commit is `@commit <hash> …`. A request typed with no line selected starts
 with what the tab shows: the file's `@file <path>`, the commit's `@commit <hash>` or the repo's `@repo <repo>`. Reviewed versions are kept in
 `<session id>.reviewed` and in the repo's object store. Esc steps back: from the list to the diff, from

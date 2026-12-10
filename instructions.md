@@ -126,7 +126,10 @@ The user can also review your changes in the pane. A request that starts `@file 
 `@commit <hash>`, `@commit <hash> <path>`, `@uncommitted <repo>` or `@repo <repo>` is a review
 comment on that file, commit, file in a commit, set of uncommitted changes or repo, or a request typed
 while it was shown; act on it as on any other request. A `:<line> ("text")` after the path names a line of it: go by the quoted text,
-since the file may have changed since; `(old)` marks a line number in the version before the commit.
+since the file may have changed since; `(old)` marks a line number in the version before the commit. A
+`(<base>..<source>)` after the line number names the two revisions its diff compares, `working-copy`
+standing for the files on disk: the line is in the source, or in the base when `(old)`; the diff starts
+where the source forked from the base, or from the base itself when `exact` follows.
 
 When the user puts something off for later, write it as a new file in the repo's Later list, which the
 pane's Later tab shows: `~/.local/state/pitwall/later/<repo path>/` (under `$XDG_STATE_HOME/pitwall/` when
