@@ -22,6 +22,34 @@ async function pitwallStateDir($: EngineInterface, home: string): Promise<string
   return `${(await $.env.get('XDG_STATE_HOME')) || `${home}/.local/state`}/pitwall`
 }
 
+// A session's files: in its folder, <state dir>/<project>/<session id>/, as status.md, inbox and so
+// on, with its project's plans and artifacts beside it; or, from before session folders, side by
+// side in the state dir as <session id>.md, <session id>.inbox and so on.
+type SessionFiles = { file: (name: string) => string; projectDir?: string }
+
+// Each session's folder once found: a session stays in its folder unless the user moves it.
+const sessionFolders = new Map<string, string>()
+
+// The session's files; none without a status file.
+async function findSessionFiles($: EngineInterface, home: string, sessionId: string): Promise<SessionFiles | undefined> {
+  const stateDir = await pitwallStateDir($, home)
+  const inFolder = (folder: string): SessionFiles => ({
+    file: name => `${folder}/${name}`,
+    projectDir: folder.slice(0, folder.lastIndexOf('/')),
+  })
+  const known = sessionFolders.get(sessionId)
+  if (known && (await exists($, `${known}/status.md`))) return inFolder(known)
+  for (const entry of await $.fs.list(stateDir).catch(() => [])) {
+    const folder = `${stateDir}/${entry.name}/${sessionId}`
+    if (await exists($, `${folder}/status.md`)) {
+      sessionFolders.set(sessionId, folder)
+      return inFolder(folder)
+    }
+  }
+  const prefix = `${stateDir}/${sessionId}`
+  return (await exists($, `${prefix}.md`)) ? { file: name => `${prefix}.${name}` } : undefined
+}
+
 // A Claude the pitwall pane started itself has the user's requests typed into its input by the pane.
 const panePastesRequests = async ($: EngineInterface) => (await $.env.get('PITWALL_PANE_PASTES_REQUESTS')) === '1'
 
@@ -35,11 +63,11 @@ async function deliverInbox(
   const { transcriptPath } = await $.session.info()
   const sessionId = transcriptPath.split('/').pop()?.replace(/\.jsonl$/, '')
   if (!sessionId) return 'skipped'
-  const sessionFilePrefix = `${await pitwallStateDir($, home)}/${sessionId}`
-  if (!(await exists($, `${sessionFilePrefix}.md`))) return 'skipped'
+  const files = await findSessionFiles($, home, sessionId)
+  if (!files) return 'skipped'
   if (!claudePidBySession.has(sessionId)) claudePidBySession.set(sessionId, await claudePidForSession($, home, sessionId))
   const pid = claudePidBySession.get(sessionId)
-  const pidFile = `${sessionFilePrefix}.waiter.pid`
+  const pidFile = files.file('waiter.pid')
   // A resumed session finds the pid of the Claude that ran it before, now dead.
   if (pid && (await $.fs.read(pidFile).catch(() => '')).trim() !== pid) await $.fs.write(pidFile, pid)
   // Take requests only when Claude reads them at once; mid-turn, the Stop hook hands them over.
@@ -47,7 +75,7 @@ async function deliverInbox(
   // Claude's turns, and by the session being idle only until a turn of Claude's has been heard.
   const status = (await $.session.info()).state?.status
   if (status === 'waiting' || (isMainTurnRunning() ?? status !== 'idle')) return 'skipped'
-  const inbox = `${sessionFilePrefix}.inbox`
+  const inbox = files.file('inbox')
   const taken = `${inbox}.taken`
   const size = await $.fs.stat(inbox).then(s => s.size, () => 0)
   if (size === 0) return 'skipped'
@@ -68,15 +96,16 @@ async function deliverInbox(
       return 'dropped'
     }
   }
-  const deliveredPath = `${sessionFilePrefix}.delivered`
+  const deliveredPath = files.file('delivered')
   const previouslyDelivered = await $.fs.read(deliveredPath).catch(() => "")
   await $.fs.write(deliveredPath, previouslyDelivered + takenText)
   await $.fs.remove(taken)
   return 'delivered'
 }
 
-// A session's status file, named by its id, in the state dir wherever $XDG_STATE_HOME puts it.
-const STATUS_FILE = /\/pitwall\/[0-9a-f-]{36}\.md$/
+// A session's status file, in its folder in the state dir wherever $XDG_STATE_HOME puts it, or
+// named by its id from before session folders.
+const STATUS_FILE = /\/pitwall\/(?:[^/]+\/[0-9a-f-]{36}\/status|[0-9a-f-]{36})\.md$/
 
 // The pitwall-request-view plugin strips this line when it draws the request.
 const INBOX_PROMPT_HEADER = 'The user queued these requests in the pitwall pane:'
@@ -121,8 +150,9 @@ const MAX_CALLS_WITH_DRAWN_REQUESTS = 50
 // The requests handed to Claude with each tool call's result, by the call's tool_use_id.
 const requestsByCall = atom({ plugin: 'pitwall-inbox', key: 'requestsByCall' } as const, {}, { shape: 'requests-by-call-1' })
 
-// A subagent's own status file, <state dir>/<session id>.agents/<name>.md, as its brief names it.
-const HANDED_OVER_FILE = /(?:~|\/)[^\s'"`]*\/pitwall\/[0-9a-f-]{36}\.agents\/[A-Za-z0-9][A-Za-z0-9._-]*\.md/
+// A subagent's own status file, agents/<name>.md in the session's folder, or <session id>.agents/<name>.md
+// from before session folders, as its brief names it.
+const HANDED_OVER_FILE = /(?:~|\/)[^\s'"`]*\/pitwall\/(?:[^\s'"`/]+\/[0-9a-f-]{36}\/agents|[0-9a-f-]{36}\.agents)\/[A-Za-z0-9][A-Za-z0-9._-]*\.md/
 // Tools that only read, so a call of one leaves a subagent's file as up to date as it was.
 const READ_ONLY_TOOLS = new Set(['Read', 'Grep', 'Glob'])
 // The most recent subagents handed a step, kept to check their files when they stop.
@@ -163,23 +193,35 @@ async function subagentStopReasons(
   return reasons
 }
 
-// Where this session's status files are, as <state dir>/<session id>; none without a status file.
-async function statusFilePrefix($: EngineInterface): Promise<string | undefined> {
+// This session's id, and its files; none without a status file.
+async function thisSession($: EngineInterface): Promise<{ id: string; files: SessionFiles } | undefined> {
   const home = await $.env.get('HOME')
-  const sessionId = (await $.session.info()).transcriptPath.split('/').pop()?.replace(/\.jsonl$/, '')
-  if (!home || !sessionId) return undefined
-  const prefix = `${await pitwallStateDir($, home)}/${sessionId}`
-  return (await exists($, `${prefix}.md`)) ? prefix : undefined
+  const id = (await $.session.info()).transcriptPath.split('/').pop()?.replace(/\.jsonl$/, '')
+  if (!home || !id) return undefined
+  const files = await findSessionFiles($, home, id)
+  return files && { id, files }
+}
+
+// A plan or an artifact of a project, by its folder: the project's, its kind, whether archived, and its name.
+const PROJECT_DOCUMENT = /^(.*)\/(plans|artifacts)\/(archive\/)?([A-Za-z0-9][A-Za-z0-9._-]*)\.md$/
+
+// A plan or an artifact the session or one of its subagents writes in its project, and no session
+// owns yet, becomes the session's: <name>.owner beside it names it, and comments on it go to its agent.
+async function claimDocument($: EngineInterface, session: { id: string; files: SessionFiles }, path: string): Promise<void> {
+  const [, projectDir, kind, archived, name] = path.match(PROJECT_DOCUMENT) ?? []
+  if (!projectDir || projectDir !== session.files.projectDir || (archived && kind !== 'artifacts')) return
+  const ownerFile = `${projectDir}/${kind}/${name}.owner`
+  if (!(await exists($, ownerFile))) await $.fs.write(ownerFile, `${session.id}\n`)
 }
 
 // Takes the queued requests and records them as delivered; empty when none are queued.
-async function takeInbox($: EngineInterface, prefix: string): Promise<string> {
-  const inbox = `${prefix}.inbox`
+async function takeInbox($: EngineInterface, files: SessionFiles): Promise<string> {
+  const inbox = files.file('inbox')
   const taken = `${inbox}.taken`
   if ((await $.fs.stat(inbox).then(s => s.size, () => 0)) === 0) return ''
   if (!(await $.fs.rename(inbox, taken).then(() => true, () => false))) return ''
   const takenText = await $.fs.read(taken)
-  const delivered = `${prefix}.delivered`
+  const delivered = files.file('delivered')
   await $.fs.write(delivered, (await $.fs.read(delivered).catch(() => '')) + takenText)
   await $.fs.remove(taken)
   return takenText.trim()
@@ -211,10 +253,12 @@ export const register: Register = on => {
   on('tool.call', async ($, e, next) => {
     const ran = await next(e)
     if (e.agentId && ran.deny === undefined) await noteHandedOverWork($, e.agentId, e, ran.isError === true)
+    if (ran.deny !== undefined || ran.isError) return ran
+    const session = await thisSession($)
+    if (session && (e.tool === 'Write' || e.tool === 'Edit')) await claimDocument($, session, e.file_path)
     // A subagent's call has an agentId; requests are for the main Claude, who would never see them there.
-    if (ran.deny !== undefined || ran.isError || e.agentId) return ran
-    const prefix = await statusFilePrefix($)
-    const requests = prefix && !(await panePastesRequests($)) ? await takeInbox($, prefix) : ''
+    if (e.agentId) return ran
+    const requests = session && !(await panePastesRequests($)) ? await takeInbox($, session.files) : ''
     if (!requests) return ran
     const callId = e.tool_use_id
     if (callId) await update($, requestsByCall, byCall => Object.fromEntries([...Object.entries(byCall), [callId, requests]].slice(-MAX_CALLS_WITH_DRAWN_REQUESTS)))
@@ -226,8 +270,8 @@ export const register: Register = on => {
     on('tool.run', { tool: tool as 'Bash' }, async ($, e, next) => {
       const ran = await next(e)
       if (ran.deny !== undefined || ran.isError || e.agentId) return ran
-      const prefix = await statusFilePrefix($)
-      if (!prefix || !(await $.fs.rename(`${prefix}.pause`, `${prefix}.paused`).then(() => true, () => false))) return ran
+      const files = (await thisSession($))?.files
+      if (!files || !(await $.fs.rename(files.file('pause'), files.file('paused')).then(() => true, () => false))) return ran
       return { ...ran, isEnd: true }
     })
   }

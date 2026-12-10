@@ -24,7 +24,7 @@ const writeRow = (file_path: string, isExpanded = false) =>
 test('a status write shows as one line with the progress the pitwall binary counts', async ($, on) => {
   const ran: string[][] = []
   fakePitwallBinary(on, ran)
-  const ui = await $.ui.mount(writeRow('/Users/u/.local/state/pitwall/0b5e8a3c-1d2f-4e6a-9b7c-8d9e0f1a2b3c.md'))
+  const ui = await $.ui.mount(writeRow('/Users/u/.local/state/pitwall/github.com-u-app/0b5e8a3c-1d2f-4e6a-9b7c-8d9e0f1a2b3c/status.md'))
   expect((await ui.find({ type: 'Text' }))?.text).toBe('● Status 1/3 ◼ Build it › Write the code')
   await ui.unmount()
   expect(ran).toEqual([['/home/.claude/bin/pitwall', 'status', '--progress']])
@@ -36,14 +36,14 @@ test('a status write the binary cannot count shows a plain Status', async ($, on
     throw new Error('ENOENT: /elsewhere/.claude/bin/pitwall')
   })
   // Another text than the other tests', whose progress is kept.
-  const row = writeRow('/Users/u/.local/state/pitwall/0b5e8a3c-1d2f-4e6a-9b7c-8d9e0f1a2b3c.md')
+  const row = writeRow('/Users/u/.local/state/pitwall/github.com-u-app/0b5e8a3c-1d2f-4e6a-9b7c-8d9e0f1a2b3c/status.md')
   const ui = await $.ui.mount({ ...row, props: { ...row.props, input: { ...row.props.input, content: '# Steps\n- [>] Elsewhere\n' } } })
   expect((await ui.find({ type: 'Text' }))?.text).toBe('● Status')
   await ui.unmount()
 })
 
 test('an expanded status write and any other write keep their usual row', async $ => {
-  for (const row of [writeRow('/Users/u/.local/state/pitwall/0b5e8a3c-1d2f-4e6a-9b7c-8d9e0f1a2b3c.md', true), writeRow('/Users/u/notes.md')]) {
+  for (const row of [writeRow('/Users/u/.local/state/pitwall/github.com-u-app/0b5e8a3c-1d2f-4e6a-9b7c-8d9e0f1a2b3c/status.md', true), writeRow('/Users/u/notes.md')]) {
     const ui = await $.ui.mount(row)
     expect(await ui.find({ type: 'Text', text: /Status/ })).toBeUndefined()
     await ui.unmount()
@@ -55,7 +55,7 @@ test('a status write hides its diff', async $ => {
     plugin: 'pitwall-inbox',
     surface: 'terminal',
     component: 'ToolResult',
-    props: { tool_use_id: 't1', tool: 'Write', output: { filePath: '/Users/u/.local/state/pitwall/0b5e8a3c-1d2f-4e6a-9b7c-8d9e0f1a2b3c.md', type: 'update' }, isErrored: false },
+    props: { tool_use_id: 't1', tool: 'Write', output: { filePath: '/Users/u/.local/state/pitwall/github.com-u-app/0b5e8a3c-1d2f-4e6a-9b7c-8d9e0f1a2b3c/status.md', type: 'update' }, isErrored: false },
   })
   expect(await ui.find({ type: 'Text' })).toBeUndefined()
   await ui.unmount()
@@ -64,7 +64,7 @@ test('a status write hides its diff', async $ => {
 test('a status edit shows one line with the progress after the edit', async ($, on) => {
   fakePitwallBinary(on)
   const props = { tool_use_id: 't2', tool: 'Edit', isRunning: false, isErrored: false, isInterrupted: false, isExpanded: false }
-  const file_path = '/Users/u/.local/state/pitwall/0b5e8a3c-1d2f-4e6a-9b7c-8d9e0f1a2b3c.md'
+  const file_path = '/Users/u/.local/state/pitwall/github.com-u-app/0b5e8a3c-1d2f-4e6a-9b7c-8d9e0f1a2b3c/status.md'
   const input = { file_path, old_string: '- [ ] Ship', new_string: '- [x] Ship' }
   const output = { filePath: file_path, oldString: '- [ ] Ship', newString: '- [x] Ship', originalFile: STATUS, replaceAll: false }
   const ui = await $.ui.mount({ plugin: 'pitwall-inbox', surface: 'terminal', component: 'ToolUse', props: { ...props, input, output } } as const)

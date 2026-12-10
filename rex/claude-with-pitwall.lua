@@ -9,7 +9,7 @@ local STARTER_STATUS = "# Goal\n"
 
 local TERMINAL = "com.superlogical.terminal"
 local HOME = os.getenv("HOME")
-local PITWALL_STATE_DIR = (os.getenv("XDG_STATE_HOME") or HOME .. "/.local/state") .. "/pitwall"
+local PITWALL = HOME .. "/.claude/bin/pitwall"
 
 local function open_pitwall_pane(block_id, session_id)
   local _, err = rex.session.new_split{
@@ -19,7 +19,7 @@ local function open_pitwall_pane(block_id, session_id)
     ratio     = 0.65,
     layout    = rex.layout.block{
       flavor  = TERMINAL .. ".shell",
-      options = { command = { HOME .. "/.claude/bin/pitwall", session_id } },
+      options = { command = { PITWALL, session_id } },
     },
   }
   if err ~= nil then error(err, 0) end
@@ -39,17 +39,29 @@ local function running_claude_session_id(block_id)
   return record.sessionId
 end
 
+-- The session's status file, as `pitwall paths` names it: in the session's folder, which the
+-- SessionStart hook made, or where a session with no folder yet gets one.
+local function status_file_of(session_id)
+  local ran, err = rex.exec({ PITWALL, "paths", session_id })
+  if ran == nil then error(err, 0) end
+  local path = ran.stdout:match("status file%s+([^\n]+)")
+  if not path then error("pitwall paths named no status file for " .. session_id, 0) end
+  return path
+end
+
 rex.action{
   name  = "claude_with_pitwall",
   title = "Start Claude with a Pitwall Pane",
   run   = function(ctx, args)
     local running_session_id = running_claude_session_id(ctx.block_id)
     if running_session_id then
-      local path = PITWALL_STATE_DIR .. "/" .. running_session_id .. ".md"
+      local path = status_file_of(running_session_id)
       local existing = io.open(path)
       if existing then
         existing:close()
       else
+        local _, err = rex.exec({ "mkdir", "-p", path:match("(.*)/") })
+        if err ~= nil then error(err, 0) end
         local file = assert(io.open(path, "w"))
         file:write(STARTER_STATUS)
         file:close()

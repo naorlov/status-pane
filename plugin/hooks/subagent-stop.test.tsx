@@ -1,8 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-const AGENT_FILE = '/home/.local/state/pitwall/11111111-2222-3333-4444-555555555555.agents/porter.md'
-const BRIEF = 'You are a subagent. Keep your steps in ~/.local/state/pitwall/11111111-2222-3333-4444-555555555555.agents/porter.md.'
+const AGENT_FILE = '/home/.local/state/pitwall/home/11111111-2222-3333-4444-555555555555/agents/porter.md'
+const BRIEF = 'You are a subagent. Keep your steps in ~/.local/state/pitwall/home/11111111-2222-3333-4444-555555555555/agents/porter.md.'
 const IN_PROGRESS = '`Port` is still [>]: tick it [x] if it is done, or mark it [~] with a substep saying why you stopped'
 
 const missing = (path: string) => new Error(`ENOENT: ${path}`)
