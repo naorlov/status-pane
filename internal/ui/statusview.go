@@ -18,6 +18,19 @@ type RequestLine struct {
 	MarginNote string
 }
 
+// Rows draws the request at the indent, a row for each of its lines, the later ones under its text.
+func (r RequestLine) Rows(indent string) []Row {
+	var rows []Row
+	for i, line := range strings.Split(r.Text, "\n") {
+		note := r.MarginNote
+		if i > 0 {
+			line, note = "  "+line, ""
+		}
+		rows = append(rows, Row{Text: indent + line, Attr: r.Attr, MarginNote: note})
+	}
+	return rows
+}
+
 // PickedOption is the option a request picked, drawn in place of its question's options, like the request.
 type PickedOption struct {
 	Option     string
@@ -90,7 +103,7 @@ func RenderStatus(s status.Status, options StatusRenderOptions) RenderedStatus {
 		// Three columns in, where an item's options or substeps would start.
 		indent := strings.Repeat(" ", indentWidth(text)+3)
 		for _, request := range options.RequestLinesByItem[item] {
-			render.Rows = append(render.Rows, Row{Text: indent + request.Text, Attr: request.Attr, MarginNote: request.MarginNote})
+			render.Rows = append(render.Rows, request.Rows(indent)...)
 		}
 		if item == options.Selected {
 			render.Rows = append(render.Rows, Row{Label: CommentDraftLabel, MarginNote: indent})

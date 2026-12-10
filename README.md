@@ -409,8 +409,16 @@ for the end-of-turn check and for waking an idle session with a request.
   `/rename` sets, and its footer says whether Claude is working, waiting on a dialog such as a
   permission prompt, or idle, so a line you queued during a long turn doesn't look lost. It
   scrolls with the mouse wheel and PgUp/PgDn. A line you type is appended
-  to `<session id>.inbox`; ←/→ move the cursor within the line and Ctrl+E to its end, ↑/↓
-  bring back earlier lines, and a half-typed line survives closing the pane. The footer says
+  to `<session id>.inbox`. It is typed in a rounded box titled with where Enter sends it, `Claude`,
+  `Command`, `Comment on @N` or `Answer: …`, and its first column says what kind of text it is: `❯`
+  a request, `@` a comment on a line, `?` an answer. The text wraps between words; Shift+Enter or
+  Alt+Enter starts a new line, which the inbox holds indented by two spaces under the request's
+  first. The box grows to a third of the pane, then scrolls, `↑ N more` on its border. A paste
+  over five lines or 500 characters goes in as `[Pasted text #N +L lines]`, kept in
+  `<session id>.pastes/`, which Backspace removes whole and the request is sent with in full.
+  Under 40 columns the box drops its sides. ←/→ move the cursor, Alt+←/→ by word, Home/End or
+  Ctrl+A/Ctrl+E to a row's ends, ↑/↓ between the rows and, from the first or last, bring back
+  earlier lines, and a half-typed line survives closing the pane. The footer says
   `@N names an item`; typing `@` labels the questions under Waiting on you
   and the steps on screen `@1`, `@2`… in blue, and holds the status still until the `@` is sent
   or deleted, so the labels don't move. `@3` in a line you send reaches Claude followed by item

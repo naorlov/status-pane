@@ -172,7 +172,7 @@ func TestBackspaceJoinsLinesAndDiscardAfterEscDeletesTheDraft(t *testing.T) {
 	p.WaitFor(func(string) bool { return p.Read(draft) == "One\n" })
 	p.Press("Escape")
 	p.WaitFor(func(string) bool {
-		return slices.ContainsFunc(p.Rows(), func(row string) bool { return strings.HasPrefix(row, "❯") })
+		return inputBoxRow(p.Rows()) >= 0
 	})
 	p.Type("/discard")
 	p.Press("Enter")

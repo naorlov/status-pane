@@ -223,7 +223,7 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 			requests = options.RequestLinesByItem[plans.ShortQuote(item)]
 		}
 		for _, request := range requests {
-			render.Rows = append(render.Rows, Row{Text: indent + request.Text, Attr: request.Attr, MarginNote: request.MarginNote})
+			render.Rows = append(render.Rows, request.Rows(indent)...)
 		}
 		if len(render.SelectableLines) == render.Selected {
 			// Its margin note carries the indent the comment is typed at.

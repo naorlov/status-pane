@@ -370,7 +370,7 @@ func TestLeftAndRightMoveTheCursorAndEditsHappenAtIt(t *testing.T) {
 	p := paneWithThirtySteps(t)
 	cursorAt := func(want string) {
 		t.Helper()
-		if x, _ := p.Cursor(); x != DisplayWidth(want) {
+		if x, _ := p.Cursor(); x != DisplayWidth("│ "+want) {
 			t.Fatalf("the cursor is at column %d, not after %q", x, want)
 		}
 	}
@@ -609,7 +609,7 @@ func TestAnAtNumberOfAnOptionShowsItChosenAndTakesAComment(t *testing.T) {
 	p.Type(" but darker")
 	p.Press("Down")
 	p.WaitFor(contains("❯ blue"))
-	if line := p.InputLine(); line != "❯ @3 but darker" {
+	if line := p.InputLine(); line != "? @3 but darker" {
 		t.Fatalf("the line is %q", line)
 	}
 	p.Press("Enter")
@@ -635,13 +635,13 @@ func TestTabTypesTheAtNumberOfEachQuestionInTurn(t *testing.T) {
 	p.WaitFor(contains("Tab answers"))
 	p.Press("Tab")
 	p.WaitFor(contains("❯ red"))
-	lineIs("❯ @1")
+	lineIs("? @1")
 	p.Press("Tab")
 	p.WaitFor(contains("Push?", "  type an answer"))
-	lineIs("❯ @4")
+	lineIs("? @4")
 	p.Press("BTab")
 	p.WaitFor(contains("❯ red"))
-	lineIs("❯ @1")
+	lineIs("? @1")
 }
 
 func TestEscapeHidesTheAnswersUntilTheLineChanges(t *testing.T) {
@@ -734,7 +734,8 @@ func TestWithSelectionOnTheCurrentStepIsSelectedAndACommentGoesUnderIt(t *testin
 	for _, row := range p.Rows() {
 		rows = append(rows, strings.TrimSpace(row))
 	}
-	if above := rows[slices.Index(rows, "❯ why E?")-1]; above != "○ E" {
+	at := slices.IndexFunc(rows, func(row string) bool { return strings.HasPrefix(row, "│ @ why E?") })
+	if above := rows[max(at-2, 0)]; at < 0 || above != "○ E" || !strings.HasPrefix(rows[at-1], "╭─ Comment on @7 ") {
 		t.Fatalf("the comment is under %q", above)
 	}
 	p.Press("Enter")
@@ -822,8 +823,8 @@ func TestANothingWaitsItemIsHiddenAndNotCountedButAnOptionSayingNoneIsKept(t *te
 func TestWithSelectionOnACommentTypedStraightAfterAReferenceDropsTheReference(t *testing.T) {
 	p := selectingPane(t)
 	p.Type("@6why?")
-	p.WaitFor(contains("❯ why?"))
-	if strings.Contains(p.Text(), "@6") || !p.highlights("D1") {
+	p.WaitFor(contains("│ @ why?"))
+	if strings.Contains(p.Text(), "@6why") || !p.highlights("D1") {
 		t.Fatalf("the reference wasn't taken as a selection:\n%s", p.Text())
 	}
 	p.Press("Enter")

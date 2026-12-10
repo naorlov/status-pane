@@ -154,7 +154,7 @@ func (p *testPane) openCommandLineInDraft() {
 	p.WaitFor(contains("Draft · Ctrl+A or /ready"))
 	p.Press("Escape")
 	p.WaitFor(func(string) bool {
-		return slices.ContainsFunc(p.Rows(), func(row string) bool { return strings.HasPrefix(row, "❯") })
+		return inputBoxRow(p.Rows()) >= 0
 	})
 }
 
@@ -207,7 +207,7 @@ func TestCtrlRInTheLaterTabMovesToTheInputLineWhereALineIsARequestAndBack(t *tes
 	p, later, files := paneWithIdeas(t, "First idea\n")
 	p.Press("C-r")
 	p.WaitFor(contains("typing sends a request"))
-	if _, y := p.Cursor(); !p.model.frame.cursorShown || y != slices.Index(p.Rows(), "❯") {
+	if _, y := p.Cursor(); !p.model.frame.cursorShown || y != inputBoxRow(p.Rows()) {
 		t.Fatalf("the cursor isn't on the input line:\n%s", p.Text())
 	}
 	p.Type("look at the first idea")

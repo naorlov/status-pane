@@ -90,7 +90,10 @@ class Pane:
             last = now
 
     def input_line(self) -> str:
-        return next(row for row in self.rows() if row.startswith("❯")).rstrip()
+        """The first row of the draft in the input box, its sides left out; the glyph alone while the
+        box shows its placeholder."""
+        row = next(row for row in reversed([row.strip().strip("│").strip() for row in self.rows()]) if row.startswith("❯"))
+        return "❯" if row == "❯ request · / command · @N a line" else row
 
     def cursor_shown(self) -> bool:
         return self.tmux("display-message", "-p", "#{cursor_flag}").strip() == "1"
@@ -184,9 +187,9 @@ def test_the_pane_takes_the_sessions_title_and_a_rename_overrides_it(pane: Pane,
 
 def test_the_cursor_moves_back_onto_an_earlier_row_of_a_wrapped_line(pane: Pane) -> None:
     pane.type("a" * (WIDTH + 10))
-    first_row = next(y for y, row in enumerate(pane.rows()) if row.startswith("❯"))
-    pane.press(*["Left"] * 20)
-    assert pane.cursor() == (len("❯ ") + WIDTH + 10 - 20, first_row)
+    first_row = next(y for y, row in enumerate(pane.rows()) if row.startswith("│ ❯"))
+    pane.press(*["Left"] * 25)
+    assert pane.cursor() == (len("│ ❯ ") + WIDTH + 10 - 25, first_row)
 
 
 def fake_command(home: Path, name: str, script: str) -> None:
@@ -375,8 +378,8 @@ def test_dev_update_builds_the_viewer_again_and_restarts_it_keeping_what_it_show
         pane.wait_for(lambda text: "In review · Plan" in text, seconds=60)
         pane.type("x")
         rows = pane.rows()
-        comment = next(i for i, row in enumerate(rows) if "❯ x" in row)
-        assert "Keep the plan apart from the status." in rows[comment - 1]
+        comment = next(i for i, row in enumerate(rows) if "@ x" in row)
+        assert "Keep the plan apart from the status." in rows[comment - 2]
     finally:
         pane.close()
 

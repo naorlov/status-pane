@@ -57,7 +57,7 @@ func (m *Model) press(key Key) {
 		}
 	case key.Is("ctrl+up", "ctrl+down"):
 		// Ctrl+↑/↓ walk the history in either mode, since ↑↓ move the selection in select mode.
-		m.line.Press(Key{Name: strings.TrimPrefix(key.Name, "ctrl+")}, f.numberedItems)
+		m.line.WalkHistory(direction(key))
 	case key.Is("esc"):
 		m.escape()
 	case key.Is("alt+y", "alt+Y", "alt+shift+y", "ctrl+shift+y") && tab == "Changes" && len(f.filesInScope) > 0:
@@ -99,6 +99,8 @@ func (m *Model) press(key Key) {
 		}
 	case len(f.commands) > 0 && key.Is("up", "down"):
 		m.commandChoice = min(max(m.commandChoice+direction(key), 0), len(f.commands)-1)
+	case key.Is("up", "down") && m.answerBox == nil && m.line.MovesWithinDraft(key):
+		m.line.Press(key, f.numberedItems)
 	case len(f.commands) > 0 && key.Is("tab"):
 		completed := f.commands[m.commandChoice].Name + " "
 		m.line.Set(completed, utf8.RuneCountInString(completed))
@@ -443,6 +445,36 @@ func (m *Model) toggleThoughts() {
 	m.selected, m.scroll, m.scrollToSelection = 0, 0, true
 }
 
+// selectedLineReference is how a comment typed now names the selected line, or "" when no line is
+// selected: as its @N, or on the changes, as what the line names. Several lines selected are named by
+// the first and last, @N-M.
+func (m *Model) selectedLineReference(f *frame) string {
+	items := f.plan.SelectableLines
+	selectedNumber := 0
+	switch {
+	case !f.selecting || f.newPlanShown:
+	case len(items) > 0:
+		selectedNumber = len(f.numberedItems) - len(items) + m.selected + 1
+	default:
+		selectedNumber = indexOf(f.numberedItems, m.selectedKey) + 1
+	}
+	if selectedNumber <= 0 {
+		return ""
+	}
+	reference := "@" + strconv.Itoa(selectedNumber)
+	first, last, isRange := m.selectedRange(f.selecting)
+	if isRange {
+		reference = fmt.Sprintf("@%d-%d", selectedNumber-m.selected+first, selectedNumber-m.selected+last)
+	}
+	if line, ok := f.selectedChangeLine(m.selected); m.tab == "Changes" && ok {
+		reference = line.Reference
+		if isRange {
+			reference = m.changesRangeReference(first, last, line.Reference)
+		}
+	}
+	return reference
+}
+
 // typeKey types the key into the line: a comment on the selected item, an @N that selects one, or a request.
 func (m *Model) typeKey(key Key) {
 	f := &m.frame
@@ -454,33 +486,13 @@ func (m *Model) typeKey(key Key) {
 		reference := m.changesReference(f)
 		m.line.Draft, m.line.Cursor = reference+draft, m.line.Cursor+utf8.RuneCountInString(reference)
 	}
-	selectedNumber := 0
-	switch {
-	case !f.selecting || f.newPlanShown:
-	case len(items) > 0:
-		selectedNumber = len(f.numberedItems) - len(items) + m.selected + 1
-	default:
-		selectedNumber = indexOf(f.numberedItems, m.selectedKey) + 1
-	}
 	firstLine, hasChangeLines := changes.ChangeLine{}, false
 	if m.tab == "Changes" && len(items) > 0 {
 		firstLine, hasChangeLines = f.selectedChangeLine(0)
 	}
-	switch {
-	case selectedNumber > 0 && key.IsEnter() && strings.TrimSpace(m.line.Draft) != "" && !referencePattern.MatchString(m.line.Draft) && !strings.HasPrefix(m.line.Draft, "/"):
-		// A comment goes to the agent as an @N of the selected line; on the changes, as what the line names.
-		// Several lines selected are named by the first and last, @N-M.
-		reference := "@" + strconv.Itoa(selectedNumber) + " "
-		first, last, isRange := m.selectedRange(f.selecting)
-		if isRange {
-			reference = fmt.Sprintf("@%d-%d ", selectedNumber-m.selected+first, selectedNumber-m.selected+last)
-		}
-		if line, ok := f.selectedChangeLine(m.selected); m.tab == "Changes" && ok {
-			reference = line.Reference + " "
-			if isRange {
-				reference = m.changesRangeReference(first, last, line.Reference) + " "
-			}
-		}
+	switch selected := m.selectedLineReference(f); {
+	case selected != "" && key.IsEnter() && strings.TrimSpace(m.line.Draft) != "" && !referencePattern.MatchString(m.line.Draft) && !strings.HasPrefix(m.line.Draft, "/"):
+		reference := selected + " "
 		m.line.Draft, m.line.Cursor = reference+m.line.Draft, m.line.Cursor+utf8.RuneCountInString(reference)
 	case hasChangeLines && key.IsEnter() && strings.TrimSpace(m.line.Draft) != "" && !strings.HasPrefix(m.line.Draft, "/") && !strings.HasPrefix(m.line.Draft, "@"):
 		// A request naming no line is about what the tab shows: the file, the commit or the repo.

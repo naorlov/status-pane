@@ -234,12 +234,12 @@ var HelpText = []string{
 }
 
 var ShortcutsText = []string{
-	"Enter       send the line, or run a command",
-	"↑ ↓         earlier lines; in a plan, pick a line",
+	"Enter       send the line, or run a command; Shift+Enter or Alt+Enter starts a new line in it",
+	"↑ ↓         the rows of the line, then earlier lines; in a plan, pick a line",
 	"← →         in a plan, fold and unfold the line's section",
-	"← → Ctrl+E  move in the line; Ctrl+W deletes a word",
+	"← → Ctrl+E  move in the line, Alt+←→ by word, Home/End or Ctrl+A/E to a row's ends; Ctrl+W deletes a word",
 	"Tab         next question to answer; Shift+Tab previous",
-	"Ctrl+V      paste an image",
+	"Ctrl+V      paste an image; a long paste goes in as [Pasted text #N], which Backspace removes whole",
 	"Ctrl+O      open or fold every run of finished steps, or every section of the plan or a diff",
 	"Shift+←→    fold or open the section of the selected line in a plan or a commit",
 	"←           in a plan, the list of plans",

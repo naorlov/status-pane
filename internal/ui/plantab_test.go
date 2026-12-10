@@ -56,7 +56,12 @@ func TestAPlanForReviewReplacesTheStatusAndCountsItsOpenQuestions(t *testing.T) 
 // checkCommentUnder checks that the row above the one holding comment holds line.
 func checkCommentUnder(t *testing.T, rows []string, comment, line string) {
 	t.Helper()
-	if above := rows[yOfRowWith(t, rows, comment)-1]; !strings.Contains(above, line) {
+	y := yOfRowWith(t, rows, comment)
+	// A comment being typed is in a box, whose top border is between it and its line.
+	if strings.Contains(rows[y-1], "╭─ Comment on ") {
+		y--
+	}
+	if above := rows[y-1]; !strings.Contains(above, line) {
 		t.Fatalf("%q is under %q, not %q", comment, above, line)
 	}
 }
@@ -65,7 +70,7 @@ func TestACommentIsTypedUnderTheSelectedLineAndQueuedWithItsText(t *testing.T) {
 	p := paneWithPlan(t)
 	p.Press("Down", "Down")
 	p.Type("why apart?")
-	checkCommentUnder(t, p.Rows(), "❯ why apart?", "Keep the plan apart from the status.")
+	checkCommentUnder(t, p.Rows(), "@ why apart?", "Keep the plan apart from the status.")
 	p.Press("Enter")
 	checkCommentUnder(t, strings.Split(p.WaitFor(contains("▶ why apart?")), "\n"), "▶ why apart?", "Keep the plan apart from the status.")
 	p.inboxIs(`@plan-comment 1: @3 ("Keep the plan apart from the status.") why apart?` + "\n")
@@ -108,7 +113,7 @@ func TestSlashHelpAndSlashShortcutsOpenABoxThatAnyKeyCloses(t *testing.T) {
 		return strings.Contains(text, "❯ /shortcuts") && !strings.Contains(text, "/help")
 	})
 	p.Press("Enter")
-	p.WaitFor(contains("Shortcuts", "Ctrl+V"))
+	p.WaitFor(contains("Shortcuts", "Tab         next question"))
 	p.Type("x")
 	p.WaitFor(func(text string) bool { return !strings.Contains(text, "Shortcuts") })
 	if line := p.InputLine(); line != "❯" {
@@ -125,12 +130,12 @@ func TestSlashHelpAndSlashShortcutsOpenABoxThatAnyKeyCloses(t *testing.T) {
 func TestAtNumbersOfPlanLinesSelectThemAndTheCommentGoesUnderTheFirst(t *testing.T) {
 	p := paneWithPlan(t)
 	p.Type("@5 and @3 both")
-	checkCommentUnder(t, p.Rows(), "❯ @5 and @3 both", "Keep the plan apart from the status.")
+	checkCommentUnder(t, p.Rows(), "@ @5 and @3 both", "Keep the plan apart from the status.")
 	if highlighted := p.HighlightedRows(); len(highlighted) != 2 || !strings.Contains(highlighted[1], "Keep every approved plan?") {
 		t.Fatalf("selected %q", highlighted)
 	}
 	p.Press("Enter")
-	p.WaitFor(func(text string) bool { return !strings.Contains(text, "❯ @5") })
+	p.WaitFor(func(text string) bool { return !strings.Contains(text, "@ @5") })
 	p.inboxIs(`@plan-comment 1: @5 ("- [ ] Keep every approved plan?") and @3 ("Keep the plan apart from the status.") both` + "\n")
 }
 
@@ -213,7 +218,7 @@ func TestACommandTypedInAPlanGoesInTheInputLineAtTheBottom(t *testing.T) {
 	p.Type("/he")
 	p.WaitFor(contains("❯ /help"))
 	x, y := p.Cursor()
-	if row := slices.Index(p.Rows(), "❯ /he"); x != 5 || y != row {
+	if row := slices.IndexFunc(p.Rows(), func(row string) bool { return strings.HasPrefix(row, "│ /he ") }); x != 5 || y != row {
 		t.Fatalf("the cursor is at %d, %d, not after /he on row %d", x, y, row)
 	}
 }
@@ -366,7 +371,7 @@ func TestThePlanLineBeingCommentedOnStaysSelectedOnceTheRewrittenPlanShows(t *te
 	if strings.Contains(text, "A new paragraph above.") {
 		t.Fatalf("the plan changed under the comment being typed:\n%s", text)
 	}
-	checkCommentUnder(t, strings.Split(text, "\n"), "❯ why apart?", "Keep the plan apart from the status.")
+	checkCommentUnder(t, strings.Split(text, "\n"), "@ why apart?", "Keep the plan apart from the status.")
 	p.Press("Enter")
 	p.WaitFor(contains("A new paragraph above."))
 	if !p.isSelected("Keep the plan apart from the status.") {
@@ -584,14 +589,14 @@ func TestCtrlUpRecallsARequestWhileSelectingAndSlashHistoryPicksOne(t *testing.T
 	p.Press("Enter")
 	p.Press("C-r")
 	p.Press("C-Up")
-	p.WaitFor(contains("❯ second request"))
+	p.WaitFor(contains("│ @ second request"))
 	p.Press(slices.Repeat([]string{"BSpace"}, len("second request"))...)
 	p.Type("/history")
 	p.Press("Enter")
 	p.WaitFor(contains("Last requests", "2  first request"))
 	p.Type("2")
 	p.WaitFor(func(text string) bool {
-		return strings.Contains(text, "❯ first request") && !strings.Contains(text, "Last requests")
+		return strings.Contains(text, "│ @ first request") && !strings.Contains(text, "Last requests")
 	})
 }
 

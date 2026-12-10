@@ -258,22 +258,12 @@ func reviewRows(requests []request, width int) []Row {
 	return rows
 }
 
-func readLines(path string) []string {
+func readRequests(path string) []string {
 	text, err := os.ReadFile(path)
 	if err != nil {
 		return nil
 	}
-	return splitLines(string(text))
-}
-
-// chunks cuts text into pieces of width runes, with an empty one after text that fills its last.
-func chunks(text string, width int) []string {
-	runes := []rune(text)
-	var found []string
-	for i := 0; i <= len(runes); i += width {
-		found = append(found, string(runes[i:min(i+width, len(runes))]))
-	}
-	return found
+	return requestsIn(splitLines(string(text)))
 }
 
 // render works out and draws the frame: the status read again, the rows, the boxes and the cursor.
@@ -398,7 +388,7 @@ func (m *Model) render() {
 		f.document = &text
 	}
 
-	f.queued = readLines(m.line.Inbox)
+	f.queued = readRequests(m.line.Inbox)
 	// Requests delivered to the agent stay shown until it rewrites the status after them.
 	deliveredFile := state.WithSuffix(m.path, ".delivered")
 	if info, err := os.Stat(deliveredFile); err == nil && !m.statusMtime.IsZero() && info.ModTime().Before(m.statusMtime) {
@@ -411,7 +401,7 @@ func (m *Model) render() {
 		_, comment, _ := rounds.ParsePlanComment(text)
 		return comment
 	}
-	for _, text := range readLines(deliveredFile) {
+	for _, text := range readRequests(deliveredFile) {
 		requests = append(requests, request{withoutRoundNumber(text), "▷", Pair(QueuedColor) | Dim, "✓"})
 	}
 	for _, text := range f.queued {
@@ -646,26 +636,34 @@ func (m *Model) render() {
 	// A command is no comment on a line, so it is typed in the input line at the bottom.
 	typingInline := draftAt >= 0 && !strings.HasPrefix(m.line.Draft, "/")
 	var commentRows []Row
-	cursorRow, cursorX, draftWidth := -1, 0, 1
+	var commentBox InputBox
+	commentBoxLeft := 0
+	cursorRow, cursorX := -1, 0
 	if draftAt >= 0 {
 		draftIndent := len(body[draftAt].MarginNote)
-		draftWidth = max(width-f.left-LabelGutterWidth-1-draftIndent-MarkWidth, 1)
+		boxWidth := max(width-f.left-LabelGutterWidth-1-draftIndent, 8)
+		commentBox = m.inputBox(&f, true)
+		commentBoxLeft = f.left + LabelGutterWidth + draftIndent
+		if typingInline {
+			m.line.RowWidth = commentBox.TextWidth(boxWidth)
+		}
+		var boxY, boxX int
 		if m.line.Draft != "" && typingInline {
-			for i, part := range chunks(m.line.Draft, draftWidth) {
-				mark := "❯"
-				if i > 0 {
-					mark = " "
+			var boxRows []BoxRow
+			boxRows, boxY, boxX = InputBoxRows(commentBox, m.line.Draft, m.line.Cursor, boxWidth, max(height/3, 3))
+			for i, row := range boxRows {
+				attr := Pair(QueuedColor)
+				if i == 0 || i == len(boxRows)-1 {
+					attr = commentBox.BorderAttr()
 				}
-				commentRows = append(commentRows, Row{Text: strings.Repeat(" ", draftIndent) + mark + " " + part, Attr: Pair(QueuedColor)})
+				commentRows = append(commentRows, Row{Text: strings.Repeat(" ", draftIndent) + row.Text, Attr: attr})
 			}
 		}
 		body = slices.Concat(body[:draftAt], commentRows, body[draftAt+1:])
 		f.sources = slices.Concat(f.sources[:draftAt], slices.Repeat(f.sources[draftAt:draftAt+1], len(commentRows)), f.sources[draftAt+1:])
-		cursorRow, cursorX = draftAt-1, f.left+LabelGutterWidth+draftIndent-2
+		cursorRow, cursorX = draftAt-1, commentBoxLeft-2
 		if len(commentRows) > 0 {
-			runes := []rune(m.line.Draft)
-			lineStart := m.line.Cursor / draftWidth * draftWidth
-			cursorRow, cursorX = draftAt, f.left+LabelGutterWidth+draftIndent+MarkWidth+DisplayWidth(string(runes[lineStart:m.line.Cursor]))
+			cursorRow, cursorX = draftAt+boxY, commentBoxLeft+boxX
 		}
 	}
 	m.line.ShortQuotes = map[string]string{}
@@ -720,29 +718,37 @@ func (m *Model) render() {
 		}
 	}
 	rowWidth := width - 3
-	draftRows := chunks(m.line.Draft, rowWidth)
 	var bottom []BottomRow
 	for _, r := range unplaced {
 		runes := []rune(r.text)
-		for i := 0; i < len(runes); i += rowWidth {
+		for _, span := range DraftRows(runes, rowWidth) {
 			mark, note := r.mark, r.marginNote
-			if i > 0 {
+			if span[0] > 0 {
 				mark, note = " ", ""
 			}
-			bottom = append(bottom, BottomRow{mark + " " + string(runes[i:min(i+rowWidth, len(runes))]), r.attr, note})
+			bottom = append(bottom, BottomRow{mark + " " + string(runes[span[0]:span[1]]), r.attr, note})
 		}
 	}
 	if len(bottom) > 0 {
 		bottom = slices.Insert(bottom, 0, BottomRow{strings.Repeat("┄", width-1), Dim, ""})
 	}
-	rule := BottomRow{strings.Repeat("─", width-1), Dim, ""}
-	bottom = append(bottom, rule)
+	// The box the draft is typed in, unless it is typed under a line or in a draft of a plan.
+	var box InputBox
+	var boxRows []BoxRow
+	boxCursorY, boxCursorX := 0, 0
 	if !typingInline && !f.typingInDraft {
-		bottom = append(bottom, BottomRow{"❯ " + draftRows[0], 0, ""})
-		for _, row := range draftRows[1:] {
-			bottom = append(bottom, BottomRow{"  " + row, 0, ""})
+		box = m.inputBox(&f, false)
+		m.line.RowWidth = box.TextWidth(width - 1)
+		boxRows, boxCursorY, boxCursorX = InputBoxRows(box, m.line.Draft, m.line.Cursor, width-1, max(height/3, 3))
+		for i, row := range boxRows {
+			attr := row.Attr
+			if i == 0 || i == len(boxRows)-1 {
+				attr = box.BorderAttr()
+			}
+			bottom = append(bottom, BottomRow{row.Text, attr, ""})
 		}
-		bottom = append(bottom, rule)
+	} else {
+		bottom = append(bottom, BottomRow{strings.Repeat("─", width-1), Dim, ""})
 	}
 	// The newest reply not dismissed takes rows from the bottom of the status, at most half of them:
 	// the tabs, their rule and the footer take three.
@@ -892,6 +898,19 @@ func (m *Model) render() {
 	endPart = m.profile.part("draw")
 	f.shown = Draw(screen, drawnBody, bottom, m.scroll, headerRows, options)
 	endPart()
+	// The sides of the boxes take the border's look, not their text's.
+	if box.hasSides(width - 1) {
+		for i := 1; i < len(boxRows)-1; i++ {
+			drawInputBoxSides(screen, height-1-len(boxRows)+i, 0, width-1, box.BorderAttr())
+		}
+	}
+	if boxWidth := width - commentBoxLeft - 1; len(commentRows) > 0 && commentBox.hasSides(boxWidth) {
+		for i := 1; i < len(commentRows)-1; i++ {
+			if y := slices.IndexFunc(f.shown, func(row ShownRow) bool { return row.Index == draftAt+i }); y >= 0 {
+				drawInputBoxSides(screen, len(headerRows)+y, commentBoxLeft, boxWidth, commentBox.BorderAttr())
+			}
+		}
+	}
 	if tab == "Claude" {
 		endPart = m.profile.part("claude")
 		m.drawClaude(&f, len(headerRows), height-len(bottom)-len(headerRows))
@@ -965,15 +984,13 @@ func (m *Model) render() {
 			screen.Move(caretY, min(textLeft+layout.CaretColumn, width-1))
 		}
 	case !typingInline:
-		runes := []rune(m.line.Draft)
-		row := m.line.Cursor / rowWidth
-		screen.Move(height-2-len(draftRows)+row, 2+DisplayWidth(string(runes[row*rowWidth:m.line.Cursor])))
+		screen.Move(height-1-len(boxRows)+boxCursorY, boxCursorX)
 	default:
 		y := slices.IndexFunc(f.shown, func(row ShownRow) bool { return row.Index == cursorRow })
 		if y < 0 {
 			f.cursorShown = false
 		} else {
-			screen.Move(len(headerRows)+y+m.line.Cursor/draftWidth*min(len(commentRows), 1), cursorX)
+			screen.Move(len(headerRows)+y, cursorX)
 		}
 	}
 	if m.keysGoToClaude() {

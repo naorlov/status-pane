@@ -226,6 +226,8 @@ var keyBytes = map[string]string{
 	"Enter": "\r", "Escape": "\x1b", "BSpace": "\x7f", "Tab": "\t", "BTab": "\x1b[Z", "Space": " ",
 	"Up": "\x1b[A", "Down": "\x1b[B", "Right": "\x1b[C", "Left": "\x1b[D",
 	"Home": "\x1b[1~", "End": "\x1b[4~", "DC": "\x1b[3~",
+	// Shift+Enter as the kitty keyboard protocol sends it, and Alt+Enter as Escape and Enter.
+	"S-Enter": "\x1b[13;2u", "M-Enter": "\x1b\r",
 	"PageUp": "\x1b[5~", "PPage": "\x1b[5~", "PageDown": "\x1b[6~", "NPage": "\x1b[6~",
 }
 
@@ -311,10 +313,27 @@ func (p *testPane) WaitFor(matches func(text string) bool) string {
 	}
 }
 
+// inputBoxRow is which row of rows is the first of the draft in the input box at the bottom, or -1.
+func inputBoxRow(rows []string) int {
+	for i := len(rows) - 2; i >= 0; i-- {
+		if strings.HasPrefix(rows[i], "╭─") {
+			return i + 1
+		}
+	}
+	return -1
+}
+
 func (p *testPane) InputLine() string {
 	p.t.Helper()
-	for _, row := range p.Rows() {
-		if strings.HasPrefix(row, "❯") {
+	// The first row of the draft in the input box, the lowest box on the screen, its sides left out;
+	// the glyph alone while the box shows its placeholder.
+	rows := p.Rows()
+	for i := len(rows) - 1; i >= 0; i-- {
+		row := strings.TrimSpace(strings.Trim(strings.TrimSpace(rows[i]), "│"))
+		if strings.HasPrefix(row, "❯") || strings.HasPrefix(row, "? ") {
+			if glyph, rest, _ := strings.Cut(row, " "); rest == "request · / command · @N a line" {
+				return glyph
+			}
 			return row
 		}
 	}

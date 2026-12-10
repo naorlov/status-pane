@@ -303,15 +303,22 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			break
 		}
 		// In the text of a draft or the Later tab a pasted line break is Enter; in the input line,
-		// where Enter sends, it is a space.
-		for _, r := range strings.ReplaceAll(msg.Content, "\r\n", "\n") {
+		// where Enter sends, it is Shift+Enter, and a long paste goes in as a chip.
+		content := strings.ReplaceAll(msg.Content, "\r\n", "\n")
+		if !m.frame.typingInDraft {
+			if content = strings.TrimRight(content, "\n"); IsLongPaste(content) {
+				m.line.PasteAsChip(content)
+				break
+			}
+		}
+		for _, r := range content {
 			switch {
 			case r != '\n' && r != '\r':
 				m.press(Key{Name: string(r), Text: string(r)})
 			case m.frame.typingInDraft:
 				m.press(Key{Name: "enter"})
 			default:
-				m.press(Key{Name: " ", Text: " "})
+				m.press(Key{Name: "shift+enter"})
 			}
 		}
 	case tea.MouseWheelMsg:

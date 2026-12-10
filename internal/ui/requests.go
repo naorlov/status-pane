@@ -17,7 +17,20 @@ var (
 	imagePattern             = regexp.MustCompile(`\[Image #(\d+)\]`)
 	expandedReferencePattern = regexp.MustCompile(`(@\d+(?:-\d+)?) \("(.*?)"\)`)
 	expandedImagePattern     = regexp.MustCompile(`(\[Image #\d+\]) \([^)]*\)`)
+	pastedTextPattern        = regexp.MustCompile(`\[Pasted text #(\d+)(?: \+\d+ lines|, \d+ characters)\]`)
+	pastedTextAtEndPattern   = regexp.MustCompile(pastedTextPattern.String() + `$`)
 )
+
+// ExpandPastes puts back in the request the text each chip, [Pasted text #N …], stands for.
+func ExpandPastes(request, pastesDir string) string {
+	return pastedTextPattern.ReplaceAllStringFunc(request, func(placeholder string) string {
+		text, err := os.ReadFile(filepath.Join(pastesDir, pastedTextPattern.FindStringSubmatch(placeholder)[1]+".txt"))
+		if err != nil {
+			return placeholder
+		}
+		return string(text)
+	})
+}
 
 // ExpandReferences follows each @N in the request with the text of item N, so it keeps its meaning
 // after the status changes. An @N already followed by its item's text, as in a request taken back
