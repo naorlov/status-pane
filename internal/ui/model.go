@@ -46,6 +46,8 @@ func tick() tea.Cmd {
 type Model struct {
 	path  string
 	agent agents.Process
+	// Whether each session that owns an artifact of the project ran when last asked, and when that was.
+	sessionsRunning map[string]sessionRunning
 	// The Claude Code pitwall started itself, which ends with the pane; nil when it follows one started elsewhere.
 	claude *childterm.Child
 	// The Claude tab has been shown, and so given Claude's terminal its size.

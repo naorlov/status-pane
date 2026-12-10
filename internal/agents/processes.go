@@ -207,3 +207,20 @@ func (p *KimiProcess) Read() {
 func (p *KimiProcess) SessionID() string { return p.sessionID }
 func (p *KimiProcess) State() string     { return p.state }
 func (p *KimiProcess) AgentName() string { return "Kimi" }
+
+// SessionRunning is whether an agent process has the session open now.
+func SessionRunning(sessionID string) bool {
+	if IsKimiSession(sessionID) {
+		dir := KimiSessionDir(sessionID)
+		return dir != "" && len(KimiPIDsWithSessionOpen(dir)) > 0
+	}
+	return findClaudeProcessRecordPath(func(record claudeProcessRecord) bool { return record.SessionID == sessionID }) != ""
+}
+
+// ClaimOwnership makes the session the owner, in ownerFile, of the plan or artifact beside it, unless
+// another session that still runs is: comments on it then go to the session's agent.
+func ClaimOwnership(ownerFile, sessionID string) {
+	if owner := state.Owner(ownerFile); owner != sessionID && (owner == "" || !SessionRunning(owner)) {
+		state.SetOwner(ownerFile, sessionID)
+	}
+}

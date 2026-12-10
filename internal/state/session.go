@@ -114,13 +114,6 @@ func SetOwner(ownerFile, id string) error {
 	return writeAtomically(ownerFile, []byte(id+"\n"))
 }
 
-// ClaimIfUnowned makes the session id the owner unless another session already is.
-func ClaimIfUnowned(ownerFile, id string) {
-	if Owner(ownerFile) == "" && id != "" {
-		SetOwner(ownerFile, id)
-	}
-}
-
 // SessionStatusFiles are every session's status file, in its folder, and those from before session
 // folders, <id>.md, beside each other.
 func SessionStatusFiles() []string {

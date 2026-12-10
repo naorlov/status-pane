@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"pitwall/internal/agents"
 	"pitwall/internal/changes"
 	"pitwall/internal/later"
 	"pitwall/internal/plans"
@@ -792,7 +793,7 @@ func (m *Model) decidePlan(decision string) string {
 	decided := plans.DecidedPlanFile(m.path, planFile, decision)
 	m.handOverWaitingPlanComments(planFile)
 	if state.InSessionFolder(m.path) {
-		state.ClaimIfUnowned(plans.OwnerFile(planFile), m.sessionID())
+		agents.ClaimOwnership(plans.OwnerFile(planFile), m.sessionID())
 	}
 	movePlan(planFile, decided)
 	if thoughts := plans.ThoughtsFile(planFile); fileExists(thoughts) {

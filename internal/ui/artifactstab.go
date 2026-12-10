@@ -167,11 +167,13 @@ func (m *Model) stepArtifactVersionBack() {
 }
 
 // handOverArtifactComments hands the agent the next comment on an artifact once it has marked the
-// last one answered, keeping the artifact's text at each.
+// last one answered, keeping the artifact's text at each. Of the project's sessions, the one that owns
+// the artifact does.
 func (m *Model) handOverArtifactComments(file string) {
 	roundsFile := artifacts.RoundsFile(file)
 	r := rounds.ReadRoundsFile(roundsFile)
-	if len(r.Rounds) == 0 {
+	if !slices.ContainsFunc(r.Rounds, func(round rounds.Round) bool { return !round.IsAnswered() }) ||
+		!m.takeOverCommentsIfFree(artifacts.OwnerFile(file), &r) {
 		return
 	}
 	text, err := os.ReadFile(file)
@@ -197,6 +199,8 @@ func (m *Model) queueArtifactComment(sent string) bool {
 	}
 	file := f.shownPlanFile
 	r := rounds.ReadRoundsFile(artifacts.RoundsFile(file))
+	// Typed here, it is this session's to answer, unless the session that owns the artifact still runs.
+	m.takeOverCommentsIfFree(artifacts.OwnerFile(file), &r)
 	r.Queue(sent, line, *f.document, rounds.AnsweredNumbersIn(artifacts.AnsweredFile(file)), m.now())
 	return r.WriteRoundsFile(artifacts.RoundsFile(file)) == nil
 }

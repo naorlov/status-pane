@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"pitwall/internal/agents"
+	"pitwall/internal/artifacts"
 	"pitwall/internal/plans"
 	"pitwall/internal/state"
 	"pitwall/internal/status"
@@ -47,14 +48,43 @@ func Gate(agent agents.Agent, stdin io.Reader, stdout, stderr io.Writer) int {
 			denyBuiltinTaskTrackingTools(agent, input, path, stdout)
 		}
 	case input.HookEventName == "PostToolUse":
+		claimWrittenPlansAndArtifacts(input.SessionID, path, []string{editedFile(input)})
 		deliverInboxWithStatusWrite(input, path, stdout)
 	case input.StopHookActive || state.Exists(state.WithSuffix(path, ".pause")):
 	default:
-		if reasons := blockReasons(agent, input, path); len(reasons) > 0 {
+		calls, ok := agent.TurnToolCalls(input)
+		if !ok {
+			return 0
+		}
+		written := make([]string, len(calls))
+		for i, call := range calls {
+			written[i] = call.FilePath
+		}
+		claimWrittenPlansAndArtifacts(input.SessionID, path, written)
+		if reasons := blockReasons(agent, input, path, calls); len(reasons) > 0 {
 			return agent.Block(reasons, stdout, stderr)
 		}
 	}
 	return 0
+}
+
+// claimWrittenPlansAndArtifacts makes the session the owner of each plan and artifact of its project
+// among written that no session that still runs owns, so that comments on it reach its agent.
+func claimWrittenPlansAndArtifacts(sessionID, path string, written []string) {
+	if !state.InSessionFolder(path) {
+		return
+	}
+	for _, file := range written {
+		if filepath.Ext(file) != ".md" {
+			continue
+		}
+		switch filepath.Dir(file) {
+		case plans.PlansDir(path):
+			agents.ClaimOwnership(plans.OwnerFile(file), sessionID)
+		case artifacts.Dir(path), artifacts.ArchiveDir(path):
+			agents.ClaimOwnership(artifacts.OwnerFile(file), sessionID)
+		}
+	}
 }
 
 func isStatusUpkeep(call agents.ToolCall) bool {
@@ -62,11 +92,7 @@ func isStatusUpkeep(call agents.ToolCall) bool {
 		strings.Contains(call.Command, "pitwall-inbox-wait") || strings.Contains(call.Command, "pitwall inbox-wait")
 }
 
-func blockReasons(agent agents.Agent, input agents.HookInput, path string) []string {
-	calls, ok := agent.TurnToolCalls(input)
-	if !ok {
-		return nil
-	}
+func blockReasons(agent agents.Agent, input agents.HookInput, path string, calls []agents.ToolCall) []string {
 	lastWork, lastStatus := -1, -1
 	for _, call := range calls {
 		if isStatusUpkeep(call) {
@@ -161,6 +187,24 @@ func denyBuiltinTaskTrackingTools(agent agents.Agent, input agents.HookInput, pa
 
 // deliverInboxWithStatusWrite appends the queued requests to the result of a write to the status file.
 func deliverInboxWithStatusWrite(input agents.HookInput, path string, stdout io.Writer) {
+	edited := editedFile(input)
+	if state.PanePastesRequests() {
+		return
+	}
+	var output string
+	// The hook is given only the first 2000 characters of a result, so a longer one would come back cut.
+	if edited != path || json.Unmarshal(input.ToolOutput, &output) != nil || utf8.RuneCountInString(output) >= 2000 {
+		return
+	}
+	if queued := state.TakeInbox(path); queued != "" {
+		agents.WriteJSON(stdout, map[string]any{"hookSpecificOutput": map[string]string{
+			"updatedToolOutput": output + "\n\n" + InboxHeader + "\n" + queued,
+		}})
+	}
+}
+
+// editedFile is the file a Kimi Code tool call wrote, made absolute against the session's directory.
+func editedFile(input agents.HookInput) string {
 	var toolInput struct {
 		Path string `json:"path"`
 	}
@@ -173,17 +217,5 @@ func deliverInboxWithStatusWrite(input agents.HookInput, path string, stdout io.
 		}
 		edited = filepath.Join(cwd, edited)
 	}
-	if state.PanePastesRequests() {
-		return
-	}
-	var output string
-	// The hook is given only the first 2000 characters of a result, so a longer one would come back cut.
-	if filepath.Clean(edited) != path || json.Unmarshal(input.ToolOutput, &output) != nil || utf8.RuneCountInString(output) >= 2000 {
-		return
-	}
-	if queued := state.TakeInbox(path); queued != "" {
-		agents.WriteJSON(stdout, map[string]any{"hookSpecificOutput": map[string]string{
-			"updatedToolOutput": output + "\n\n" + InboxHeader + "\n" + queued,
-		}})
-	}
+	return filepath.Clean(edited)
 }
