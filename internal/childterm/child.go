@@ -27,9 +27,13 @@ type Child struct {
 	// What is sent to the program, in order: the emulator's pipe blocks until the program side reads.
 	input chan func()
 
-	mu sync.Mutex
+	// The emulator records modes while it holds its own lock, so they have a lock of their own: sharing
+	// mu, which is held while the emulator is asked for its scrollback, would deadlock.
+	modesMu sync.Mutex
 	// The terminal modes the program has turned on or off.
 	modes map[ansi.Mode]bool
+
+	mu sync.Mutex
 	// How many lines the view is scrolled back into the scrollback, and how long the scrollback was
 	// when last looked at, so that output arriving meanwhile doesn't move the view.
 	scrollOffset, lastScrollbackLen int
@@ -72,8 +76,8 @@ func attach(process *os.Process, terminal *os.File, width, height int) *Child {
 	c := &Child{process: process, terminal: terminal, screen: cvt.NewSafeEmulator(width, height), exited: make(chan struct{}), input: make(chan func(), 1024), modes: map[ansi.Mode]bool{}}
 	setMode := func(on bool) func(ansi.Mode) {
 		return func(mode ansi.Mode) {
-			c.mu.Lock()
-			defer c.mu.Unlock()
+			c.modesMu.Lock()
+			defer c.modesMu.Unlock()
 			c.modes[mode] = on
 		}
 	}
@@ -128,8 +132,8 @@ func (c *Child) SendKey(key uv.KeyPressEvent) {
 
 // TakesMouse is whether the program has turned mouse reporting on.
 func (c *Child) TakesMouse() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.modesMu.Lock()
+	defer c.modesMu.Unlock()
 	for _, mode := range mouseReportingModes {
 		if c.modes[mode] {
 			return true
