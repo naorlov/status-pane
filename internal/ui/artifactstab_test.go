@@ -1,0 +1,143 @@
+package ui
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"pitwall/internal/artifacts"
+	"pitwall/internal/state"
+)
+
+const testArtifact = `# Merge the stack
+
+- [ ] ai-01 on main
+- [ ] ai-02 on ai-01
+`
+
+// paneWithArtifact is a pane that showed the status, then the Artifacts tab with the artifact merge.
+func paneWithArtifact(t *testing.T) *testPane {
+	p := newParallelTestPane(t)
+	p.WriteSteps(2, "")
+	p.Open()
+	p.Write(p.artifactFile("merge"), testArtifact)
+	p.WaitFor(contains("Artifacts"))
+	p.Type("/artifacts")
+	p.Press("Enter")
+	p.WaitFor(contains("ai-02 on ai-01"))
+	return p
+}
+
+func (p *testPane) artifactFile(name string) string {
+	return artifacts.Dir(p.StatusFile()) + "/" + name + ".md"
+}
+
+func TestTheArtifactsTabIsShownOnceTheSessionHasAnArtifact(t *testing.T) {
+	p := newParallelTestPane(t)
+	p.WriteSteps(2, "")
+	p.Open()
+	if strings.Contains(p.Rows()[0], "Artifacts") {
+		t.Fatalf("an Artifacts tab with no artifacts: %q", p.Rows()[0])
+	}
+	p.Write(p.artifactFile("merge"), testArtifact)
+	p.WaitFor(contains("Artifacts"))
+	p.Type("/artifacts")
+	p.Press("Enter")
+	text := p.WaitFor(contains("ai-01 on main"))
+	if !strings.Contains(text, "Merge the stack") {
+		t.Fatalf("the artifact isn't listed by its title:\n%s", text)
+	}
+}
+
+func TestSpaceTicksTheBoxOfTheArtifactLineSelectedInItsFile(t *testing.T) {
+	p := paneWithArtifact(t)
+	for !strings.Contains(p.SelectedRow(), "ai-01 on main") {
+		p.Press("Down")
+	}
+	p.Press(" ")
+	if got := p.Read(p.artifactFile("merge")); !strings.Contains(got, "- [x] ai-01 on main") || !strings.Contains(got, "- [ ] ai-02 on ai-01") {
+		t.Fatalf("Space didn't tick that line's box alone:\n%s", got)
+	}
+	p.Press(" ")
+	if got := p.Read(p.artifactFile("merge")); got != testArtifact {
+		t.Fatalf("Space again didn't untick it:\n%s", got)
+	}
+}
+
+func TestArtifactCommentsReachTheAgentOneAtATimeEachOnceTheLastIsMarkedAnswered(t *testing.T) {
+	p := paneWithArtifact(t)
+	for !strings.Contains(p.SelectedRow(), "ai-01 on main") {
+		p.Press("Down")
+	}
+	p.Type("merged?")
+	p.Press("Enter")
+	p.Press("Down")
+	p.Type("after ai-01")
+	p.Press("Enter")
+	p.inboxIs(`@artifact-comment merge 1: @2 ("- [ ] ai-01 on main") merged?` + "\n")
+
+	state.TakeInbox(p.StatusFile())
+	p.Write(p.artifactFile("merge"), strings.Replace(testArtifact, "- [ ] ai-01", "- [x] ai-01", 1))
+	p.Text()
+	if exists(p.SessionFile(".inbox")) {
+		t.Fatalf("the next comment is handed over before the last is marked answered: %q", p.Read(p.SessionFile(".inbox")))
+	}
+	p.Write(artifacts.AnsweredFile(p.artifactFile("merge")), "1\n")
+	p.Text()
+	p.inboxIs(`@artifact-comment merge 2: @3 ("- [ ] ai-02 on ai-01") after ai-01` + "\n")
+}
+
+func TestLinesChangedSinceTheArtifactWasLastLookedAtAreMarkedUntilItIsLeft(t *testing.T) {
+	p := paneWithArtifact(t)
+	p.Type("/status")
+	p.Press("Enter")
+	p.Text()
+	p.Write(p.artifactFile("merge"), strings.Replace(testArtifact, "ai-02 on ai-01", "ai-02 on ai-01, after review", 1))
+	p.Type("/artifacts")
+	p.Press("Enter")
+	text := p.WaitFor(contains("after review"))
+	if !strings.Contains(text, "1 line changed since you last looked") {
+		t.Fatalf("the changed line isn't counted:\n%s", text)
+	}
+	p.Type("/status")
+	p.Press("Enter")
+	p.Text()
+	p.Type("/artifacts")
+	p.Press("Enter")
+	if text := p.WaitFor(contains("after review")); strings.Contains(text, "changed since you last looked") {
+		t.Fatalf("still marked after it was looked at:\n%s", text)
+	}
+}
+
+func TestCtrlDStepsBackThroughTheVersionsOfAnArtifactThePaneSaw(t *testing.T) {
+	p := paneWithArtifact(t)
+	p.Write(p.artifactFile("merge"), strings.Replace(testArtifact, "ai-02 on ai-01", "ai-02 on main", 1))
+	p.WaitFor(contains("ai-02 on main"))
+	p.Press("C-d")
+	text := p.WaitFor(contains("ai-02 on ai-01"))
+	if !strings.Contains(text, "Version 1 of 2") {
+		t.Fatalf("the version stepped back to isn't named:\n%s", text)
+	}
+	p.Press("C-d")
+	p.WaitFor(contains("ai-02 on main"))
+}
+
+func TestCtrlXArchivesTheArtifactPickedAndBringsItBack(t *testing.T) {
+	p := paneWithArtifact(t)
+	p.Press("C-f")
+	p.Press("C-x")
+	if _, err := os.Stat(p.artifactFile("merge")); err == nil {
+		t.Fatal("the artifact is still in the list's directory")
+	}
+	archived := artifacts.ArchiveDir(p.StatusFile()) + "/merge.md"
+	if p.Read(archived) != testArtifact {
+		t.Fatal("the artifact isn't in archive/")
+	}
+	if text := p.WaitFor(contains("Archived: 1")); !strings.Contains(text, "Merge the stack") {
+		t.Fatalf("the archived artifact isn't listed under Archived:\n%s", text)
+	}
+	p.Press("C-x")
+	if p.Read(p.artifactFile("merge")) != testArtifact || exists(archived) {
+		t.Fatal("Ctrl+X again didn't bring it back")
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"pitwall/internal/artifacts"
 	"pitwall/internal/later"
 	"pitwall/internal/plans"
 )
@@ -94,8 +95,12 @@ func (m *Model) readPlanText(f *frame) string {
 
 // currentPlanEntry is the entry of the list of plans the keys act on: the one picked, else the one shown.
 func (m *Model) currentPlanEntry() string {
-	if slices.Contains(m.frame.planListEntries, m.chosenPlan) {
-		return m.chosenPlan
+	chosen := m.chosenPlan
+	if m.tab == "Artifacts" {
+		chosen = m.chosenArtifact
+	}
+	if slices.Contains(m.frame.planListEntries, chosen) {
+		return chosen
 	}
 	return m.frame.shownPlanFile
 }
@@ -105,6 +110,14 @@ func planListMarkAndName(f *frame, file string) (string, string) {
 	switch {
 	case file == newPlanEntry:
 		return "+", filepath.Base(newPlanEntry)
+	case file == archivedArtifactsEntry && slices.Contains(f.planListEntries, f.archivedArtifactFiles[0]):
+		return "▾", "Archived: " + strconv.Itoa(len(f.archivedArtifactFiles))
+	case file == archivedArtifactsEntry:
+		return "▸", "Archived: " + strconv.Itoa(len(f.archivedArtifactFiles))
+	case slices.Contains(f.artifactFiles, file):
+		return "◆", artifacts.Title(file)
+	case slices.Contains(f.archivedArtifactFiles, file):
+		return "◇", artifacts.Title(file)
 	case slices.Contains(f.draftFiles, file):
 		return "✎", plans.DraftTitle(file)
 	case slices.Contains(f.planBeingWrittenEntries, file):
@@ -181,6 +194,9 @@ func (m *Model) planHeaderLine(f *frame, document string, requests []request) []
 	planItems := slices.Clone(f.plan.SelectableLines)
 	for _, quote := range m.line.ShortQuotes {
 		planItems = append(planItems, quote)
+	}
+	if m.tab == "Artifacts" {
+		return planHeaderRows(document, false, requests, planItems, m.artifactHeaderParts(f), UsableWidth(m.width)-1)
 	}
 	roundsParts := m.roundsHeaderParts(f)
 	if roundsParts != nil {

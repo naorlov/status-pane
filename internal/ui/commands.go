@@ -27,6 +27,8 @@ type CommandContext struct {
 	PlanUnderReview, PlanShown, Selecting, CentredScrolling, ChangesShown, Queued  bool
 	PlanDraftShown, HasThoughts, LaterShown, IdeaAtCaret, RepliesShown, HasReplies bool
 	HasRounds                                                                      bool
+	// The Artifacts tab is shown, the session has artifacts, and one is picked in the tab.
+	ArtifactsShown, HasArtifacts, ArtifactPicked bool
 	// The pane started Claude itself, and whether its Claude tab is shown.
 	HasClaude, ClaudeShown bool
 	// Whether the plan under review, as shown, has lines changed since the version the user reviewed.
@@ -68,7 +70,7 @@ func SlashCommands(c CommandContext) []Command {
 	if c.LaterShown && c.IdeaAtCaret {
 		found = append(found, Command{"/drop", "Move the idea at the caret out of the list, into dropped/"})
 	}
-	if c.PlanShown || c.ChangesShown || c.LaterShown || c.RepliesShown {
+	if c.PlanShown || c.ArtifactsShown || c.ChangesShown || c.LaterShown || c.RepliesShown {
 		found = append(found, Command{"/status", "Switch to the status"})
 	}
 	if !c.RepliesShown && c.HasReplies {
@@ -76,13 +78,19 @@ func SlashCommands(c CommandContext) []Command {
 	}
 	if c.RepliesShown {
 		found = append(found, Command{"/dismiss", "Dismiss the reply selected, or bring it back"})
-	} else if c.NotDismissedReplyCount > 0 && !c.PlanShown && !c.ChangesShown && !c.LaterShown {
+	} else if c.NotDismissedReplyCount > 0 && !c.PlanShown && !c.ArtifactsShown && !c.ChangesShown && !c.LaterShown {
 		found = append(found, Command{"/dismiss", "Dismiss the newest reply"})
 	}
 	if !c.PlanShown {
 		found = append(found, Command{"/plan", "Switch to the plan"})
 	}
 	found = append(found, Command{"/new-plan", "Open a new draft to write thoughts for a plan in"})
+	if c.HasArtifacts && !c.ArtifactsShown {
+		found = append(found, Command{"/artifacts", "Switch to the artifacts"})
+	}
+	if c.ArtifactPicked {
+		found = append(found, Command{"/archive", "Archive the artifact picked, or bring an archived one back; Ctrl+X in the list"})
+	}
 	if c.ChangesShown {
 		found = append(found, Command{"/scope", "Show the changes since review, the uncommitted ones, the commits or the branch: /scope branch"},
 			Command{"/base", "Compare the branch with a ref, or with main again: /base v1.2"}, Command{"/review-all", "Mark every file shown reviewed"},
@@ -108,7 +116,7 @@ func SlashCommands(c CommandContext) []Command {
 	if c.HasClaude {
 		found = append(found, Command{"/cd", "Move Claude to another directory: /cd ~/src/app"}, Command{"/rename", "Rename the session: /rename fix the build"})
 	}
-	if !c.PlanShown && !c.ChangesShown && !c.LaterShown && !c.RepliesShown {
+	if !c.PlanShown && !c.ArtifactsShown && !c.ChangesShown && !c.LaterShown && !c.RepliesShown {
 		found = append(found, Command{"/review-in-status", "Show comments on the changes in the status too, or stop"})
 	}
 	if c.CentredScrolling {
@@ -117,7 +125,7 @@ func SlashCommands(c CommandContext) []Command {
 		found = append(found, Command{"/centre", "Keep the selected line in the middle as the text scrolls"})
 	}
 	found = append(found, Command{"/notify", map[string]string{"questions": "Notify on questions only", "all": "Also notify when " + agent + " stops with steps left", "off": "Stop notifying"}[nextNotifyLevel(c.NotifyLevel)]})
-	if !c.PlanShown && !c.ChangesShown && !c.LaterShown && !c.RepliesShown {
+	if !c.PlanShown && !c.ArtifactsShown && !c.ChangesShown && !c.LaterShown && !c.RepliesShown {
 		if c.Selecting {
 			found = append(found, Command{"/select", "Stop selecting items"})
 		} else {

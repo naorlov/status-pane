@@ -17,6 +17,9 @@ import (
 // round for the pane to hand over in its turn, and says whether it did. From the view of what each
 // comment changed, the plan is the latest.
 func (m *Model) queuePlanComment(sent string) bool {
+	if m.tab == "Artifacts" {
+		return m.queueArtifactComment(sent)
+	}
 	f := &m.frame
 	var shown string
 	switch {

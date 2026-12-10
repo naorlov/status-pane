@@ -87,7 +87,8 @@ func (m *Model) mouse(msg tea.MouseMsg) {
 	case len(f.shownPlanListFiles) > 0 && (f.planListCoversBody || column < f.left):
 		// Beside the plan the list keeps the focus; in its place, the plan clicked takes it back.
 		if 0 <= row && row < len(f.shownPlanListFiles) {
-			m.chosenPlan, m.planListFocused = f.shownPlanListFiles[row], f.left > 0
+			m.pickListEntry(f.shownPlanListFiles[row])
+			m.planListFocused = f.left > 0
 			m.selected, m.scroll, m.scrollToSelection = 0, 0, true
 		}
 		return

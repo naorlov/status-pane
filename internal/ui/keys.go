@@ -115,12 +115,16 @@ func (m *Model) press(key Key) {
 		}
 		m.line.Set("/ready", len("/ready"))
 		m.commandChoice = 0
+	case tab == "Artifacts" && f.artifactShown && key.Is("ctrl+d"):
+		m.stepArtifactVersionBack()
+	case key.Is("space") && !m.planListFocused && m.canToggleSelectedBox():
+		m.toggleSelectedBox()
 	case key.Is("ctrl+d") && (f.roundsShown || m.frame.context.HasRounds):
 		m.toggleRounds()
 	case key.Is("ctrl+g") && f.hasThoughts:
 		m.toggleThoughts()
 	case m.tabsFocused && key.Is("left", "right"):
-		tabs := shownTabs(tab, len(f.replies) > 0, m.claude != nil)
+		tabs := shownTabs(tab, f, m.claude != nil)
 		m.setTab(tabs[min(max(indexOf(tabs, tab)+direction(key), 0), len(tabs)-1)])
 	case key.Is("up") && m.line.Draft == "" && m.answerBox == nil && (f.selecting || m.fileListFocused || m.planListFocused) &&
 		(m.fileListFocused && m.currentListKey() == fileListRowKeys(f.filesInScope, m.foldedInFileList)[0] ||
@@ -130,8 +134,13 @@ func (m *Model) press(key Key) {
 		m.tabsFocused = true
 	case m.planListFocused && m.answerBox == nil && key.Is("up", "down"):
 		index := indexOf(f.planListEntries, m.currentPlanEntry()) + direction(key)
-		m.chosenPlan = f.planListEntries[min(max(index, 0), len(f.planListEntries)-1)]
+		m.pickListEntry(f.planListEntries[min(max(index, 0), len(f.planListEntries)-1)])
 		m.selected, m.scroll, m.scrollToSelection = 0, 0, true
+	case tab == "Artifacts" && m.planListFocused && m.currentPlanEntry() == archivedArtifactsEntry && strings.TrimSpace(m.line.Draft) == "" &&
+		(key.Is("right", "left") || key.IsEnter()):
+		m.archivedArtifactsShown = !key.Is("left") && !(key.IsEnter() && m.archivedArtifactsShown)
+	case tab == "Artifacts" && m.planListFocused && key.Is("ctrl+x"):
+		m.toggleArtifactArchived()
 	case m.planListFocused && key.Is("ctrl+f") || (m.planListFocused || f.newPlanShown) && strings.TrimSpace(m.line.Draft) == "" && (key.Is("right") || key.IsEnter()):
 		m.planListFocused = false
 		// A draft opens in its editor, the caret at the end of the text.
@@ -154,7 +163,7 @@ func (m *Model) press(key Key) {
 	case f.planListAvailable && !m.planListFocused && m.answerBox == nil && (key.Is("ctrl+f") || m.line.Draft == "" && key.Is("left")):
 		// The list of plans: beside the plan on a wide pane, else in its place.
 		m.planListFocused = true
-	case tab == "Plan" && len(items) > 0 && m.answerBox == nil && key.Is("shift+down", "shift+up"):
+	case (tab == "Plan" || tab == "Artifacts") && len(items) > 0 && m.answerBox == nil && key.Is("shift+down", "shift+up"):
 		// The next or previous section.
 		forward, at := key.Is("shift+down"), -1
 		if f.selecting {
@@ -210,7 +219,7 @@ func (m *Model) press(key Key) {
 			}
 			m.currentFile, m.currentDirectory, m.pendingHunkIndex, m.scroll, m.selectionToTop = &f.fileKeys[following], nil, &hunk, 0, true
 		}
-	case (tab == "Changes" || tab == "Plan") && key.Is("ctrl+b"):
+	case (tab == "Changes" || tab == "Plan" || tab == "Artifacts") && key.Is("ctrl+b"):
 		beside := f.left == 0
 		m.splitView, m.fileListFocused, m.planListFocused = &beside, false, false
 	case tab == "Changes" && m.changesScope == changes.ScopeCommits && m.openedChange == nil && f.selecting && len(items) > 0 && m.line.Draft == "" &&
@@ -309,13 +318,13 @@ func (m *Model) press(key Key) {
 		m.openChange(line)
 	case key.Is("ctrl+t", "ctrl+shift+t"):
 		// The next tab, round from the last to the first, or with Shift the one before.
-		tabs := shownTabs(tab, len(f.replies) > 0, m.claude != nil)
+		tabs := shownTabs(tab, f, m.claude != nil)
 		step := 1
 		if key.Is("ctrl+shift+t") {
 			step = len(tabs) - 1
 		}
 		m.setTab(tabs[(indexOf(tabs, tab)+step)%len(tabs)])
-	case tab == "Plan" && f.selecting && m.line.Draft == "" && key.Is("left", "shift+left") && m.changeToFold() != "":
+	case (tab == "Plan" || tab == "Artifacts") && f.selecting && m.line.Draft == "" && key.Is("left", "shift+left") && m.changeToFold() != "":
 		m.foldChange(m.changeToFold())
 	case f.selecting && len(items) > 0 && m.line.Draft == "" && key.Is("left", "shift+left") && m.selected < len(f.plan.HeadingOf) && f.plan.HeadingOf[m.selected] >= 0:
 		m.selected = f.plan.HeadingOf[m.selected]
@@ -677,10 +686,12 @@ func (m *Model) run(command string) {
 		m.toggleRounds()
 	case "/dismiss":
 		m.toggleReplyDismissed()
+	case "/archive":
+		m.toggleArtifactArchived()
 	case "/cd", "/rename":
 		m.typeToClaude(typed)
 	default:
-		m.tab = map[string]string{"/replies": "Replies", "/plan": "Plan", "/changes": "Changes", "/later": "Later", "/claude": "Claude"}[command]
+		m.tab = map[string]string{"/replies": "Replies", "/plan": "Plan", "/artifacts": "Artifacts", "/changes": "Changes", "/later": "Later", "/claude": "Claude"}[command]
 		if m.tab == "" {
 			m.tab = "Status"
 		}

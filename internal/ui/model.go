@@ -18,13 +18,14 @@ import (
 	"pitwall/internal/status"
 )
 
-var Tabs = []string{"Status", "Replies", "Plan", "Changes", "Later", "Claude"}
+var Tabs = []string{"Status", "Replies", "Plan", "Artifacts", "Changes", "Later", "Claude"}
 
 // shownTabs are the tabs in the tab bar: Replies only once the agent has replied to a question, or
-// while it is open; Claude only for the Claude the pane started.
-func shownTabs(current string, hasReplies, hasClaude bool) []string {
+// while it is open; Artifacts likewise once the session has one; Claude only for the Claude the pane started.
+func shownTabs(current string, f *frame, hasClaude bool) []string {
 	return slices.DeleteFunc(slices.Clone(Tabs), func(tab string) bool {
-		return tab == "Replies" && !hasReplies && current != "Replies" || tab == "Claude" && !hasClaude
+		return tab == "Replies" && len(f.replies) == 0 && current != "Replies" ||
+			tab == "Artifacts" && !f.hasArtifacts() && current != "Artifacts" || tab == "Claude" && !hasClaude
 	})
 }
 
@@ -124,8 +125,18 @@ type Model struct {
 	editor *MarkdownEditor
 	// Drafts handed to the agent while another plan's thoughts were in the thoughts file, which it asks about first.
 	queuedDrafts map[string]bool
-	// Whether the list of plans beside the plan has the focus, as the file list beside a diff can.
+	// Whether the list of plans beside the plan has the focus, as the file list beside a diff can;
+	// in the Artifacts tab, the list of artifacts.
 	planListFocused bool
+	// The artifact picked from the Artifacts tab's list; "" shows the one changed last.
+	chosenArtifact string
+	// Whether the Artifacts tab's list shows the archived artifacts under its Archived row.
+	archivedArtifactsShown bool
+	// The artifact the Artifacts tab showed at the last frame, "" outside it: leaving it marks it seen.
+	artifactLookedAt string
+	// How many versions back from now the Artifacts tab shows the artifact, 0 as it is now; and which.
+	artifactVersionsBack int
+	artifactVersionsBackFile   string
 	// The list beside the plan or the diff, as /split or Ctrl+B last set it; nil leaves it to the width and PITWALL_DIFF.
 	splitView *bool
 	// A line to select once the text it is in is drawn.
@@ -226,7 +237,7 @@ func New(path string) *Model {
 		reviewedAt:               map[changes.FileKey]time.Time{},
 		foldedInFileList:         map[changes.FileKey]bool{},
 		openedDiffs:              map[changes.OpenedChange]openedDiff{},
-		selectingIn:              map[string]bool{"Status": os.Getenv("PITWALL_SELECTION") == "on", "Replies": true, "Plan": true, "Changes": true, "Later": true},
+		selectingIn:              map[string]bool{"Status": os.Getenv("PITWALL_SELECTION") == "on", "Replies": true, "Plan": true, "Artifacts": true, "Changes": true, "Later": true},
 		centredScrolling:         os.Getenv("PITWALL_SCROLL") == "centre",
 		reviewInStatus:           os.Getenv("PITWALL_REVIEW_IN_STATUS") == "on",
 		notifyLevel:              notifyLevel,

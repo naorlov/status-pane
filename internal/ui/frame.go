@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"pitwall/internal/agents"
+	"pitwall/internal/artifacts"
 	"pitwall/internal/changes"
 	"pitwall/internal/later"
 	"pitwall/internal/plans"
@@ -101,6 +102,13 @@ type frame struct {
 	// The lines of the plan under review, as shown, changed since the version the user reviewed; nil
 	// before their first comment, and while another plan or the rounds view is shown.
 	planChanges *rounds.Comparison
+
+	// The Artifacts tab, which shares the Plan tab's list and view: the session's artifacts, those
+	// archived, whether one is shown, and the comments on it.
+	artifactFiles         []string
+	archivedArtifactFiles []string
+	artifactShown         bool
+	artifactRounds        rounds.Rounds
 
 	editorShown   bool
 	typingInDraft bool
@@ -329,12 +337,18 @@ func (m *Model) render() {
 	}
 	m.readPlanFiles(&f, planFiles)
 	m.readShownPlanRounds(&f, planFiles)
-	// The plan under review holds still while a line is typed, which may be a comment on it; Enter or
-	// emptying the line shows the plan as it is now.
-	holding := m.line.Draft != "" && m.planUnderReviewShown(&f)
-	if m.tab != "Plan" {
+	m.readArtifactFiles(&f)
+	// The plan under review, or an artifact, holds still while a line is typed, which may be a comment
+	// on it; Enter or emptying the line shows it as it is now.
+	holding := m.line.Draft != "" && (m.planUnderReviewShown(&f) || f.artifactShown)
+	switch {
+	case m.tab != "Plan" && m.tab != "Artifacts":
 		m.planText = nil
-	} else if !(f.numbered || holding) || m.planText == nil {
+	case (f.numbered || holding) && m.planText != nil:
+	case m.tab == "Artifacts":
+		text := m.artifactText(&f)
+		m.planText = &text
+	default:
 		text := m.readPlanText(&f)
 		m.planText = &text
 	}
@@ -400,7 +414,7 @@ func (m *Model) render() {
 		requests = append(requests, request{withoutRoundNumber(text), "▶", Pair(QueuedColor), ""})
 	}
 	// The comments on the plan the pane hasn't handed over yet, as queued as those in the inbox.
-	for _, round := range f.planRounds.Waiting() {
+	for _, round := range slices.Concat(f.planRounds.Waiting(), f.artifactRounds.Waiting()) {
 		requests = append(requests, request{round.Comment, "▶", Pair(QueuedColor), ""})
 	}
 	if m.status != nil {
@@ -449,7 +463,7 @@ func (m *Model) render() {
 
 	tab := m.tab
 	m.fileListFocused = m.fileListFocused && tab == "Changes" && f.shownFile != nil && m.openedChange == nil
-	f.planListAvailable = tab == "Plan"
+	f.planListAvailable = tab == "Plan" || tab == "Artifacts" && len(f.planListEntries) > 0
 	// The file list beside the diff on a wide pane; on a narrow one it takes the place of the diff while it has the focus.
 	if tab == "Changes" && m.changesScope != changes.ScopeCommits && m.openedChange == nil || f.planListAvailable {
 		f.left = changes.ChangesListWidth(width, m.splitView)
@@ -499,7 +513,11 @@ func (m *Model) render() {
 			}
 		}
 		var changeMarks *ChangeMarks
-		if f.planChanges = m.planChangesSinceReviewed(&f); f.planChanges != nil && !f.planChanges.IsRewrite() {
+		f.planChanges = m.planChangesSinceReviewed(&f)
+		if f.artifactShown {
+			f.planChanges = m.artifactChanges(&f)
+		}
+		if f.planChanges != nil && !f.planChanges.IsRewrite() {
 			changeMarks = changeMarksOf(*f.planChanges)
 		}
 		renderPlan := func() RenderedPlan {
@@ -741,7 +759,7 @@ func (m *Model) render() {
 			waitingIn["Plan"] = plans.OpenQuestionCount(string(text))
 		}
 	}
-	tabs, spans := tabBar(shownTabs(tab, len(f.replies) > 0, m.claude != nil), tab, waitingIn, m.tabsFocused, width)
+	tabs, spans := tabBar(shownTabs(tab, &f, m.claude != nil), tab, waitingIn, m.tabsFocused, width)
 	f.tabSpans = spans
 	// The tabs, then the pause's line and the plan's or the changes', under one rule.
 	var headerLineRows []HeaderRow
@@ -812,8 +830,9 @@ func (m *Model) render() {
 		PlanUnderReview: f.planUnderReview && f.shownPlanFile == f.planFile, PlanShown: tab == "Plan", Selecting: f.selecting,
 		CentredScrolling: m.centredScrolling, ChangesShown: tab == "Changes", Queued: len(f.queued) > 0, PlanDraftShown: f.planDraftShown,
 		HasRounds:           tab == "Plan" && len(f.shownPlanRounds.Rounds) > 0 && m.thoughtsShownFor == "",
-		PlanChangesToReview: f.planChanges != nil && len(f.planChanges.Changes) > 0,
-		HasThoughts:         f.hasThoughts, LaterShown: tab == "Later", IdeaAtCaret: f.caretIdeaFile != "", RepliesShown: tab == "Replies",
+		PlanChangesToReview: tab == "Plan" && f.planChanges != nil && len(f.planChanges.Changes) > 0,
+		ArtifactsShown:      tab == "Artifacts", HasArtifacts: f.hasArtifacts(), ArtifactPicked: tab == "Artifacts" && fileExists(m.currentPlanEntry()),
+		HasThoughts: f.hasThoughts, LaterShown: tab == "Later", IdeaAtCaret: f.caretIdeaFile != "", RepliesShown: tab == "Replies",
 		HasReplies: len(f.replies) > 0, NotDismissedReplyCount: waitingIn["Replies"],
 		PauseState: pauseState, NotifyLevel: m.notifyLevel, AgentName: agentName,
 		HasClaude: m.claude != nil, ClaudeShown: tab == "Claude", FileShown: f.shownFile != nil, HiddenRepoCount: f.hiddenRepoCount,
@@ -966,8 +985,23 @@ func (m *Model) footerKeys(f *frame) []string {
 		if slices.ContainsFunc(f.filesInScope, func(file *changes.ScopedFile) bool { return file.Root != f.filesInScope[0].Root }) {
 			keys[3] = "Ctrl+X hide repo"
 		}
+	case m.planListFocused && m.tab == "Artifacts" && m.currentPlanEntry() == archivedArtifactsEntry:
+		keys = []string{"↑↓ artifact", "→ archived ones", "← fold them", "Ctrl+B hide list"}
+	case m.planListFocused && m.tab == "Artifacts":
+		archive := "Ctrl+X archive"
+		if artifacts.IsArchived(m.currentPlanEntry()) {
+			archive = "Ctrl+X bring back"
+		}
+		keys = []string{"↑↓ artifact", "→ open", archive, "Ctrl+B hide list"}
 	case m.planListFocused:
 		keys = []string{"↑↓ plan", "→ open plan", "Ctrl+B hide list"}
+	case m.tab == "Artifacts" && f.artifactShown && m.artifactVersionsBack > 0:
+		keys = []string{"↑↓ pick", "Ctrl+D older version", "← artifacts"}
+	case m.tab == "Artifacts" && f.artifactShown && f.selecting:
+		keys = []string{"↑↓ pick", "type to comment", "Ctrl+D versions", "← artifacts"}
+		if m.canToggleSelectedBox() {
+			keys[1] = "Space tick"
+		}
 	case m.tab == "Changes" && m.openedChange != nil:
 		keys = []string{"↑↓ pick", "type to comment", "Ctrl+Y reviewed", "Esc back"}
 	case m.tab == "Changes" && m.changesScope == changes.ScopeCommits:

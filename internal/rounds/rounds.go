@@ -71,8 +71,10 @@ var (
 )
 
 // Read is the plan's rounds, none when it has no rounds file.
-func Read(planFile string) Rounds {
-	path := File(planFile)
+func Read(planFile string) Rounds { return ReadRoundsFile(File(planFile)) }
+
+// ReadRoundsFile is the rounds kept in path, none when there is no such file.
+func ReadRoundsFile(path string) Rounds {
 	info, err := os.Stat(path)
 	if err != nil {
 		return Rounds{}
@@ -109,13 +111,15 @@ func decode(path string) Rounds {
 	return found
 }
 
-// Write keeps the rounds beside the plan, replacing the file whole so a reader never sees half of it.
-func (r Rounds) Write(planFile string) error {
+// Write keeps the rounds beside the plan.
+func (r Rounds) Write(planFile string) error { return r.WriteRoundsFile(File(planFile)) }
+
+// WriteRoundsFile keeps the rounds in file, replacing it whole so a reader never sees half of it.
+func (r Rounds) WriteRoundsFile(file string) error {
 	data, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
 		return err
 	}
-	file := File(planFile)
 	if err := os.WriteFile(file+".writing", data, 0o644); err != nil {
 		return err
 	}
@@ -124,8 +128,13 @@ func (r Rounds) Write(planFile string) error {
 
 // AnsweredNumbers are the numbers of the plan comments the agent has marked answered.
 func AnsweredNumbers(statusFile string) map[int]bool {
+	return AnsweredNumbersIn(AnsweredFile(statusFile))
+}
+
+// AnsweredNumbersIn are the numbers the agent has marked answered in file, one on a line.
+func AnsweredNumbersIn(file string) map[int]bool {
 	found := map[int]bool{}
-	data, _ := os.ReadFile(AnsweredFile(statusFile))
+	data, _ := os.ReadFile(file)
 	for _, line := range strings.Split(string(data), "\n") {
 		if n, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "#"))); err == nil {
 			found[n] = true
@@ -134,7 +143,8 @@ func AnsweredNumbers(statusFile string) map[int]bool {
 	return found
 }
 
-var requestPattern = regexp.MustCompile(`^@plan-comment (\d+): ?`)
+// A comment on an artifact is drawn and taken back like one on the plan.
+var requestPattern = regexp.MustCompile(`^@(?:plan-comment|artifact-comment \S+) (\d+): ?`)
 
 // Request is the line the agent gets for a round: its number, then the comment.
 func Request(round Round) string {
