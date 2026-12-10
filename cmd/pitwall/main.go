@@ -22,6 +22,7 @@ import (
 	"pitwall/internal/childterm"
 	"pitwall/internal/hooks"
 	"pitwall/internal/plans"
+	"pitwall/internal/projects"
 	"pitwall/internal/state"
 	"pitwall/internal/status"
 	"pitwall/internal/ui"
@@ -34,6 +35,7 @@ const usage = `usage: pitwall [<session id> | --resume]
        pitwall start [--agent claude|kimi]
        pitwall inbox-wait <session id>
        pitwall paths [<session id>]
+       pitwall project move <from> <to>
        pitwall status --progress|--stop-reasons
 
 Shows an agent session's live status, plans, changes and ideas put off for later, and takes
@@ -53,6 +55,9 @@ follows the session whose status was written last.
   inbox-wait    wait for requests queued in the pane, and print them
   paths         print the session's status file and folders, and its project's: this session's
                 ($CLAUDE_CODE_SESSION_ID or $KIMI_CODE_SESSION_ID) with no session id
+  project move  move the plans, artifacts, Later list and sessions of one project into another,
+                merging them, as when a repo's origin changes; each is named by the project's
+                name, a remote's URL or a checkout's path
   status        print the progress line of the status on stdin, with --progress; with
                 --stop-reasons, why a subagent may not stop with that file, a reason a line
   -h, --help    show this`
@@ -97,6 +102,10 @@ func run(args []string) int {
 	case "paths":
 		if len(args) <= 2 {
 			return printPaths(args[1:])
+		}
+	case "project":
+		if len(args) == 4 && args[1] == "move" {
+			return moveProject(args[2], args[3])
 		}
 	case "status":
 		if slices.Contains(args, "--progress") {
@@ -224,6 +233,30 @@ func agentOnPath() string {
 		}
 	}
 	return ""
+}
+
+// moveProject moves the project from into to, and says what moved.
+func moveProject(fromArg, toArg string) int {
+	from, err := projects.ProjectNameFromArg(fromArg)
+	if err == nil {
+		var to string
+		if to, err = projects.ProjectNameFromArg(toArg); err == nil {
+			fromDir, toDir := state.ProjectDir(from), state.ProjectDir(to)
+			if !state.Exists(fromDir) {
+				err = fmt.Errorf("no project %s in %s", from, state.Dir())
+			} else {
+				var moves projects.Moves
+				moves, err = projects.MoveProject(fromDir, toDir)
+				projects.TellMovedSessions(fromDir, moves)
+				fmt.Printf("Moved %d files and folders from %s into %s.\n", len(moves), fromDir, toDir)
+			}
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "pitwall project move:", err)
+		return 1
+	}
+	return 0
 }
 
 // printPaths prints where the session's files are, and its project's.
