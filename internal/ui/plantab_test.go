@@ -130,7 +130,7 @@ func TestSlashHelpAndSlashShortcutsOpenABoxThatAnyKeyCloses(t *testing.T) {
 func TestAtNumbersOfPlanLinesSelectThemAndTheCommentGoesUnderTheFirst(t *testing.T) {
 	p := paneWithPlan(t)
 	p.Type("@5 and @3 both")
-	checkCommentUnder(t, p.Rows(), "@ @5 and @3 both", "Keep the plan apart from the status.")
+	checkCommentUnder(t, p.Rows(), "│ @5 and @3 both", "Keep the plan apart from the status.")
 	if highlighted := p.HighlightedRows(); len(highlighted) != 2 || !strings.Contains(highlighted[1], "Keep every approved plan?") {
 		t.Fatalf("selected %q", highlighted)
 	}

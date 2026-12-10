@@ -130,6 +130,10 @@ func (m *Model) inputBox(f *frame, inline bool) InputBox {
 	switch {
 	case inline:
 		box.Title, box.Glyph = "Comment on "+strings.TrimPrefix(m.selectedLineReference(f), "@file "), "@"
+		// A draft that starts with @ puts its own @ in the glyph's column, as a command's / does.
+		if strings.HasPrefix(draft, "@") {
+			box.Glyph = ""
+		}
 	case strings.HasPrefix(draft, "/"):
 		box.Title, box.Glyph, box.Hints = "Command", "", "Tab completes · ⏎ runs"
 	case answer != nil:

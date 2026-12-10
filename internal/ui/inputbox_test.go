@@ -240,6 +240,17 @@ func TestTheBoxIsTitledWithWhereEnterSendsAndItsGlyphShowsTheKindOfText(t *testi
 	titled("Answer: Pick one:", "│ ? @1")
 }
 
+func TestACommentStartingWithAtDrawsOneAtSign(t *testing.T) {
+	p := paneWithPlan(t)
+	p.Press("Down", "Down")
+	p.Type("@3 and")
+	rows := p.Rows()
+	yOfRowWith(t, rows, "│ @3 and")
+	if screen := strings.Join(rows, "\n"); strings.Contains(screen, "@ @") {
+		t.Fatalf("the comment's @ is drawn twice:\n%s", screen)
+	}
+}
+
 func TestACommentUnderALineIsTypedInABoxNamingTheLine(t *testing.T) {
 	p := paneWithPlan(t)
 	p.Press("Down", "Down")
