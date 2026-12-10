@@ -8,9 +8,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"pitwall/internal/later"
 	"pitwall/internal/state"
+	"pitwall/internal/statesync"
 )
 
 // laterDirOf is the Later list of the repo or directory at dir.
@@ -253,4 +255,23 @@ func TestTheLaterTabOpensWithDetailsFoldedAndShiftArrowsOpenAndFoldThem(t *testi
 	})
 	p.Press("C-o")
 	p.WaitFor(contains("With its details"))
+}
+
+func TestTheLaterTabsFooterSaysWhenTheStateDirLastSyncedOrWhyItFailed(t *testing.T) {
+	p := newTestPaneInItsOwnHome(t)
+	p.WriteSteps(2, "")
+	p.laterDirOfSessionIn(filepath.Join(p.scratchDir, "work"))
+	lastSyncFile := statesync.LastSyncFile(state.Dir())
+	syncedAt := time.Now().Add(-3 * time.Minute).Format(time.RFC3339)
+	p.Write(lastSyncFile, `{"synced_at":"`+syncedAt+`"}`)
+	p.Open()
+	p.Resize(200, testHeight)
+	p.openLaterTab()
+	p.WaitFor(contains("Tab makes it a detail · / more · synced 3m ago"))
+	p.Write(lastSyncFile, `{"synced_at":"`+syncedAt+`","failed_at":"`+time.Now().Add(-2*time.Minute).Format(time.RFC3339)+`","error":"couldn't reach the remote"}`)
+	p.WaitFor(contains("sync failed 2m ago: couldn't reach the remote · Ctrl+R"))
+	p.Press("C-t")
+	if strings.Contains(p.WaitFor(func(text string) bool { return !strings.Contains(text, "Tab makes it a detail") }), "sync failed") {
+		t.Error("a tab other than Later shows the sync")
+	}
 }

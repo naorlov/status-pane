@@ -21,6 +21,7 @@ import (
 	"pitwall/internal/replies"
 	"pitwall/internal/rounds"
 	"pitwall/internal/state"
+	"pitwall/internal/statesync"
 	"pitwall/internal/status"
 )
 
@@ -933,7 +934,19 @@ func (m *Model) render() {
 	case f.numbered && !m.statusMtime.IsZero():
 		footer += " · not updating while the input has @"
 	case f.document != nil || m.status != nil:
-		footer += " · " + strings.Join(append(m.footerKeys(&f), "/ more"), " · ")
+		keys := strings.Join(append(m.footerKeys(&f), "/ more"), " · ")
+		lastSync, failed := "", false
+		if tab == "Later" {
+			lastSync, failed = m.lastSyncWords()
+		}
+		switch {
+		case failed:
+			footer += " · " + lastSync + " · " + keys
+		case lastSync != "":
+			footer += " · " + keys + " · " + lastSync
+		default:
+			footer += " · " + keys
+		}
 	}
 	bottom = append(bottom, BottomRow{"  " + strings.TrimPrefix(footer, " · "), Dim, ""})
 
@@ -1091,6 +1104,27 @@ func wrappedURLParts(screen *Screen, rows int, link shownLink) []shownLink {
 		parts[i].url = link.url
 	}
 	return parts
+}
+
+// lastSyncWords say when the state dir last synced with the other machines, or that the last sync
+// failed and why; "" where it never synced.
+func (m *Model) lastSyncWords() (words string, failed bool) {
+	info, err := os.Stat(statesync.LastSyncFile(state.Dir()))
+	if err != nil {
+		return "", false
+	}
+	if !info.ModTime().Equal(m.lastSyncMtime) {
+		m.lastSync, m.lastSyncMtime = statesync.ReadLastSync(state.Dir()), info.ModTime()
+	}
+	last := m.lastSync
+	if last.Error != "" && last.FailedAt.After(last.SyncedAt) {
+		reason, _, _ := strings.Cut(last.Error, "\n")
+		return "sync failed " + FormatAge(m.now().Sub(last.FailedAt).Seconds()) + " ago: " + reason, true
+	}
+	if last.SyncedAt.IsZero() {
+		return "", false
+	}
+	return "synced " + FormatAge(m.now().Sub(last.SyncedAt).Seconds()) + " ago", false
 }
 
 // footerKeys are the keys the footer offers: at most four, those that do something here and now; / lists the rest.

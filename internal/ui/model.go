@@ -14,6 +14,7 @@ import (
 	"pitwall/internal/changes"
 	"pitwall/internal/childterm"
 	"pitwall/internal/state"
+	"pitwall/internal/statesync"
 	"pitwall/internal/status"
 )
 
@@ -72,6 +73,9 @@ type Model struct {
 	scroll        int
 	status        *status.Status
 	statusMtime   time.Time
+	// How the state dir's last sync went, as read when its file was last written then.
+	lastSync      statesync.LastSync
+	lastSyncMtime time.Time
 	answerBox     *AnswerBox
 	// Escape hides the answer box until the line is edited.
 	answerBoxHidden bool
