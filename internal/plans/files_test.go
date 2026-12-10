@@ -139,14 +139,14 @@ func TestSessionPlanFilesPutTheOneUnderReviewFirst(t *testing.T) {
 func TestDecidedPlanFilesAreNumbered(t *testing.T) {
 	dir := t.TempDir()
 	planFile := filepath.Join(dir, "s.plan")
-	if got := DecidedPlanFile(planFile, "approved"); got != filepath.Join(dir, "s.plan.1.approved") {
+	if got := DecidedPlanFile(planFile, planFile, "approved"); got != filepath.Join(dir, "s.plan.1.approved") {
 		t.Errorf("first: %q", got)
 	}
 	write(t, filepath.Join(dir, "s.plan.1.approved"), plan, 0)
-	if got := DecidedPlanFile(planFile, "approved"); got != filepath.Join(dir, "s.plan.2.approved") {
+	if got := DecidedPlanFile(planFile, planFile, "approved"); got != filepath.Join(dir, "s.plan.2.approved") {
 		t.Errorf("second: %q", got)
 	}
-	if got := DecidedPlanFile(planFile, "rejected"); got != filepath.Join(dir, "s.plan.1.rejected") {
+	if got := DecidedPlanFile(planFile, planFile, "rejected"); got != filepath.Join(dir, "s.plan.1.rejected") {
 		t.Errorf("rejected: %q", got)
 	}
 }

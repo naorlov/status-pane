@@ -130,8 +130,8 @@ func TestReadyMovesTheDraftToThePlanThoughtsAndApprovingMovesThemWithThePlan(t *
 	p.Press("C-g")
 	p.WaitFor(contains("Under review · Plan"))
 	p.Press("C-a", "Enter")
-	p.WaitFor(func(string) bool { return exists(p.SessionFile(".plan.1.approved")) })
-	if p.Read(p.SessionFile(".plan.1.thoughts")) != "# Cache\n\nAn idea\n" || exists(p.SessionFile(".plans/cache.thoughts")) {
+	p.WaitFor(func(string) bool { return exists(p.SessionFile(".plans/1-cache.approved.md")) })
+	if p.Read(p.SessionFile(".plans/1-cache.approved.thoughts")) != "# Cache\n\nAn idea\n" || exists(p.SessionFile(".plans/cache.thoughts")) {
 		t.Fatal("the thoughts didn't move with the approved plan")
 	}
 }

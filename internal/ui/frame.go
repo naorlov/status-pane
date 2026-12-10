@@ -284,10 +284,16 @@ func (m *Model) render() {
 	m.agent.Read()
 	// A Kimi the pane started has no session until its first prompt.
 	if id := m.agent.SessionID(); id != "" && id != m.sessionID() {
-		startingInbox := m.line.Inbox
+		wasPending, startingInbox := m.sessionID() == agents.KimiPendingSessionID, m.line.Inbox
 		m.openSession(state.StatusFile(id))
-		if strings.HasSuffix(startingInbox, agents.KimiPendingSessionID+".inbox") {
+		if wasPending {
 			prependInbox(startingInbox, m.line.Inbox)
+		}
+	} else if !fileExists(m.path) {
+		// The session's folder may turn up elsewhere than the pane looked for it, as when the pane
+		// started before the session did, from another directory.
+		if dir := state.SessionDir(id); dir != "" && filepath.Join(dir, state.StatusFileName) != m.path {
+			m.openSession(filepath.Join(dir, state.StatusFileName))
 		}
 	}
 	if m.tab != "Claude" {
@@ -425,7 +431,7 @@ func (m *Model) render() {
 	var requests []request
 	// A comment on the plan is shown without the number the agent marks it answered by, and a pasted
 	// text as its chip.
-	pastesDir := strings.TrimSuffix(m.line.Inbox, ".inbox") + ".pastes"
+	pastesDir := besideInbox(m.line.Inbox, ".pastes")
 	requestAsShown := func(text string) string {
 		_, comment, _ := rounds.ParsePlanComment(text)
 		return CollapsePastes(comment, pastesDir)

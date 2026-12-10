@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"pitwall/internal/state"
+
 	"encoding/json"
 	"fmt"
 	"os"
@@ -307,8 +309,7 @@ func (p *testPane) Append(path, text string) {
 func TestAKimiSessionIsFollowedThroughItsPresenceFileAndTranscriptAndOnToANewSession(t *testing.T) {
 	p := newTestPaneInItsOwnHome(t)
 	first, second := "session_11111111-1111-1111-1111-111111111111", "session_22222222-2222-2222-2222-222222222222"
-	stateDir := filepath.Dir(p.StatusFile())
-	p.Write(filepath.Join(stateDir, first+".md"), "# Goal\nParse the logs\n\n# Steps\n- [>] Read them\n")
+	p.Write(p.statusFileOf(first), "# Goal\nParse the logs\n\n# Steps\n- [>] Read them\n")
 	transcript := p.kimiSession(first, "Log parser")
 	p.Write(transcript, `{"type": "turn.prompt", "turnId": 1, "origin": {"kind": "user"}}`+"\n")
 	p.OpenSession(first)
@@ -323,7 +324,7 @@ func TestAKimiSessionIsFollowedThroughItsPresenceFileAndTranscriptAndOnToANewSes
 	p.WaitFor(contains("Stop Kimi after the tool call"))
 	p.Press("Escape")
 	// /new moves the process's presence file to the new session.
-	p.Write(filepath.Join(stateDir, second+".md"), "# Goal\nWrite the report\n\n# Steps\n- [>] Outline it\n")
+	p.Write(p.statusFileOf(second), "# Goal\nWrite the report\n\n# Steps\n- [>] Outline it\n")
 	p.kimiSession(second, "Report")
 	presence, _ := filepath.Glob(filepath.Join(p.home, ".kimi-code", "sessions", "*", first, "presence", "*.json"))
 	if err := os.Remove(presence[0]); err != nil {
@@ -356,12 +357,12 @@ func TestThePaneAndItsInboxSwitchToTheNewSessionAfterClear(t *testing.T) {
 	p.Open()
 	p.Write(record, `{"sessionId":"cleared"}`)
 	p.WaitFor(contains("waiting for"))
-	cleared := filepath.Join(filepath.Dir(p.StatusFile()), "cleared.md")
+	cleared := p.statusFileOf("cleared")
 	p.Write(cleared, "# Goal\nAfter clear\n\n# Steps\n- [>] Only step\n")
 	p.WaitFor(contains("After clear"))
 	p.Type("to the new session")
 	p.Press("Enter")
-	if inbox := p.Read(strings.TrimSuffix(cleared, ".md") + ".inbox"); inbox != "to the new session\n" {
+	if inbox := p.Read(state.WithSuffix(cleared, ".inbox")); inbox != "to the new session\n" {
 		t.Fatalf("the new session's inbox holds %q", inbox)
 	}
 }

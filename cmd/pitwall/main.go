@@ -18,8 +18,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"pitwall/internal/agents"
+	"pitwall/internal/artifacts"
 	"pitwall/internal/childterm"
 	"pitwall/internal/hooks"
+	"pitwall/internal/plans"
+	"pitwall/internal/state"
 	"pitwall/internal/status"
 	"pitwall/internal/ui"
 )
@@ -30,6 +33,7 @@ const usage = `usage: pitwall [<session id> | --resume]
        pitwall gate [--agent claude|kimi]
        pitwall start [--agent claude|kimi]
        pitwall inbox-wait <session id>
+       pitwall paths [<session id>]
        pitwall status --progress|--stop-reasons
 
 Shows an agent session's live status, plans, changes and ideas put off for later, and takes
@@ -47,6 +51,8 @@ follows the session whose status was written last.
   gate          the Stop, PreToolUse and PostToolUse hook
   start         the SessionStart hook
   inbox-wait    wait for requests queued in the pane, and print them
+  paths         print the session's status file and folders, and its project's: this session's
+                ($CLAUDE_CODE_SESSION_ID or $KIMI_CODE_SESSION_ID) with no session id
   status        print the progress line of the status on stdin, with --progress; with
                 --stop-reasons, why a subagent may not stop with that file, a reason a line
   -h, --help    show this`
@@ -88,6 +94,10 @@ func run(args []string) int {
 		if len(args) == 2 {
 			return hooks.InboxWait(args[1], os.Stdout)
 		}
+	case "paths":
+		if len(args) <= 2 {
+			return printPaths(args[1:])
+		}
 	case "status":
 		if slices.Contains(args, "--progress") {
 			text, _ := io.ReadAll(os.Stdin)
@@ -125,7 +135,7 @@ func view(sessionID, agent string, resume bool) int {
 	}
 	if child != nil {
 		defer func() { child.End() }()
-		sessionID, agent = strings.TrimSuffix(filepath.Base(adoptedPath), ".md"), adoptedAgentName
+		sessionID, agent = state.SessionIDOf(adoptedPath), adoptedAgentName
 	}
 	if sessionID == "" && agent == "" {
 		sessionID = cmp.Or(agents.RexAgentSessionID(), agents.TmuxAgentSessionID())
@@ -214,6 +224,22 @@ func agentOnPath() string {
 		}
 	}
 	return ""
+}
+
+// printPaths prints where the session's files are, and its project's.
+func printPaths(args []string) int {
+	id := cmp.Or(strings.Join(args, ""), os.Getenv("CLAUDE_CODE_SESSION_ID"), os.Getenv("KIMI_CODE_SESSION_ID"))
+	if id == "" {
+		fmt.Fprintln(os.Stderr, "pitwall paths: no session id given, and none in $CLAUDE_CODE_SESSION_ID or $KIMI_CODE_SESSION_ID")
+		return 2
+	}
+	statusFile := state.StatusFile(id)
+	fmt.Printf("status file     %s\nsession folder  %s\n", statusFile, filepath.Dir(statusFile))
+	if project := state.ProjectDirOf(statusFile); project != "" {
+		fmt.Printf("project folder  %s\nplans           %s\nartifacts       %s\nlater           %s\n",
+			project, plans.PlansDir(statusFile), artifacts.Dir(statusFile), filepath.Join(project, "later"))
+	}
+	return 0
 }
 
 func agentName(args []string) string {

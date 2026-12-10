@@ -234,24 +234,28 @@ def run_start_hook(home: Path, hook_input: str, *args: str, **env: str) -> subpr
     return subprocess.run([pitwall_binary(), "start", *args], input=hook_input, capture_output=True, text=True, env=env)
 
 
-def test_a_new_claude_session_gets_a_starter_status_file_and_is_told_of_it(home: Path) -> None:
-    result = run_start_hook(home, json.dumps({"session_id": SESSION, "source": "startup"}), CLAUDE_CODE_ENTRYPOINT="cli")
-    assert status_file(home).read_text().startswith("# Goal\n")
-    assert f"live status file, {status_file(home)}" in result.stdout
+def test_a_new_claude_session_gets_a_folder_in_its_project_with_a_starter_status_file_and_is_told_of_it(home: Path) -> None:
+    result = run_start_hook(home, json.dumps({"session_id": SESSION, "source": "startup", "cwd": str(home)}), CLAUDE_CODE_ENTRYPOINT="cli")
+    project = home / ".local" / "state" / "pitwall" / "home"
+    status = project / SESSION / "status.md"
+    assert status.read_text().startswith("# Goal\n")
+    assert f"live status file, {status}" in result.stdout
+    assert f"session folder, {status.parent}, and its plans, artifacts and Later list in its project's, {project};" in result.stdout
 
 
 def test_a_new_kimi_session_gets_a_starter_status_file_and_is_told_of_it_as_json(home: Path) -> None:
     result = run_start_hook(home, kimi_fixture(home, "hooks/SessionStart.json"), "--agent", "kimi")
-    assert kimi_status_file(home).read_text().startswith("# Goal\n")
+    status = home / ".local" / "state" / "pitwall" / "home-work" / KIMI_SESSION / "status.md"
+    assert status.read_text().startswith("# Goal\n")
     context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
-    assert f"live status file, {kimi_status_file(home)}" in context and "~/.kimi-code/AGENTS.md" in context
+    assert f"live status file, {status}" in context and "~/.kimi-code/AGENTS.md" in context
 
 
 def test_a_kimi_the_pane_started_is_told_the_pane_is_there_and_types_its_requests(home: Path) -> None:
     started = run_start_hook(home, kimi_fixture(home, "hooks/SessionStart.json"), "--agent", "kimi", PITWALL_PANE_PASTES_REQUESTS="1")
     context = json.loads(started.stdout)["hookSpecificOutput"]["additionalContext"]
     assert "pitwall pane that started it; do not open another" in context and "types the user's requests into this session's input" in context
-    kimi_status_file(home).unlink()
+    (home / ".local" / "state" / "pitwall" / "home-work" / KIMI_SESSION / "status.md").unlink()
     beside = run_start_hook(home, kimi_fixture(home, "hooks/SessionStart.json"), "--agent", "kimi")
     assert "do not open another" not in json.loads(beside.stdout)["hookSpecificOutput"]["additionalContext"]
 

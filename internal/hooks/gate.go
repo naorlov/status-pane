@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"pitwall/internal/agents"
+	"pitwall/internal/plans"
 	"pitwall/internal/state"
 	"pitwall/internal/status"
 )
@@ -97,7 +98,7 @@ func blockReasons(agent agents.Agent, input agents.HookInput, path string) []str
 		reasons = append(reasons, fmt.Sprintf("The plan %s has a name the pane doesn't show. A plan for review always goes in "+
 			"%s/<name>.md, even after other plans were decided: the pane numbers a plan "+
 			"itself once it is decided. Move it there with Bash mv, under a name no plan under review has.",
-			misnamed, state.WithSuffix(path, ".plans")))
+			misnamed, plans.PlansDir(path)))
 	}
 	if len(s.NothingWaitsLines) > 0 {
 		reasons = append(reasons, fmt.Sprintf("The live status file %s says under Waiting on you that nothing waits "+
@@ -154,7 +155,7 @@ func denyBuiltinTaskTrackingTools(agent agents.Agent, input agents.HookInput, pa
 	agents.WriteJSON(stdout, map[string]any{"hookSpecificOutput": map[string]string{
 		"permissionDecision": "deny",
 		"permissionDecisionReason": fmt.Sprintf("Track the work in the live status file %s instead. For a new task, write a plan for "+
-			"review to %s/<name>.md and wait for its approval before changing code.", path, state.WithSuffix(path, ".plans")),
+			"review to %s/<name>.md and wait for its approval before changing code.", path, plans.PlansDir(path)),
 	}})
 }
 

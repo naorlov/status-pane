@@ -2,7 +2,6 @@ package ui
 
 import (
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -226,7 +225,7 @@ type pressedLink struct {
 }
 
 func New(path string) *Model {
-	return newModel(path, agents.NewProcess(strings.TrimSuffix(filepath.Base(path), ".md")))
+	return newModel(path, agents.NewProcess(state.SessionIDOf(path)))
 }
 
 func newModel(path string, agent agents.Process) *Model {
@@ -264,7 +263,7 @@ func newModel(path string, agent agents.Process) *Model {
 	return m
 }
 
-func (m *Model) sessionID() string { return strings.TrimSuffix(filepath.Base(m.path), ".md") }
+func (m *Model) sessionID() string { return state.SessionIDOf(m.path) }
 
 // openSession shows the session whose status file is path, from the top.
 func (m *Model) openSession(path string) {

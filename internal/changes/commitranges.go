@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"pitwall/internal/state"
 )
 
 // WorkingCopy is the source a range has until /source names another: the files as they are on disk.
@@ -24,7 +26,7 @@ type ChosenRange struct {
 // ReadChosenRanges is each repo's chosen range, by its root, as kept in <session id>.ranges.
 func ReadChosenRanges(statusFile string) map[string]ChosenRange {
 	ranges := map[string]ChosenRange{}
-	text, err := os.ReadFile(withSuffix(statusFile, ".ranges"))
+	text, err := os.ReadFile(state.WithSuffix(statusFile, ".ranges"))
 	if err != nil || json.Unmarshal(text, &ranges) != nil || ranges == nil {
 		return map[string]ChosenRange{}
 	}
@@ -44,7 +46,7 @@ func ChangeChosenRange(statusFile, root string, change func(*ChosenRange)) error
 	} else {
 		ranges[root] = chosen
 	}
-	return writeJSON(withSuffix(statusFile, ".ranges"), ranges)
+	return writeJSON(state.WithSuffix(statusFile, ".ranges"), ranges)
 }
 
 // Revision is something a range can start or end at: a branch, a jj bookmark, a tag or a recent
@@ -116,7 +118,7 @@ func commitRangeReviewKey(file *ScopedFile) string {
 // <session id>.range-reviewed apart from the reviews of files on disk.
 func CommitRangeReviews(statusFile string) map[string]bool {
 	reviewed := map[string]bool{}
-	text, err := os.ReadFile(withSuffix(statusFile, ".range-reviewed"))
+	text, err := os.ReadFile(state.WithSuffix(statusFile, ".range-reviewed"))
 	if err != nil || json.Unmarshal(text, &reviewed) != nil || reviewed == nil {
 		return map[string]bool{}
 	}
@@ -129,7 +131,7 @@ func MarkCommitRangeReviewed(statusFile string, files []*ScopedFile) error {
 	for _, file := range files {
 		reviewed[commitRangeReviewKey(file)] = true
 	}
-	return writeJSON(withSuffix(statusFile, ".range-reviewed"), reviewed)
+	return writeJSON(state.WithSuffix(statusFile, ".range-reviewed"), reviewed)
 }
 
 // readCommitRangeFiles is the files that differ between two commits, each marked reviewed if it was for

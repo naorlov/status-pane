@@ -14,6 +14,7 @@ import (
 	"pitwall/internal/changes"
 	"pitwall/internal/later"
 	"pitwall/internal/plans"
+	"pitwall/internal/state"
 	"pitwall/internal/status"
 )
 
@@ -788,8 +789,11 @@ func readTrimmed(file string) string {
 // newest decided. The comments on it not handed over yet go to the agent first.
 func (m *Model) decidePlan(decision string) string {
 	planFile := m.frame.planFile
-	decided := plans.DecidedPlanFile(m.path, decision)
+	decided := plans.DecidedPlanFile(m.path, planFile, decision)
 	m.handOverWaitingPlanComments(planFile)
+	if state.InSessionFolder(m.path) {
+		state.ClaimIfUnowned(plans.OwnerFile(planFile), m.sessionID())
+	}
 	movePlan(planFile, decided)
 	if thoughts := plans.ThoughtsFile(planFile); fileExists(thoughts) {
 		os.Rename(thoughts, plans.ThoughtsFile(decided))

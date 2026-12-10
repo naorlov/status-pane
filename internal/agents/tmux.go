@@ -46,7 +46,7 @@ func TmuxAgentSessionID() string {
 	if len(statusFiles) == 0 {
 		return ""
 	}
-	return strings.TrimSuffix(filepath.Base(lastWritten(statusFiles)), ".md")
+	return state.SessionIDOf(lastWritten(statusFiles))
 }
 
 // processParents maps each running process to its parent.

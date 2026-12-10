@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"pitwall/internal/state"
 	"pitwall/internal/status"
 )
 
@@ -147,7 +148,12 @@ func OptionPickedBy(request string, openQuestions []status.Question) (question, 
 }
 
 // imagesDir is where the images pasted into a session's requests are kept.
-func imagesDir(inbox string) string { return strings.TrimSuffix(inbox, ".inbox") + ".images" }
+func imagesDir(inbox string) string { return besideInbox(inbox, ".images") }
+
+// besideInbox is the session's file named by suffix, beside its inbox.
+func besideInbox(inbox, suffix string) string {
+	return state.WithSuffix(state.StatusFileOf(inbox, ".inbox"), suffix)
+}
 
 func fileExists(path string) bool {
 	info, err := os.Stat(path)

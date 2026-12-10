@@ -14,6 +14,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 
+	"pitwall/internal/plans"
 	"pitwall/internal/state"
 )
 
@@ -27,7 +28,9 @@ type testPane struct {
 	// The pane's $HOME, and a directory of the test's own for what it works on, such as a repo.
 	home, scratchDir string
 	session          string
-	model            *Model
+	// Whether the session's files sit side by side in the state dir, as before session folders.
+	flat  bool
+	model *Model
 	// How far the pane's clock runs ahead of the real one; the changes are read in the background on it.
 	clockOffset atomic.Int64
 }
@@ -111,10 +114,46 @@ func resolvedTempDir(t *testing.T) string {
 	return dir
 }
 
-func (p *testPane) StatusFile() string { return state.StatusFile(p.session) }
+// StatusFile is the session's status file, in its folder under a project of the test's own, so that
+// tests running side by side never share plans or artifacts.
+func (p *testPane) StatusFile() string { return p.statusFileOf(p.session) }
 
-// SessionFile is the session's file beside its status file with suffix, such as ".plan".
-func (p *testPane) SessionFile(suffix string) string { return state.WithSuffix(p.StatusFile(), suffix) }
+func (p *testPane) statusFileOf(id string) string {
+	if p.flat {
+		return filepath.Join(state.Dir(), id+".md")
+	}
+	if dir := state.SessionDir(id); dir != "" {
+		return filepath.Join(dir, state.StatusFileName)
+	}
+	return filepath.Join(state.ProjectDir("project-"+p.session), id, state.StatusFileName)
+}
+
+// SessionFile is the session's file named by suffix as a status file from before session folders
+// had it beside it, such as ".plan" or ".inbox", where it is now: a plan in its project's plans, as
+// plan.md for the single plan of then, <n>-plan.approved.md once decided; any other in its folder.
+func (p *testPane) SessionFile(suffix string) string {
+	p.t.Helper()
+	if p.flat {
+		return state.WithSuffix(p.StatusFile(), suffix)
+	}
+	plansDir := plans.PlansDir(p.StatusFile())
+	rest, isPlanFile := strings.CutPrefix(suffix, ".plan.")
+	switch {
+	case strings.HasPrefix(suffix, ".plans/"):
+		return filepath.Join(plansDir, strings.TrimPrefix(suffix, ".plans/"))
+	case suffix == ".plan":
+		return filepath.Join(plansDir, "plan.md")
+	case isPlanFile && !strings.HasPrefix(rest, "draft."):
+		if number, decision, numbered := strings.Cut(rest, "."); numbered && strings.Trim(number, "0123456789") == "" {
+			if decision != "approved" && decision != "rejected" {
+				p.t.Fatalf("no file stands for %s in a project's plans", suffix)
+			}
+			return filepath.Join(plansDir, number+"-plan."+decision+".md")
+		}
+		return filepath.Join(plansDir, "plan."+rest)
+	}
+	return state.WithSuffix(p.StatusFile(), suffix)
+}
 
 // Read is what the file at path holds; a test fails on a file that isn't there.
 func (p *testPane) Read(path string) string {
@@ -171,7 +210,7 @@ func (p *testPane) Transcript(project string) string {
 func (p *testPane) Open() *testPane { return p.OpenSession(p.session) }
 
 func (p *testPane) OpenSession(id string) *testPane {
-	p.model = New(state.StatusFile(id))
+	p.model = New(p.statusFileOf(id))
 	if p.home == sharedHome {
 		// Off the settings of the panes running beside it in the same home.
 		p.model.splitView, p.model.settingsFile = map[string]bool{}, filepath.Join(p.scratchDir, "settings.json")

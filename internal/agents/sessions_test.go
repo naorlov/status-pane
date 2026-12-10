@@ -53,7 +53,7 @@ func jsonLine(t *testing.T, value map[string]any) string {
 }
 
 func statusFileIn(home, sessionID string) string {
-	return filepath.Join(home, ".local", "state", "pitwall", sessionID+".md")
+	return filepath.Join(home, ".local", "state", "pitwall", "project", sessionID, "status.md")
 }
 
 // writeKimiSession makes a Kimi Code session as ~/.kimi-code keeps it, open in the process pid: its index

@@ -3,6 +3,7 @@
 package state
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,14 +20,56 @@ func Dir() string {
 	return filepath.Join(base, "pitwall")
 }
 
-// StatusFile is a session's status file; its other files share its name, with another suffix.
+// StatusFile is a session's status file, status.md in its folder. A session with no folder yet gets
+// the one it would have under the project of the current directory; one from before session
+// folders, whose files sit side by side as <id>.<suffix>, keeps <id>.md until it is migrated.
 func StatusFile(sessionID string) string {
-	return filepath.Join(Dir(), sessionID+".md")
+	if dir := SessionDir(sessionID); dir != "" {
+		return filepath.Join(dir, StatusFileName)
+	}
+	if flat := filepath.Join(Dir(), sessionID+".md"); Exists(flat) {
+		return flat
+	}
+	cwd, _ := os.Getwd()
+	return filepath.Join(ProjectDir(cmp.Or(ProjectName(cwd), UnsortedProject)), sessionID, StatusFileName)
 }
 
-// WithSuffix is a session's file beside its status file: suffix ".inbox" gives <id>.inbox.
+// WithSuffix is a session's file beside its status file: suffix ".inbox" gives inbox in the session's
+// folder, or <id>.inbox beside a status file from before session folders.
 func WithSuffix(statusFile, suffix string) string {
+	if InSessionFolder(statusFile) {
+		return filepath.Join(filepath.Dir(statusFile), strings.TrimPrefix(suffix, "."))
+	}
 	return strings.TrimSuffix(statusFile, ".md") + suffix
+}
+
+// StatusFileOf is the status file whose WithSuffix with suffix is sessionFile.
+func StatusFileOf(sessionFile, suffix string) string {
+	if filepath.Base(sessionFile) == strings.TrimPrefix(suffix, ".") {
+		return filepath.Join(filepath.Dir(sessionFile), StatusFileName)
+	}
+	return strings.TrimSuffix(sessionFile, suffix) + ".md"
+}
+
+// InSessionFolder is whether statusFile is status.md in a session's folder, rather than <id>.md
+// beside other sessions' files.
+func InSessionFolder(statusFile string) bool { return filepath.Base(statusFile) == StatusFileName }
+
+// SessionIDOf is the id of the session whose status file statusFile is.
+func SessionIDOf(statusFile string) string {
+	if InSessionFolder(statusFile) {
+		return filepath.Base(filepath.Dir(statusFile))
+	}
+	return strings.TrimSuffix(filepath.Base(statusFile), ".md")
+}
+
+// ProjectDirOf is the directory of the project whose session statusFile is; "" for a status file
+// from before session folders.
+func ProjectDirOf(statusFile string) string {
+	if InSessionFolder(statusFile) {
+		return filepath.Dir(filepath.Dir(statusFile))
+	}
+	return ""
 }
 
 // TakeInbox takes the requests queued in the pane, records them as delivered and empties the inbox.

@@ -1,8 +1,10 @@
-// Package artifacts keeps a session's artifacts: Markdown documents the agent edits in place as work
-// goes on, in <session id>.artifacts/<name>.md, which the user reads, comments on and ticks off in the
-// pane. Beside each, under its name, are the comments on it (.rounds.json), the ones the agent has
-// answered (.answered), the text the user last looked at (.seen) and every version the pane has seen
-// (.versions/). An archived artifact is moved to archive/; what is kept beside it stays where it was.
+// Package artifacts keeps a project's artifacts: Markdown documents an agent edits in place as work
+// goes on, in artifacts/<name>.md in the project, which the user reads, comments on and ticks off in
+// the pane. Beside each, under its name, are the session that wrote it (.owner), the comments on it
+// (.rounds.json), the ones the agent has answered (.answered), the text the user last looked at
+// (.seen) and every version the pane has seen (.versions/). An archived artifact is moved to
+// archive/; what is kept beside it stays where it was. A session from before session folders kept
+// its own, in <session id>.artifacts/.
 package artifacts
 
 import (
@@ -21,16 +23,23 @@ import (
 
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
-// Dir is where a session's artifacts are kept.
-func Dir(statusFile string) string { return state.WithSuffix(statusFile, ".artifacts") }
+// Dir is where the session's artifacts are kept: its project's artifacts/.
+func Dir(statusFile string) string {
+	if project := state.ProjectDirOf(statusFile); project != "" {
+		return filepath.Join(project, "artifacts")
+	}
+	return state.WithSuffix(statusFile, ".artifacts")
+}
 
 func ArchiveDir(statusFile string) string { return filepath.Join(Dir(statusFile), "archive") }
 
-// Files are the artifacts in dir, the one changed last first.
-func filesIn(dir string) []string {
+// filesIn are the artifacts in dir, those of the session sessionID first, then the others, each the
+// one changed last first. An artifact no session has claimed counts as the session's.
+func filesIn(dir, sessionID string) []string {
 	entries, _ := os.ReadDir(dir)
 	type found struct {
 		path    string
+		own     bool
 		modTime time.Time
 	}
 	var files []found
@@ -40,10 +49,20 @@ func filesIn(dir string) []string {
 			continue
 		}
 		if info, err := entry.Info(); err == nil {
-			files = append(files, found{filepath.Join(dir, entry.Name()), info.ModTime()})
+			path := filepath.Join(dir, entry.Name())
+			owner := state.Owner(OwnerFile(path))
+			files = append(files, found{path, owner == "" || owner == sessionID, info.ModTime()})
 		}
 	}
-	slices.SortStableFunc(files, func(a, b found) int { return b.modTime.Compare(a.modTime) })
+	slices.SortStableFunc(files, func(a, b found) int {
+		if a.own != b.own {
+			if a.own {
+				return -1
+			}
+			return 1
+		}
+		return b.modTime.Compare(a.modTime)
+	})
 	paths := make([]string, len(files))
 	for i, file := range files {
 		paths[i] = file.path
@@ -51,11 +70,15 @@ func filesIn(dir string) []string {
 	return paths
 }
 
-// Files are the session's artifacts not archived, the one changed last first.
-func Files(statusFile string) []string { return filesIn(Dir(statusFile)) }
+// Files are the project's artifacts not archived, the session's own first, each the one changed last first.
+func Files(statusFile string) []string {
+	return filesIn(Dir(statusFile), state.SessionIDOf(statusFile))
+}
 
-// ArchivedFiles are the session's archived artifacts, the one changed last first.
-func ArchivedFiles(statusFile string) []string { return filesIn(ArchiveDir(statusFile)) }
+// ArchivedFiles are the project's archived artifacts, in the order Files has them.
+func ArchivedFiles(statusFile string) []string {
+	return filesIn(ArchiveDir(statusFile), state.SessionIDOf(statusFile))
+}
 
 func IsArchived(file string) bool { return filepath.Base(filepath.Dir(file)) == "archive" }
 
@@ -84,6 +107,9 @@ func RoundsFile(file string) string   { return besideFile(file, ".rounds.json") 
 func AnsweredFile(file string) string { return besideFile(file, ".answered") }
 func ReviewedFile(file string) string { return besideFile(file, ".reviewed") }
 func VersionsDir(file string) string  { return besideFile(file, ".versions") }
+
+// OwnerFile names the session that wrote the artifact, whose agent its comments go to.
+func OwnerFile(file string) string { return besideFile(file, ".owner") }
 
 // ToggleArchived moves an artifact into the archive, or back out of it, and gives where it is now.
 func ToggleArchived(file string) (string, error) {

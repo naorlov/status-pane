@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"pitwall/internal/state"
 )
 
 // fakeRex answers each rex command line with its canned output, and nothing for any other; it
@@ -111,7 +113,11 @@ func TestRexAgentSessionIDOutsideRexRunsNoRex(t *testing.T) {
 func TestStatusFileToShow(t *testing.T) {
 	home := testHome(t)
 	fakeRex(t, nil)
-	if got, err := StatusFileToShow("abc"); err != nil || got != statusFileIn(home, "abc") {
+	cwd, _ := os.Getwd()
+	noFolderYet := func(stateHome string) string {
+		return filepath.Join(stateHome, "pitwall", state.ProjectName(cwd), "abc", "status.md")
+	}
+	if got, err := StatusFileToShow("abc"); err != nil || got != noFolderYet(filepath.Join(home, ".local", "state")) {
 		t.Fatalf("StatusFileToShow(\"abc\") = %q, %v", got, err)
 	}
 	if got, err := StatusFileToShow(""); err == nil {
@@ -119,14 +125,14 @@ func TestStatusFileToShow(t *testing.T) {
 	}
 	writeFile(t, statusFileIn(home, "older"), "")
 	writeFile(t, statusFileIn(home, "newer"), "")
-	writeFile(t, filepath.Join(home, ".local", "state", "pitwall", "newest.plan"), "")
+	writeFile(t, filepath.Join(home, ".local", "state", "pitwall", "project", "plans", "newest.md"), "")
 	setModified(t, statusFileIn(home, "older"), time.Now().Add(-time.Hour))
 	if got, err := StatusFileToShow(""); err != nil || got != statusFileIn(home, "newer") {
 		t.Fatalf("StatusFileToShow(\"\") = %q, %v", got, err)
 	}
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)
-	if got, _ := StatusFileToShow("abc"); got != filepath.Join(stateHome, "pitwall", "abc.md") {
+	if got, _ := StatusFileToShow("abc"); got != noFolderYet(stateHome) {
 		t.Fatalf("StatusFileToShow(\"abc\") under XDG_STATE_HOME = %q", got)
 	}
 }

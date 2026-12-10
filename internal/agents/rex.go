@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"pitwall/internal/state"
@@ -57,7 +56,7 @@ func RexAgentSessionID() string {
 	if len(statusFiles) == 0 {
 		return ""
 	}
-	return strings.TrimSuffix(filepath.Base(lastWritten(statusFiles)), ".md")
+	return state.SessionIDOf(lastWritten(statusFiles))
 }
 
 func agentSessionInRexBlock(blockID string) string {
@@ -106,7 +105,7 @@ func StatusFileToShow(sessionID string) (string, error) {
 	if sessionID := RexAgentSessionID(); sessionID != "" {
 		return state.StatusFile(sessionID), nil
 	}
-	if latest := lastWritten(globIn(state.Dir(), "*.md")); latest != "" {
+	if latest := lastWritten(state.SessionStatusFiles()); latest != "" {
 		return latest, nil
 	}
 	return "", fmt.Errorf("no status file in %s yet", state.Dir())

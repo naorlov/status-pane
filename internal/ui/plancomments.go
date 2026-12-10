@@ -129,9 +129,9 @@ func (m *Model) handOverWaitingPlanComments(planFile string) {
 	r.Write(planFile)
 }
 
-// movePlan moves a plan under review to where a decided plan is kept, with its rounds and its
-// answered marks, and touches it, as the newest decided. <session id>.plan.answered stays, as
-// the session's other plans' numbers go on from it.
+// movePlan moves a plan under review to where a decided plan is kept, with its rounds, its
+// answered marks and the session it belongs to, and touches it, as the newest decided.
+// <session id>.plan.answered stays, as the session's other plans' numbers go on from it.
 func movePlan(planFile, decided string) {
 	os.Rename(planFile, decided)
 	now := time.Now()
@@ -139,6 +139,7 @@ func movePlan(planFile, decided string) {
 	os.Rename(plans.RoundsFile(planFile), plans.RoundsFile(decided))
 	if filepath.Ext(planFile) == ".md" {
 		os.Rename(plans.AnsweredFile(planFile), plans.AnsweredFile(decided))
+		os.Rename(plans.OwnerFile(planFile), plans.OwnerFile(decided))
 	}
 }
 

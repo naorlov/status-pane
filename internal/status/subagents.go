@@ -4,13 +4,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
+
+	"pitwall/internal/state"
 )
 
-// SubagentFile is the file the subagent called name owns, beside the session's status file:
-// <session id>.agents/<name>.md, in the status file's format.
+// SubagentFile is the file the subagent called name owns, in the session's folder:
+// agents/<name>.md, in the status file's format.
 func SubagentFile(statusFile, name string) string {
-	return filepath.Join(strings.TrimSuffix(statusFile, ".md")+".agents", name+".md")
+	return filepath.Join(state.WithSuffix(statusFile, ".agents"), name+".md")
 }
 
 // ReadSubagentFiles fills each step handed over to a subagent from the subagent's file, when it has

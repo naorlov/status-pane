@@ -53,7 +53,7 @@ func TestBuildingOnePlanLeavesTheOtherUnderReview(t *testing.T) {
 	p, _ := paneWithTwoPlans(t)
 	p.Type("/build")
 	p.Press("Enter")
-	p.WaitFor(func(string) bool { return exists(p.SessionFile(".plan.1.approved")) })
+	p.WaitFor(func(string) bool { return exists(p.SessionFile(".plans/1-input-box.approved.md")) })
 	if !strings.HasPrefix(p.Read(p.SessionFile(".inbox")), "The plan `input-box` is approved: implement it") {
 		t.Fatalf("the inbox holds %q", p.Read(p.SessionFile(".inbox")))
 	}
@@ -87,6 +87,7 @@ func TestStashingOnePlanLeavesTheOtherUnderReview(t *testing.T) {
 
 func TestAPlanFileFromAnOlderPaneIsListedAsPlanAndCommentedOnByName(t *testing.T) {
 	p := newParallelTestPane(t)
+	p.flat = true
 	p.WriteSteps(2, "")
 	p.Write(p.SessionFile(".plan"), testPlan)
 	p.Write(p.SessionFile(".plans/input-box.md"), strings.Replace(testPlan, "# Plan", "# Input box", 1))

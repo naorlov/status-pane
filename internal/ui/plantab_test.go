@@ -478,7 +478,7 @@ func TestEachDecidedPlanIsKeptAndTheListOfPlansOpensOne(t *testing.T) {
 	p.Type("/reject")
 	p.Press("Enter")
 	p.WaitFor(func(string) bool { return !exists(plan) })
-	if p.Read(p.SessionFile(".plan.1.approved")) != testPlan || !strings.Contains(p.Read(p.SessionFile(".plan.1.rejected")), "Second plan") {
+	if p.Read(p.SessionFile(".plan.1.approved")) != testPlan || !strings.Contains(p.Read(p.SessionFile(".plan.2.rejected")), "Second plan") {
 		t.Fatal("the decided plans aren't both kept")
 	}
 	p.Press("C-t")

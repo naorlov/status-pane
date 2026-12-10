@@ -38,6 +38,8 @@ func prependInbox(from, to string) {
 		return
 	}
 	since, _ := os.ReadFile(to)
+	// The pane may see Kimi's session before Kimi's start hook has made its folder.
+	os.MkdirAll(filepath.Dir(to), 0o755)
 	if os.WriteFile(to, append(queued, since...), 0o644) == nil {
 		os.Remove(from)
 	}
@@ -47,7 +49,7 @@ func prependInbox(from, to string) {
 func (m *Model) StartedAgent() *childterm.Child { return m.claude }
 
 func agentProcess(agent, path string, child *childterm.Child) agents.Process {
-	sessionID := strings.TrimSuffix(filepath.Base(path), ".md")
+	sessionID := state.SessionIDOf(path)
 	if agent == "kimi" {
 		return agents.KimiProcessOf(sessionID, child.PID())
 	}

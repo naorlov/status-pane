@@ -148,9 +148,9 @@ func pasteChip(number, text string) string {
 	return fmt.Sprintf("[Pasted text #%s +%d lines]", number, strings.Count(text, "\n")+1)
 }
 
-// PasteAsChip saves text as the next <session id>.pastes/N.txt and puts its chip at the cursor.
+// PasteAsChip saves text as the next pastes/N.txt in the session's folder and puts its chip at the cursor.
 func (l *InputLine) PasteAsChip(text string) {
-	dir := strings.TrimSuffix(l.Inbox, ".inbox") + ".pastes"
+	dir := besideInbox(l.Inbox, ".pastes")
 	os.MkdirAll(dir, 0o755)
 	entries, _ := os.ReadDir(dir)
 	number := strconv.Itoa(len(entries) + 1)
@@ -184,7 +184,7 @@ func (l *InputLine) replaceImageFilePaths() {
 }
 
 func (l *InputLine) Queue(typed string, numberedItems []string) {
-	sent := ExpandPastes(ExpandReferences(ExpandImages(typed, l.ImagesDir()), numberedItems, l.ShortQuotes), strings.TrimSuffix(l.Inbox, ".inbox")+".pastes")
+	sent := ExpandPastes(ExpandReferences(ExpandImages(typed, l.ImagesDir()), numberedItems, l.ShortQuotes), besideInbox(l.Inbox, ".pastes"))
 	if l.QueuePlanComment != nil && l.QueuePlanComment(sent) {
 		l.moveToHistory(typed)
 		return
@@ -193,6 +193,8 @@ func (l *InputLine) Queue(typed string, numberedItems []string) {
 }
 
 func appendLine(path, text string) {
+	// A Kimi the pane started has no session folder until its first prompt opens its session.
+	os.MkdirAll(filepath.Dir(path), 0o755)
 	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return
@@ -209,7 +211,7 @@ func (l *InputLine) Send(sent, typed string) {
 
 // moveToHistory adds typed to the history and empties the line.
 func (l *InputLine) moveToHistory(typed string) {
-	appendLine(strings.TrimSuffix(l.Inbox, ".inbox")+".history", typed)
+	appendLine(besideInbox(l.Inbox, ".history"), typed)
 	l.History = append(l.History, typed)
 	l.HistoryIndex = len(l.History)
 	l.Clear()
@@ -415,7 +417,7 @@ func (l *InputLine) Press(key Key, numberedItems []string) {
 }
 
 func (l *InputLine) SaveDraft() {
-	draftFile := strings.TrimSuffix(l.Inbox, ".inbox") + ".draft"
+	draftFile := besideInbox(l.Inbox, ".draft")
 	if l.Draft != "" {
 		os.WriteFile(draftFile, []byte(l.Draft), 0o644)
 	} else {

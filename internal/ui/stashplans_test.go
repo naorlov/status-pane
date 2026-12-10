@@ -115,7 +115,7 @@ func TestCtrlAOnAStashedPlanBringsItBackUnderReviewWithItsThoughtsAndComments(t 
 
 func TestCtrlAOnAStashedPlanWhileAnotherIsUnderReviewPutsItUnderReviewBesideIt(t *testing.T) {
 	p, idea := paneWithAStashedPlan(t, "reviewed")
-	p.Write(p.SessionFile(".plan"), "# Another\n")
+	p.Write(p.SessionFile(".plans/another.md"), "# Another\n")
 	p.Write(p.SessionFile(".plans/plan.md"), "# Plan\n\nTaken.\n")
 	p.Open()
 	p.WaitFor(contains("Taken."))
@@ -126,7 +126,7 @@ func TestCtrlAOnAStashedPlanWhileAnotherIsUnderReviewPutsItUnderReviewBesideIt(t
 	p.Press("C-a")
 	planFile := p.SessionFile(".plans/plan-2.md")
 	p.WaitFor(func(string) bool { return exists(planFile) })
-	if p.Read(p.SessionFile(".plan")) != "# Another\n" || p.Read(p.SessionFile(".plans/plan.md")) != "# Plan\n\nTaken.\n" || exists(idea) {
+	if p.Read(p.SessionFile(".plans/another.md")) != "# Another\n" || p.Read(p.SessionFile(".plans/plan.md")) != "# Plan\n\nTaken.\n" || exists(idea) {
 		t.Fatal("a plan under review was replaced, or the stashed one is still in the Later list")
 	}
 	if !strings.HasPrefix(p.Read(p.SessionFile(".inbox")), "The plan `plan-2` is under review again, in "+planFile) {
