@@ -93,7 +93,7 @@ func TestArtifactCommentsReachTheAgentOneAtATimeEachOnceTheLastIsMarkedAnswered(
 	p.Press("Down")
 	p.Type("after ai-01")
 	p.Press("Enter")
-	p.inboxIs(`@artifact-comment merge 1: @2 ("- [ ] ai-01 on main") merged?` + "\n")
+	p.inboxIs(`@artifact-comment merge 1: @3 ("- [ ] ai-01 on main") merged?` + "\n")
 
 	state.TakeInbox(p.StatusFile())
 	p.Write(p.artifactFile("merge"), strings.Replace(testArtifact, "- [ ] ai-01", "- [x] ai-01", 1))
@@ -103,7 +103,7 @@ func TestArtifactCommentsReachTheAgentOneAtATimeEachOnceTheLastIsMarkedAnswered(
 	}
 	p.Write(artifacts.AnsweredFile(p.artifactFile("merge")), "1\n")
 	p.Text()
-	p.inboxIs(`@artifact-comment merge 2: @3 ("- [ ] ai-02 on ai-01") after ai-01` + "\n")
+	p.inboxIs(`@artifact-comment merge 2: @4 ("- [ ] ai-02 on ai-01") after ai-01` + "\n")
 }
 
 // changeArtifactWhileAway changes the artifact merge while the Status tab is shown, then shows it again.

@@ -17,8 +17,8 @@
   "contradictions": [],
   "progress": "1/1 ◼ no step in progress",
   "lines": [
-    "    Ship the importer",
+    "@1  Ship the importer",
     "    ",
-    "@1  ✓ Write the parser"
+    "@2  ✓ Write the parser"
   ]
 }

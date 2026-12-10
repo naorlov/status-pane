@@ -35,15 +35,15 @@
   "contradictions": [],
   "progress": "1/5 ◼ Write the harness › The clock › Port the Status tests → status-tests",
   "lines": [
-    "    Move the viewer tests to Go",
+    "@1  Move the viewer tests to Go",
     "    ",
-    "@1  ✓ Plan the port",
-    "@2  ▶ Write the harness",
-    "@3     ▶ The clock",
-    "@4  ▶ Port the Status tests → status-tests",
+    "@2  ✓ Plan the port",
+    "@3  ▶ Write the harness",
+    "@4     ▶ The clock",
+    "@5  ▶ Port the Status tests → status-tests",
     "       status-tests",
-    "@5  ○ Port the Changes tests → changes-tests",
+    "@6  ○ Port the Changes tests → changes-tests",
     "       changes-tests",
-    "@6  ○ Rebase onto the main line → not a name!"
+    "@7  ○ Rebase onto the main line → not a name!"
   ]
 }

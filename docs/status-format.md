@@ -12,7 +12,7 @@ Three sections are read: `goal`, `waiting on you` and `steps`. Lines before the 
 
 ## Goal
 
-Each non-blank line of the Goal section, stripped, is part of the goal; the pane shows them joined with spaces, as one line in bold. ([working](status-format/working.md))
+Each non-blank line of the Goal section, stripped, is part of the goal; the pane shows them joined with spaces, as one line in bold, the first item an `@N` can name. ([working](status-format/working.md))
 
 ## Waiting on you
 
@@ -83,6 +83,6 @@ A run of finished steps folds into one line, all but its last step: two or more 
 
 ## Numbers
 
-What a request names with `@N` is the N-th item as the pane shows it, counted from 1 in the order drawn: each question, then each of its options, then each step shown, the current step's substeps after it. A folded run's line has no number, nor does a step in it until the fold is opened. An option's text, for `@N`, is `<question> › <option>`.
+What a request names with `@N` is the N-th item as the pane shows it, counted from 1 in the order drawn: the goal, then each question, then each of its options, then each step shown, the current step's substeps after it. A folded run's line has no number, nor does a step in it until the fold is opened. An option's text, for `@N`, is `<question> › <option>`.
 
 In the examples' `lines`, each line the pane draws is shown with its number in front, without wrapping; a blank line separates the goal, the questions with options and the steps.

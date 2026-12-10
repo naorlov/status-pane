@@ -94,12 +94,12 @@ While the input line holds an `@`, the viewer doesn't reparse, so the `@N` label
 
 `RenderStatus()` turns the status into a list of `Row`s: `Text`, `Attr` (colour and style), `Label` (the `@N`, or empty) and `MarginNote` (a duration or fold arrow, or empty). Indentation is part of `Text`. Along the way it builds:
 
-- **`NumberedItems`**: the text of every question, option, step and substep shown, in screen order. `@N` refers to item N in this list, and an option's entry is `question › option`.
+- **`NumberedItems`**: the text of the goal and of every question, option, step and substep shown, in screen order. `@N` refers to item N in this list, and an option's entry is `question › option`.
 - **`FoldKeyByLine`**: which fold a click on a given line toggles.
 
 What it emits, in order:
 
-1. The goal, bold, then a blank line.
+1. The goal, bold, an item like the questions and steps, then a blank line.
 2. `? WAITING ON YOU`, then each question as `• text` at column 0 and its options as `◦ text` three columns in. A blank line follows a question that has options.
 3. The steps, through `addSteps` in `status.Layout()`:
    - A run of finished steps folds into one `✓ N done: a · b…` line, cut to fit one row with `▶` in its margin. The fold covers every step of the run but its last. Top-level runs fold from two steps, substep runs from three.
@@ -192,11 +192,11 @@ With selection on (Ctrl+R, `/select`, or `PITWALL_SELECTION=on`), the `Model` ke
 
 ### Plan mode
 
-While `<id>.plan` exists, or on the Plan tab, the body is `RenderPlan()`'s lines in place of the goal and steps. The Waiting on you section shows only in the Status tab, but `RenderStatus()` still numbers its questions first, so an `@N` names the same line in every tab:
+While `<id>.plan` exists, or on the Plan tab, the body is `RenderPlan()`'s lines in place of the goal and steps. The Waiting on you section shows only in the Status tab, but `RenderStatus()` still numbers the goal and the questions first, so an `@N` names the same line in every tab:
 
 - `plans.StyleLine()` styles one Markdown line at a time: a heading bold at the left edge without its `#`s, list items with `•`, `○` or `✓`, quotes with `│`, code dimmed; everything but headings is two columns in, so `VisibleRows()` pins the last heading scrolled past. Code fences are dropped.
 - A run of `|` lines whose second is a delimiter row (`plans.IsTableDelimiterRow()`) is a table: `newTableGrid()` sizes its columns to `PlanRenderOptions.Width`, each its text's full width when they fit, else its longest word and a share of what's left, and draws it with box-drawing borders. Each table row is one item whose cells `Wrap()` inside their columns, set as the `Row`'s `PrewrappedRows`, which `Wrapped()` keeps as they are. A table too narrow to give every cell three characters is drawn as plain plan lines.
-- Each non-blank line is an item after the questions in `NumberedItems`, so a comment is an ordinary request: Enter puts `@N` of the selected line before the typed words, and `CommentByItem()` draws them under that line.
+- Each non-blank line is an item after the goal and the questions in `NumberedItems`, so a comment is an ordinary request: Enter puts `@N` of the selected line before the typed words, and `CommentByItem()` draws them under that line.
 - The selected line is in reverse video. Under it `RenderPlan()` leaves a row labelled `CommentDraftLabel`, which `Model.render()` replaces after wrapping with the line being typed, if any, and the cursor goes there. There is no input line at the bottom.
 - An `@N` of plan lines in the line being typed selects them all (`plans.MentionedLines()`), and the comment goes under the first. A line starting with `/` is a command, so it is typed in the input line at the bottom instead.
 - Shift+← adds the heading of the selected line's section to `foldedSections`, and `RenderPlan()` then skips the section's lines up to the next heading of its level or above, with ▶ in the heading's margin; Shift+→ removes it. Plain ← moves to the list of plans: beside the plan when `left` leaves room for it (`planListFocused`), else `planListCoversBody` in its place. Shift+↑↓ move between headings.

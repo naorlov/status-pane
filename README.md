@@ -74,8 +74,8 @@ as Claude draws it again.
 
 ## Selecting items in the status
 
-Ctrl+R or `/select` turns on selection in the status view: ↑/↓ move a highlight over the questions,
-options, steps and folded runs of finished steps, and typing writes a comment right under the selected
+Ctrl+R or `/select` turns on selection in the status view: ↑/↓ move a highlight over the goal, the
+questions, options, steps and folded runs of finished steps, and typing writes a comment right under the selected
 item, sent as its `@N`. A line of only `@N` moves the selection to that item and leaves the line
 empty for the comment. Enter with nothing typed picks a selected option, or opens the answer box on a
 question; → opens a folded run and ← folds it again. Esc or Ctrl+R turns selection off, and ↑/↓ recall
@@ -430,8 +430,8 @@ for the end-of-turn check and for waking an idle session with a request.
   Under 40 columns the box drops its sides. ←/→ move the cursor, Alt+←/→ by word, Home/End or
   Ctrl+A/Ctrl+E to a row's ends, ↑/↓ between the rows and, from the first or last, bring back
   earlier lines, and a half-typed line survives closing the pane. The footer says
-  `@N names an item`; typing `@` labels the questions under Waiting on you
-  and the steps on screen `@1`, `@2`… in blue, and holds the status still until the `@` is sent
+  `@N names an item`; typing `@` labels the goal, the questions under Waiting
+  on you and the steps on screen `@1`, `@2`… in blue, and holds the status still until the `@` is sent
   or deleted, so the labels don't move. `@3` in a line you send reaches Claude followed by item
   3's text, so it still means that item after the status changes, and until Claude answers,
   the pane shows what you said about it in cyan under item 3, with a ✓ in the right margin once

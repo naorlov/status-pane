@@ -73,19 +73,19 @@
   ],
   "progress": "5/8 ◼ Four › Four d",
   "lines": [
-    "    Ship the importer",
+    "@1  Ship the importer",
     "    ",
     "    ✓ 2 done: One · Two",
-    "@1  ✓ Three",
-    "@2  ▶ Four",
+    "@2  ✓ Three",
+    "@3  ▶ Four",
     "       ✓ 2 done: Four a · Four b",
-    "@3     ✓ Four c",
-    "@4     ▶ Four d",
-    "@5     ✓ Four e",
-    "@6     ✓ Four f",
-    "@7  ✓ Five",
-    "@8  ○ Six",
-    "@9  ✓ Seven",
-    "@10 ! Eight"
+    "@4     ✓ Four c",
+    "@5     ▶ Four d",
+    "@6     ✓ Four e",
+    "@7     ✓ Four f",
+    "@8  ✓ Five",
+    "@9  ○ Six",
+    "@10 ✓ Seven",
+    "@11 ! Eight"
   ]
 }

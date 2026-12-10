@@ -31,18 +31,18 @@
   "contradictions": [],
   "progress": "0/1 ◼ Write the parser",
   "lines": [
-    "    Ship the importer",
+    "@1  Ship the importer",
     "    ",
     "    ? WAITING ON YOU",
-    "@1  • Which date formats must it accept? The logs mix ISO 8601 and RFC 2822.",
-    "@2     ◦ ISO 8601 only",
-    "@3     ◦ Both",
+    "@2  • Which date formats must it accept? The logs mix ISO 8601 and RFC 2822.",
+    "@3     ◦ ISO 8601 only",
+    "@4     ◦ Both",
     "    ",
-    "@4  • Should invalid dates stop the import? * A starred line is no item, and continues the question above",
-    "@5  • Can I push to main?",
-    "@6     ◦ Yes",
-    "@7     ◦ a deeper option is an option too",
+    "@5  • Should invalid dates stop the import? * A starred line is no item, and continues the question above",
+    "@6  • Can I push to main?",
+    "@7     ◦ Yes",
+    "@8     ◦ a deeper option is an option too",
     "    ",
-    "@8  ▷ Write the parser"
+    "@9  ▷ Write the parser"
   ]
 }

@@ -29,13 +29,13 @@
   "contradictions": [],
   "progress": "2/3 ◼ no step in progress",
   "lines": [
-    "    Any heading level, in any case, names a section",
+    "@1  Any heading level, in any case, names a section",
     "    ",
     "    ? WAITING ON YOU",
-    "@1  • A heading needs no space after its hashes",
+    "@2  • A heading needs no space after its hashes",
     "    ",
     "    ✓ 1 done: A substep before any step is a step",
-    "@2  ✓ Done",
-    "@3  ○ Last"
+    "@3  ✓ Done",
+    "@4  ○ Last"
   ]
 }

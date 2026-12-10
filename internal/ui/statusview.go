@@ -114,7 +114,7 @@ func RenderStatus(s status.Status, options StatusRenderOptions) RenderedStatus {
 		case status.Blank:
 			render.Rows = append(render.Rows, Row{})
 		case status.GoalLine:
-			render.Rows = append(render.Rows, Row{Text: line.Text, Attr: Bold})
+			addItem(line.Text, Bold, line.Item, "")
 		case status.WaitingHeading:
 			render.Rows = append(render.Rows, Row{Text: line.Text, Attr: Pair(WaitingColor) | Bold})
 		case status.QuestionLine:

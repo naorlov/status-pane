@@ -397,13 +397,13 @@ func TestLeftAndRightMoveTheCursorAndEditsHappenAtIt(t *testing.T) {
 	cursorAt("❯ hello world")
 }
 
-func TestTypingAnAtSignNumbersTheQuestionsAndStepsUntilItIsDeleted(t *testing.T) {
+func TestTypingAnAtSignNumbersTheGoalQuestionsAndStepsUntilItIsDeleted(t *testing.T) {
 	p := newParallelTestPane(t)
 	p.WriteSteps(2, "Pick a colour")
 	p.Open()
 	p.Type("@")
 	p.WaitFor(func(text string) bool {
-		return matching(`@1 +• Pick a colour`)(text) && matching(`@2 +▶ Step 0`)(text) && matching(`@4 +○ Step 2`)(text)
+		return matching(`@1 +Test`)(text) && matching(`@2 +• Pick a colour`)(text) && matching(`@3 +▶ Step 0`)(text) && matching(`@5 +○ Step 2`)(text)
 	})
 	if pair := p.AttrOf(yOfRowWith(t, p.Rows(), "@1"), "@1").Pair(); pair != ItemNumberColor {
 		t.Fatalf("@1 is drawn in colour pair %d", pair)
@@ -431,7 +431,7 @@ func TestTypingAnAtSignDoesNotMoveTheItemsText(t *testing.T) {
 	}
 	before := columns()
 	p.Type("@")
-	p.WaitFor(matching(`@1 +• Pick a colour`))
+	p.WaitFor(matching(`@2 +• Pick a colour`))
 	if after := columns(); !slices.Equal(after, before) {
 		t.Fatalf("the items moved from columns %v to %v", before, after)
 	}
@@ -441,12 +441,12 @@ func TestASentAtNumberIsFollowedByItsItemsText(t *testing.T) {
 	p := newParallelTestPane(t)
 	p.WriteSteps(2, "Pick a colour")
 	p.Open()
-	p.Type("@1 red, then @3, not @9")
+	p.Type("@2 red, then @4, not @9")
 	p.Press("Enter")
-	if inbox := p.Read(p.SessionFile(".inbox")); inbox != `@1 ("Pick a colour") red, then @3 ("Step 1"), not @9`+"\n" {
+	if inbox := p.Read(p.SessionFile(".inbox")); inbox != `@2 ("Pick a colour") red, then @4 ("Step 1"), not @9`+"\n" {
 		t.Fatalf("the inbox holds %q", inbox)
 	}
-	if history := p.Read(p.SessionFile(".history")); history != "@1 red, then @3, not @9\n" {
+	if history := p.Read(p.SessionFile(".history")); history != "@2 red, then @4, not @9\n" {
 		t.Fatalf("the history holds %q", history)
 	}
 }
@@ -475,14 +475,14 @@ func (p *testPane) inboxIs(want string) {
 
 func TestASentAtNumberOnAnOptionIncludesItsQuestion(t *testing.T) {
 	p := paneWithOptions(t).Open()
-	p.Type("@3 please")
+	p.Type("@4 please")
 	p.Press("Enter")
-	p.inboxIs(`@3 ("Pick one: › blue") please` + "\n")
+	p.inboxIs(`@4 ("Pick one: › blue") please` + "\n")
 }
 
 func TestARequestNamingItemsShowsItsWordsUnderEachOfThem(t *testing.T) {
 	p := paneWithOptions(t).Open()
-	p.Type("@2 too dark, @4 yes")
+	p.Type("@3 too dark, @5 yes")
 	p.Press("Enter")
 	rows := strings.Split(p.WaitFor(contains("▶ too dark")), "\n")
 	red, push := yOfRowWith(t, rows, "◦ red"), yOfRowWith(t, rows, "• Push?")
@@ -537,7 +537,7 @@ func TestAWrappedPickedOptionIsUnderlinedFromTheFirstColumnOfItsNextRow(t *testi
 
 func TestAnOptionPickedInTheAnswerBoxHidesTheOtherOptions(t *testing.T) {
 	p := paneWithOptions(t).Open()
-	p.Type("@1")
+	p.Type("@2")
 	p.Press("Down")
 	p.Press("Enter")
 	p.WaitFor(func(text string) bool {
@@ -557,9 +557,9 @@ func TestAnItemThatMentionsAnImageIsQuotedAsWritten(t *testing.T) {
 	p.Write(p.StatusFile(), "# Goal\nG\n\n# Waiting on you\n- Paste: you should see [Image #1]\n\n# Steps\n- [>] S\n")
 	p.Write(filepath.Join(p.SessionFile(".images"), "1.png"), "png")
 	p.Open()
-	p.Type("@1 done")
+	p.Type("@2 done")
 	p.Press("Enter")
-	p.inboxIs(`@1 ("Paste: you should see [Image #1]") done` + "\n")
+	p.inboxIs(`@2 ("Paste: you should see [Image #1]") done` + "\n")
 	rows := strings.Split(p.WaitFor(contains("▶ done")), "\n")
 	if !strings.Contains(rows[yOfRowWith(t, rows, "• Paste")+1], "▶ done") {
 		t.Fatalf("the answer isn't under its item:\n%s", strings.Join(rows, "\n"))
@@ -590,38 +590,38 @@ func TestAQuestionWithOptionsIsSetApartFromTheNext(t *testing.T) {
 
 func TestAnAtNumberOfAQuestionShowsItsAnswersAndEnterSendsTheChosenOne(t *testing.T) {
 	p := paneWithOptions(t).Open()
-	p.Type("@1")
+	p.Type("@2")
 	p.WaitFor(contains("Answers", "❯ red", "or type an answer of your own"))
 	p.Press("Down")
 	p.WaitFor(contains("❯ blue"))
 	p.Press("Enter")
 	p.WaitFor(func(text string) bool { return !strings.Contains(text, "Answers") })
-	p.inboxIs(`@1 ("Pick one:") blue` + "\n")
-	if history := p.Read(p.SessionFile(".history")); history != "@1 blue\n" {
+	p.inboxIs(`@2 ("Pick one:") blue` + "\n")
+	if history := p.Read(p.SessionFile(".history")); history != "@2 blue\n" {
 		t.Fatalf("the history holds %q", history)
 	}
 }
 
 func TestAnAtNumberOfAnOptionShowsItChosenAndTakesAComment(t *testing.T) {
 	p := paneWithOptions(t).Open()
-	p.Type("@2")
+	p.Type("@3")
 	p.WaitFor(contains("❯ red", "type on to add a comment"))
 	p.Type(" but darker")
 	p.Press("Down")
 	p.WaitFor(contains("❯ blue"))
-	if line := p.InputLine(); line != "? @3 but darker" {
+	if line := p.InputLine(); line != "? @4 but darker" {
 		t.Fatalf("the line is %q", line)
 	}
 	p.Press("Enter")
-	p.inboxIs(`@3 ("Pick one: › blue") but darker` + "\n")
+	p.inboxIs(`@4 ("Pick one: › blue") but darker` + "\n")
 }
 
 func TestTypingAfterTheAtNumberSendsAnAnswerOfOnesOwn(t *testing.T) {
 	p := paneWithOptions(t).Open()
-	p.Type("@1 green")
+	p.Type("@2 green")
 	p.WaitFor(func(text string) bool { return !strings.Contains(text, "Answers") })
 	p.Press("Enter")
-	p.inboxIs(`@1 ("Pick one:") green` + "\n")
+	p.inboxIs(`@2 ("Pick one:") green` + "\n")
 }
 
 func TestTabTypesTheAtNumberOfEachQuestionInTurn(t *testing.T) {
@@ -635,23 +635,23 @@ func TestTabTypesTheAtNumberOfEachQuestionInTurn(t *testing.T) {
 	p.WaitFor(contains("Tab answers"))
 	p.Press("Tab")
 	p.WaitFor(contains("❯ red"))
-	lineIs("? @1")
+	lineIs("? @2")
 	p.Press("Tab")
 	p.WaitFor(contains("Push?", "  type an answer"))
-	lineIs("? @4")
+	lineIs("? @5")
 	p.Press("BTab")
 	p.WaitFor(contains("❯ red"))
-	lineIs("? @1")
+	lineIs("? @2")
 }
 
 func TestEscapeHidesTheAnswersUntilTheLineChanges(t *testing.T) {
 	p := paneWithOptions(t).Open()
-	p.Type("@1")
+	p.Type("@2")
 	p.WaitFor(contains("Answers"))
 	p.Press("Escape")
 	p.WaitFor(func(text string) bool { return !strings.Contains(text, "Answers") })
 	p.Press("BSpace")
-	p.Type("1")
+	p.Type("2")
 	p.WaitFor(contains("Answers"))
 	if _, err := os.Stat(p.SessionFile(".inbox")); err == nil {
 		t.Fatal("Escape sent the line")
@@ -735,12 +735,63 @@ func TestWithSelectionOnTheCurrentStepIsSelectedAndACommentGoesUnderIt(t *testin
 		rows = append(rows, strings.TrimSpace(row))
 	}
 	at := slices.IndexFunc(rows, func(row string) bool { return strings.HasPrefix(row, "│ @ why E?") })
-	if above := rows[max(at-2, 0)]; at < 0 || above != "○ E" || !strings.HasPrefix(rows[at-1], "╭─ Comment on @7 ") {
+	if above := rows[max(at-2, 0)]; at < 0 || above != "○ E" || !strings.HasPrefix(rows[at-1], "╭─ Comment on @8 ") {
 		t.Fatalf("the comment is under %q", above)
 	}
 	p.Press("Enter")
 	p.WaitFor(contains("▶ why E?"))
-	p.inboxIs(`@7 ("E") why E?` + "\n")
+	p.inboxIs(`@8 ("E") why E?` + "\n")
+}
+
+func TestWithSelectionOnTheGoalIsTheFirstItemAndACommentOnItQuotesIt(t *testing.T) {
+	p := selectingPane(t)
+	p.Press("Up", "Up", "Up", "Up", "Up", "Up")
+	if row := p.SelectedRow(); row != "G" {
+		t.Fatalf("selected %q, not the goal", row)
+	}
+	if attr := p.AttrOf(yOfRowWith(t, p.Rows(), "G"), "G"); attr&Bold == 0 {
+		t.Fatalf("the goal isn't bold: %v", attr)
+	}
+	p.Type("which G?")
+	p.Press("Enter")
+	rows := strings.Split(p.WaitFor(contains("▶ which G?")), "\n")
+	if !strings.Contains(rows[yOfRowWith(t, rows, "G")+1], "▶ which G?") {
+		t.Fatalf("the comment isn't under the goal:\n%s", strings.Join(rows, "\n"))
+	}
+	p.inboxIs(`@1 ("G") which G?` + "\n")
+}
+
+func TestATypedAtOneNamesTheGoal(t *testing.T) {
+	p := newParallelTestPane(t)
+	p.WriteSteps(2, "")
+	p.Open()
+	p.Type("@1 is it still?")
+	p.Press("Enter")
+	p.inboxIs(`@1 ("Test") is it still?` + "\n")
+}
+
+func TestAGoalWrappedOntoSeveralRowsIsOneItem(t *testing.T) {
+	goal := "Let the goal line be commented on like any other item, with its number and its own selection"
+	p := newParallelTestPane(t)
+	p.Write(p.StatusFile(), "# Goal\n"+goal+"\n\n# Steps\n- [>] S\n")
+	p.Open()
+	rows := p.Rows()
+	first, last := yOfRowWith(t, rows, "Let the goal"), yOfRowWith(t, rows, "selection")
+	if last == first {
+		t.Fatalf("the goal doesn't wrap:\n%s", strings.Join(rows, "\n"))
+	}
+	p.clickRow(last)
+	if ys := p.highlightedYs(); len(ys) != last-first+1 || ys[0] != first {
+		t.Fatalf("a click on the goal's last row highlighted rows %v, not %d to %d:\n%s", ys, first, last, p.Text())
+	}
+	p.Type("@")
+	if labels := regexp.MustCompile(`(?m)^ *@1 `).FindAllString(p.Text(), -1); len(labels) != 1 {
+		t.Fatalf("the goal is labelled %d times:\n%s", len(labels), p.Text())
+	}
+	p.Press("BSpace")
+	p.Type("shorter?")
+	p.Press("Enter")
+	p.inboxIs(`@1 ("` + goal + `") shorter?` + "\n")
 }
 
 func TestEnterOnASelectedOptionPicksIt(t *testing.T) {
@@ -748,7 +799,7 @@ func TestEnterOnASelectedOptionPicksIt(t *testing.T) {
 	p.Press("Up", "Up", "Up")
 	p.Press("Enter")
 	p.WaitFor(func(text string) bool { return strings.Contains(text, "▶ blue") && !strings.Contains(text, "red") })
-	p.inboxIs(`@3 ("Pick one: › blue")` + "\n")
+	p.inboxIs(`@4 ("Pick one: › blue")` + "\n")
 }
 
 func TestRightOpensASelectedFoldAndLeftFoldsItAgain(t *testing.T) {
@@ -792,15 +843,15 @@ func TestTheSelectionStaysOnItsItemWhenTheStatusChanges(t *testing.T) {
 
 func TestWithSelectionOnATypedReferenceMovesTheSelectionAndLeavesTheLineEmpty(t *testing.T) {
 	p := selectingPane(t)
-	p.Type("@6")
+	p.Type("@7")
 	p.WaitFor(func(string) bool { return p.highlights("D1") })
-	if strings.Contains(p.Text(), "@6") {
-		t.Fatalf("@6 was typed:\n%s", p.Text())
+	if strings.Contains(p.Text(), "@7") {
+		t.Fatalf("@7 was typed:\n%s", p.Text())
 	}
 	p.Type("why?")
 	p.Press("Enter")
 	p.WaitFor(contains("▶ why?"))
-	p.inboxIs(`@6 ("D1") why?` + "\n")
+	p.inboxIs(`@7 ("D1") why?` + "\n")
 }
 
 func TestANothingWaitsItemIsHiddenAndNotCountedButAnOptionSayingNoneIsKept(t *testing.T) {
@@ -822,14 +873,14 @@ func TestANothingWaitsItemIsHiddenAndNotCountedButAnOptionSayingNoneIsKept(t *te
 
 func TestWithSelectionOnACommentTypedStraightAfterAReferenceDropsTheReference(t *testing.T) {
 	p := selectingPane(t)
-	p.Type("@6why?")
+	p.Type("@7why?")
 	p.WaitFor(contains("│ @ why?"))
-	if strings.Contains(p.Text(), "@6why") || !p.highlights("D1") {
+	if strings.Contains(p.Text(), "@7why") || !p.highlights("D1") {
 		t.Fatalf("the reference wasn't taken as a selection:\n%s", p.Text())
 	}
 	p.Press("Enter")
 	p.WaitFor(contains("▶ why?"))
-	p.inboxIs(`@6 ("D1") why?` + "\n")
+	p.inboxIs(`@7 ("D1") why?` + "\n")
 }
 
 func TestAStepHandedOverToASubagentShowsItsStepsLiveAndWhenItLastWrote(t *testing.T) {

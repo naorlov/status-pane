@@ -47,14 +47,14 @@
   ],
   "progress": "1/4 ◼ Write the parser › Write the tests",
   "lines": [
-    "    Ship the importer",
+    "@1  Ship the importer",
     "    ",
     "    ? WAITING ON YOU",
-    "@1  • Which first?",
+    "@2  • Which first?",
     "    ",
-    "@2  ! Write the parser",
-    "@3  ! Write the tests",
-    "@4  ! Document it",
-    "@5  ! Release it"
+    "@3  ! Write the parser",
+    "@4  ! Write the tests",
+    "@5  ! Document it",
+    "@6  ! Release it"
   ]
 }

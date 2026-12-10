@@ -236,8 +236,8 @@ func TestTheBoxIsTitledWithWhereEnterSendsAndItsGlyphShowsTheKindOfText(t *testi
 	for range 4 {
 		p.Press("BSpace")
 	}
-	p.Type("@1")
-	titled("Answer: Pick one:", "│ ? @1")
+	p.Type("@2")
+	titled("Answer: Pick one:", "│ ? @2")
 }
 
 func TestACommentStartingWithAtDrawsOneAtSign(t *testing.T) {

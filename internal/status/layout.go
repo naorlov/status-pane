@@ -67,7 +67,8 @@ func FoldSelectionKey(foldKey string) string { return foldSelectionPrefix + fold
 func Layout(s Status, options LayoutOptions) []Line {
 	var lines []Line
 	if len(s.Goal) > 0 {
-		lines = append(lines, Line{Kind: GoalLine, Text: strings.Join(s.Goal, " ")}, Line{Kind: Blank})
+		goal := strings.Join(s.Goal, " ")
+		lines = append(lines, Line{Kind: GoalLine, Text: goal, Item: goal}, Line{Kind: Blank})
 	}
 	if len(s.WaitingOnYou) > 0 {
 		lines = append(lines, Line{Kind: WaitingHeading, Text: "? WAITING ON YOU"})

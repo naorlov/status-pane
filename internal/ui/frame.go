@@ -500,12 +500,12 @@ func (m *Model) render() {
 	}
 	var lines []Row
 	if f.document != nil {
-		var questionsOnly status.Status
+		var goalAndQuestions status.Status
 		if m.status != nil {
-			questionsOnly.WaitingOnYou = m.status.WaitingOnYou
+			goalAndQuestions.Goal, goalAndQuestions.WaitingOnYou = m.status.Goal, m.status.WaitingOnYou
 		}
-		// Only the status shows the questions, but they keep their numbers, so an @N names the same line in every tab.
-		f.render = RenderStatus(questionsOnly, StatusRenderOptions{
+		// Only the status shows the goal and the questions, but they keep their numbers, so an @N names the same line in every tab.
+		f.render = RenderStatus(goalAndQuestions, StatusRenderOptions{
 			Width: textWidth + 1, Numbered: f.numbered, RequestLinesByItem: requestLinesByItem, PickedOptions: pickedOptions,
 		})
 		f.render.Selectable, f.render.SelectableByLine = nil, nil

@@ -33,13 +33,13 @@
   "contradictions": [],
   "progress": "1/3 ◼ Write the parser › ISO 8601",
   "lines": [
-    "    Add a date parser to the importer",
+    "@1  Add a date parser to the importer",
     "    ",
-    "@1  ✓ Read the importer",
-    "@2  ▶ Write the parser",
-    "@3     ✓ Formats listed",
-    "@4     ▶ ISO 8601",
-    "@5     ○ RFC 2822",
-    "@6  ○ Tests"
+    "@2  ✓ Read the importer",
+    "@3  ▶ Write the parser",
+    "@4     ✓ Formats listed",
+    "@5     ▶ ISO 8601",
+    "@6     ○ RFC 2822",
+    "@7  ○ Tests"
   ]
 }

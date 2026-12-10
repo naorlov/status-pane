@@ -73,7 +73,7 @@ func TestACommentIsTypedUnderTheSelectedLineAndQueuedWithItsText(t *testing.T) {
 	checkCommentUnder(t, p.Rows(), "@ why apart?", "Keep the plan apart from the status.")
 	p.Press("Enter")
 	checkCommentUnder(t, strings.Split(p.WaitFor(contains("▶ why apart?")), "\n"), "▶ why apart?", "Keep the plan apart from the status.")
-	p.inboxIs(`@plan-comment plan 1: @3 ("Keep the plan apart from the status.") why apart?` + "\n")
+	p.inboxIs(`@plan-comment plan 1: @4 ("Keep the plan apart from the status.") why apart?` + "\n")
 }
 
 func TestTypingASlashListsTheCommands(t *testing.T) {
@@ -129,14 +129,14 @@ func TestSlashHelpAndSlashShortcutsOpenABoxThatAnyKeyCloses(t *testing.T) {
 
 func TestAtNumbersOfPlanLinesSelectThemAndTheCommentGoesUnderTheFirst(t *testing.T) {
 	p := paneWithPlan(t)
-	p.Type("@5 and @3 both")
-	checkCommentUnder(t, p.Rows(), "│ @5 and @3 both", "Keep the plan apart from the status.")
+	p.Type("@6 and @4 both")
+	checkCommentUnder(t, p.Rows(), "│ @6 and @4 both", "Keep the plan apart from the status.")
 	if highlighted := p.HighlightedRows(); len(highlighted) != 2 || !strings.Contains(highlighted[1], "Keep every approved plan?") {
 		t.Fatalf("selected %q", highlighted)
 	}
 	p.Press("Enter")
-	p.WaitFor(func(text string) bool { return !strings.Contains(text, "@ @5") })
-	p.inboxIs(`@plan-comment plan 1: @5 ("- [ ] Keep every approved plan?") and @3 ("Keep the plan apart from the status.") both` + "\n")
+	p.WaitFor(func(text string) bool { return !strings.Contains(text, "@ @6") })
+	p.inboxIs(`@plan-comment plan 1: @6 ("- [ ] Keep every approved plan?") and @4 ("Keep the plan apart from the status.") both` + "\n")
 }
 
 func TestShiftArrowsSelectSeveralLinesAndACommentNamesThemFromTheFirst(t *testing.T) {
@@ -149,7 +149,7 @@ func TestShiftArrowsSelectSeveralLinesAndACommentNamesThemFromTheFirst(t *testin
 	p.Type("all three")
 	p.Press("Enter")
 	checkCommentUnder(t, strings.Split(p.WaitFor(contains("▶ all three")), "\n"), "▶ all three", "Keep the plan apart from the status.")
-	p.inboxIs(`@plan-comment plan 1: @3-5 ("Keep the plan apart from the status.") all three` + "\n")
+	p.inboxIs(`@plan-comment plan 1: @4-6 ("Keep the plan apart from the status.") all three` + "\n")
 }
 
 func TestArrowsClickOrEscEndRangeSelection(t *testing.T) {
@@ -564,20 +564,20 @@ func TestUpTakesBackTheLastRequestClaudeHasNotReadToEditIt(t *testing.T) {
 	}
 	p.Type("first")
 	p.Press("Enter")
-	p.Type("@2 second")
+	p.Type("@3 second")
 	p.Press("Enter")
 	p.WaitFor(contains("second"))
-	p.inboxIs("first\n" + `@2 ("Step 1") second` + "\n")
+	p.inboxIs("first\n" + `@3 ("Step 1") second` + "\n")
 	p.Press("Up")
-	p.WaitFor(lineIs("❯ @2 second"))
+	p.WaitFor(lineIs("❯ @3 second"))
 	p.inboxIs("first\n")
 	p.Type(", edited")
 	p.Press("Enter")
 	p.WaitFor(contains("edited"))
-	p.inboxIs("first\n" + `@2 ("Step 1") second, edited` + "\n")
+	p.inboxIs("first\n" + `@3 ("Step 1") second, edited` + "\n")
 	p.Type("/edit")
 	p.Press("Enter")
-	p.WaitFor(lineIs("❯ @2 second, edited"))
+	p.WaitFor(lineIs("❯ @3 second, edited"))
 }
 
 func TestCtrlUpRecallsARequestWhileSelectingAndSlashHistoryPicksOne(t *testing.T) {
