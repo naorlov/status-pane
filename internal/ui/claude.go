@@ -2,6 +2,7 @@ package ui
 
 import (
 	"cmp"
+	"image"
 	"path/filepath"
 	"strings"
 	"time"
@@ -164,6 +165,7 @@ func (m *Model) typeToClaude(text string) {
 func (m *Model) drawClaude(f *frame, top, rows int) {
 	width, height := m.claudeSize(rows)
 	f.claudeHeight = height
+	f.claudeScreen = image.Rect(1, top+1, 1+width, top+1+height)
 	m.claudeSized = true
 	m.claude.Resize(width, height)
 	f.screen.AddStr(top, 0, "╭"+strings.Repeat("─", width)+"╮", Dim)

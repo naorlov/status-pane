@@ -135,8 +135,8 @@ type Model struct {
 	// The artifact the Artifacts tab showed at the last frame, "" outside it: leaving it marks it seen.
 	artifactLookedAt string
 	// How many versions back from now the Artifacts tab shows the artifact, 0 as it is now; and which.
-	artifactVersionsBack int
-	artifactVersionsBackFile   string
+	artifactVersionsBack     int
+	artifactVersionsBackFile string
 	// The list beside the plan or the diff, as /split or Ctrl+B last set it; nil leaves it to the width and PITWALL_DIFF.
 	splitView *bool
 	// A line to select once the text it is in is drawn.

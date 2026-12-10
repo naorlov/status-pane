@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"fmt"
+	"image"
 	"maps"
 	"os"
 	"path/filepath"
@@ -45,7 +46,9 @@ type tabSpan struct {
 // frame is what the last drawing worked out, which the keys and clicks after it act on.
 type frame struct {
 	// The rows of the Claude tab's body, which Claude's terminal is given.
-	claudeHeight  int
+	claudeHeight int
+	// Where Claude's terminal is drawn, empty when it isn't; mouse events there go to it.
+	claudeScreen  image.Rectangle
 	screen        *Screen
 	cursorShown   bool
 	numbered      bool

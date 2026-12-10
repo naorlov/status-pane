@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"image"
 	"os"
 	"os/exec"
 	"runtime"
@@ -9,10 +10,28 @@ import (
 	"syscall"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 
 	"pitwall/internal/changes"
 	"pitwall/internal/status"
 )
+
+// claudeMouseEvent is msg as Claude's terminal takes it, at cell of its screen.
+func claudeMouseEvent(msg tea.MouseMsg, cell image.Point) uv.MouseEvent {
+	mouse := uv.Mouse(msg.Mouse())
+	mouse.X, mouse.Y = cell.X, cell.Y
+	switch msg.(type) {
+	case tea.MouseClickMsg:
+		return uv.MouseClickEvent(mouse)
+	case tea.MouseReleaseMsg:
+		return uv.MouseReleaseEvent(mouse)
+	case tea.MouseWheelMsg:
+		return uv.MouseWheelEvent(mouse)
+	case tea.MouseMotionMsg:
+		return uv.MouseMotionEvent(mouse)
+	}
+	return nil
+}
 
 func (m *Model) mouse(msg tea.MouseMsg) {
 	f := &m.frame
@@ -32,6 +51,12 @@ func (m *Model) mouse(msg tea.MouseMsg) {
 	// Any mouse report takes the focus off the tabs, as any key but ←→ does. One with a modifier
 	// held, and a drag, do nothing else.
 	m.tabsFocused = false
+	if at := image.Pt(mouse.X, mouse.Y); m.claude != nil && at.In(f.claudeScreen) {
+		if event := claudeMouseEvent(msg, at.Sub(f.claudeScreen.Min)); event != nil {
+			m.claude.SendMouse(event)
+		}
+		return
+	}
 	if mouse.Mod != 0 {
 		return
 	}

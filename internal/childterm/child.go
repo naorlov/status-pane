@@ -104,6 +104,10 @@ func (c *Child) Cursor() (x, y int, hidden bool) {
 // SendKey sends a key to the program, encoded for the modes it has turned on.
 func (c *Child) SendKey(key uv.KeyPressEvent) { c.send(func() { c.screen.SendKey(key) }) }
 
+// SendMouse sends a mouse event to the program, at a cell of its screen, encoded for the mouse modes it
+// has turned on; nothing reaches it while it has none on.
+func (c *Child) SendMouse(event uv.MouseEvent) { c.send(func() { c.screen.SendMouse(event) }) }
+
 // Paste sends text to the program as pasted.
 func (c *Child) Paste(text string) { c.send(func() { c.screen.Paste(text) }) }
 
