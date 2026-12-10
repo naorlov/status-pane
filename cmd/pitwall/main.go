@@ -39,7 +39,7 @@ const usage = `usage: pitwall [<session id> | --resume]
        pitwall paths [<session id>]
        pitwall project move <from> <to>
        pitwall migrate [--force]
-       pitwall sync [init <remote> | settings [on|off]]
+       pitwall sync [init <remote> | settings [on|off] | timer [on|off]]
        pitwall status --progress|--stop-reasons
 
 Shows an agent session's live status, plans, changes and ideas put off for later, and takes
@@ -71,6 +71,8 @@ follows the session whose status was written last.
     init        make the state dir a repo with <remote> as its origin, and sync
     settings    share the panes' settings with other machines, on, or keep settings.local.json
                 to this one, off; this machine's choice, kept in the repo's own config
+    timer       sync every two minutes, on, from a launchd agent on macOS and a systemd user
+                timer elsewhere; off stops it
   status        print the progress line of the status on stdin, with --progress; with
                 --stop-reasons, why a subagent may not stop with that file, a reason a line
   -h, --help    show this`
@@ -351,6 +353,39 @@ func syncCommand(args []string) (code int, ok bool) {
 			return fail(err), true
 		}
 		fmt.Printf("Panes started from now on read and write %s.\n", statesync.SettingsFile(state.Dir()))
+		return 0, true
+	case len(args) == 1 && args[0] == "timer":
+		home, _ := os.UserHomeDir()
+		if statesync.TimerInstalled(home) {
+			fmt.Println("on: this machine syncs every two minutes.")
+		} else {
+			fmt.Println("off: this machine syncs only when pitwall sync is run.")
+		}
+		return 0, true
+	case len(args) == 2 && args[0] == "timer" && args[1] == "on":
+		home, _ := os.UserHomeDir()
+		binary, err := os.Executable()
+		if err == nil {
+			binary, err = filepath.EvalSymlinks(binary)
+		}
+		if err != nil {
+			return fail(err), true
+		}
+		paths, err := statesync.StartTimer(home, binary)
+		for _, path := range paths {
+			fmt.Println("Wrote", path)
+		}
+		if err != nil {
+			return fail(err), true
+		}
+		fmt.Println("This machine syncs every two minutes.")
+		return 0, true
+	case len(args) == 2 && args[0] == "timer" && args[1] == "off":
+		home, _ := os.UserHomeDir()
+		if err := statesync.StopTimer(home); err != nil {
+			return fail(err), true
+		}
+		fmt.Println("This machine syncs only when pitwall sync is run.")
 		return 0, true
 	}
 	return 0, false
