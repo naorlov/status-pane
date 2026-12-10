@@ -82,7 +82,7 @@ func besideFile(file, suffix string) string {
 
 func RoundsFile(file string) string   { return besideFile(file, ".rounds.json") }
 func AnsweredFile(file string) string { return besideFile(file, ".answered") }
-func SeenFile(file string) string     { return besideFile(file, ".seen") }
+func ReviewedFile(file string) string { return besideFile(file, ".reviewed") }
 func VersionsDir(file string) string  { return besideFile(file, ".versions") }
 
 // ToggleArchived moves an artifact into the archive, or back out of it, and gives where it is now.
@@ -166,13 +166,19 @@ func KeepVersion(file string, now time.Time) {
 	lastKeptStatsMu.Unlock()
 }
 
-// Seen is the artifact's text as the user last looked at it, and whether they have.
-func Seen(file string) (string, bool) {
-	text, err := os.ReadFile(SeenFile(file))
+// Reviewed is the artifact's text as the user last marked it reviewed, and whether they have. Before
+// marking took a key, leaving the artifact counted as reviewing it, kept in <name>.seen.
+func Reviewed(file string) (string, bool) {
+	text, err := os.ReadFile(ReviewedFile(file))
+	if err != nil {
+		text, err = os.ReadFile(besideFile(file, ".seen"))
+	}
 	return string(text), err == nil
 }
 
-func MarkSeen(file, text string) error { return os.WriteFile(SeenFile(file), []byte(text), 0o644) }
+func MarkReviewed(file, text string) error {
+	return os.WriteFile(ReviewedFile(file), []byte(text), 0o644)
+}
 
 var checkboxPattern = regexp.MustCompile(`^(\s*[-*+] \[)([ xX])(\] )`)
 

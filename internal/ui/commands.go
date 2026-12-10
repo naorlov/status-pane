@@ -32,7 +32,9 @@ type CommandContext struct {
 	// The pane started Claude itself, and whether its Claude tab is shown.
 	HasClaude, ClaudeShown bool
 	// Whether the plan under review, as shown, has lines changed since the version the user reviewed.
-	PlanChangesToReview                bool
+	PlanChangesToReview bool
+	// Whether the artifact shown, as it is now, has lines changed since the user marked it reviewed.
+	ArtifactChangesToReview            bool
 	PauseState, NotifyLevel, AgentName string
 	NotDismissedReplyCount             int
 	// The Changes tab shows a file's diff, and how many of the session's repos are hidden from it.
@@ -60,6 +62,9 @@ func SlashCommands(c CommandContext) []Command {
 	}
 	if c.PlanChangesToReview {
 		found = append(found, Command{"/review-all", "Mark every changed line in the plan as reviewed"})
+	}
+	if c.ArtifactChangesToReview {
+		found = append(found, Command{"/review-all", "Mark every changed line in the artifact as reviewed"})
 	}
 	if c.PlanUnderReview && !c.ChangesShown {
 		found = append(found, Command{"/approve", "Approve the plan and have " + agent + " implement it"}, Command{"/reject", "Reject the plan and tell " + agent + " not to implement it"})
@@ -245,6 +250,7 @@ var ShortcutsText = []string{
 	"Ctrl+D      in a plan you commented on, what each comment changed; again, the plan",
 	"Ctrl+Y      in a plan, mark the changed line as reviewed and go to the next",
 	"Ctrl+Shift+Y in a plan, mark every changed line reviewed, as /review-all does",
+	"Alt+Y       in an artifact, mark every changed line reviewed, as /review-all does; Ctrl+Shift+Y too",
 	"Shift+←→    in a plan, fold or open a changed line, then its section",
 	"Shift+←→    in Later, fold or open the details of the idea at the caret; Ctrl+O all of them",
 	"In a draft  Ctrl+←→ a word, Home/End, Ctrl+W/Ctrl+K delete, Tab/Shift+Tab indent an item, Esc to the commands",

@@ -272,6 +272,8 @@ func (m *Model) press(key Key) {
 		m.hideRepo(m.currentListKey().Root)
 	case tab == "Changes" && key.Is("ctrl+y"):
 		m.markSelectionReviewed()
+	case tab == "Artifacts" && key.Is("alt+y", "alt+Y", "alt+shift+y", "ctrl+shift+y") && m.artifactChangesToReview(f):
+		markArtifactReviewed(f.shownPlanFile)
 	case tab == "Plan" && key.Is("ctrl+shift+y") && m.planUnderReviewShown(f):
 		m.reviewAllPlanChanges()
 	case tab == "Plan" && f.selecting && key.Is("ctrl+y"):
@@ -588,6 +590,10 @@ func (m *Model) run(command string) {
 	case "/review-all":
 		if m.tab == "Plan" {
 			m.reviewAllPlanChanges()
+			break
+		}
+		if m.tab == "Artifacts" {
+			markArtifactReviewed(f.shownPlanFile)
 			break
 		}
 		// Every file in the list, as it is on disk now.

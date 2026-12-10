@@ -840,9 +840,10 @@ func (m *Model) render() {
 	f.context = CommandContext{
 		PlanUnderReview: f.planUnderReview && f.shownPlanFile == f.planFile, PlanShown: tab == "Plan", Selecting: f.selecting,
 		CentredScrolling: m.centredScrolling, ChangesShown: tab == "Changes", Queued: len(f.queued) > 0, PlanDraftShown: f.planDraftShown,
-		HasRounds:           tab == "Plan" && len(f.shownPlanRounds.Rounds) > 0 && m.thoughtsShownFor == "",
-		PlanChangesToReview: tab == "Plan" && f.planChanges != nil && len(f.planChanges.Changes) > 0,
-		ArtifactsShown:      tab == "Artifacts", HasArtifacts: f.hasArtifacts(), ArtifactPicked: tab == "Artifacts" && fileExists(m.currentPlanEntry()),
+		HasRounds:               tab == "Plan" && len(f.shownPlanRounds.Rounds) > 0 && m.thoughtsShownFor == "",
+		PlanChangesToReview:     tab == "Plan" && f.planChanges != nil && len(f.planChanges.Changes) > 0,
+		ArtifactChangesToReview: tab == "Artifacts" && m.artifactChangesToReview(&f),
+		ArtifactsShown:          tab == "Artifacts", HasArtifacts: f.hasArtifacts(), ArtifactPicked: tab == "Artifacts" && fileExists(m.currentPlanEntry()),
 		HasThoughts: f.hasThoughts, LaterShown: tab == "Later", IdeaAtCaret: f.caretIdeaFile != "", RepliesShown: tab == "Replies",
 		HasReplies: len(f.replies) > 0, NotDismissedReplyCount: waitingIn["Replies"],
 		PauseState: pauseState, NotifyLevel: m.notifyLevel, AgentName: agentName,
@@ -1047,6 +1048,9 @@ func (m *Model) footerKeys(f *frame) []string {
 		keys = []string{"↑↓ pick", "type to comment", "Ctrl+D versions", "← artifacts"}
 		if m.canToggleSelectedBox() {
 			keys[1] = "Space tick"
+		}
+		if m.artifactChangesToReview(f) {
+			keys[2] = "Alt+Y reviewed"
 		}
 	case m.tab == "Changes" && m.openedChange != nil:
 		keys = []string{"↑↓ pick", "type to comment", "Ctrl+Y reviewed", "Esc back"}

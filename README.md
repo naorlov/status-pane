@@ -329,8 +329,10 @@ An artifact is a document the agent keeps current as it works, which you go thro
 than approve once: a merge or release plan, a migration checklist, a runbook. The agent writes it to
 `~/.local/state/pitwall/<session id>.artifacts/<name>.md`, and the Artifacts tab appears once the session
 has one. It lists the session's artifacts, the one changed last first, as the Plan tab lists plans,
-and shows the one picked. Lines the agent changed since you last looked carry the changed-line bar, and the
-line above counts them; leaving the artifact counts as having looked. The pane keeps each version it sees,
+and shows the one picked. Lines the agent changed since you last reviewed it carry the changed-line bar,
+and the line above counts them. The marks stay until Alt+Y, Ctrl+Shift+Y or `/review-all` marks the
+artifact reviewed as it is; one you haven't reviewed yet counts as reviewed when you first leave it. The
+pane keeps each version it sees,
 in `<name>.versions/`, and Ctrl+D steps back through them.
 
 Select a line and type to comment on it: the comment reaches the agent as `@artifact-comment <name> <n>:`,

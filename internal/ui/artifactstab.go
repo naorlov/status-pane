@@ -16,7 +16,8 @@ func (f *frame) hasArtifacts() bool { return len(f.artifactFiles)+len(f.archived
 
 // readArtifactFiles keeps a version of each of the session's artifacts as it is now and hands the
 // agent the next comment on each; in the Artifacts tab it puts them in the list beside the view, in
-// place of the plans, and picks the one shown. Leaving an artifact marks it seen as it was then.
+// place of the plans, and picks the one shown. Leaving an artifact never reviewed marks it reviewed as it
+// was then, so that from then on its lines changed are marked until the user marks them reviewed.
 func (m *Model) readArtifactFiles(f *frame) {
 	f.artifactFiles, f.archivedArtifactFiles = artifacts.Files(m.path), artifacts.ArchivedFiles(m.path)
 	for _, file := range f.artifactFiles {
@@ -48,10 +49,8 @@ func (m *Model) readArtifactFiles(f *frame) {
 			f.artifactRounds = rounds.ReadRoundsFile(artifacts.RoundsFile(f.shownPlanFile))
 		}
 	}
-	if m.artifactLookedAt != "" && m.artifactLookedAt != lookingAt {
-		if text, err := os.ReadFile(m.artifactLookedAt); err == nil {
-			artifacts.MarkSeen(m.artifactLookedAt, string(text))
-		}
+	if _, reviewed := artifacts.Reviewed(m.artifactLookedAt); m.artifactLookedAt != "" && m.artifactLookedAt != lookingAt && !reviewed {
+		markArtifactReviewed(m.artifactLookedAt)
 	}
 	m.artifactLookedAt = lookingAt
 	if m.artifactVersionsBackFile != lookingAt {
@@ -72,13 +71,25 @@ func (m *Model) artifactText(f *frame) string {
 	return string(text)
 }
 
-// artifactChanges are the lines of the artifact shown changed since the user last looked at it, or,
+func markArtifactReviewed(file string) {
+	if text, err := os.ReadFile(file); err == nil {
+		artifacts.MarkReviewed(file, string(text))
+	}
+}
+
+// artifactChangesToReview is whether the artifact shown, as it is now, has lines changed since the user
+// last marked it reviewed.
+func (m *Model) artifactChangesToReview(f *frame) bool {
+	return f.artifactShown && m.artifactVersionsBack == 0 && f.planChanges != nil && len(f.planChanges.Changes) > 0
+}
+
+// artifactChanges are the lines of the artifact shown changed since the user last marked it reviewed, or,
 // at a version stepped back to, since the version before it; nil when there is nothing to compare.
 func (m *Model) artifactChanges(f *frame) *rounds.Comparison {
 	if !f.artifactShown || f.document == nil {
 		return nil
 	}
-	before, ok := artifacts.Seen(f.shownPlanFile)
+	before, ok := artifacts.Reviewed(f.shownPlanFile)
 	if m.artifactVersionsBack > 0 {
 		versions := artifacts.Versions(f.shownPlanFile)
 		at := len(versions) - 1 - m.artifactVersionsBack
@@ -95,7 +106,7 @@ func (m *Model) artifactChanges(f *frame) *rounds.Comparison {
 }
 
 // artifactHeaderParts are what the line above an artifact says: the version shown, whether it is
-// archived, and how many lines changed since the user last looked.
+// archived, and how many lines changed since the user last marked it reviewed.
 func (m *Model) artifactHeaderParts(f *frame) []string {
 	if !f.artifactShown {
 		return nil
@@ -110,7 +121,7 @@ func (m *Model) artifactHeaderParts(f *frame) []string {
 		parts = append(parts, "Archived")
 	}
 	if f.planChanges != nil && len(f.planChanges.Changes) > 0 {
-		since := " since you last looked"
+		since := " since you last reviewed"
 		if m.artifactVersionsBack > 0 {
 			since = " from the version before"
 		}

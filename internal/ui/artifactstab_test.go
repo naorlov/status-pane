@@ -106,25 +106,60 @@ func TestArtifactCommentsReachTheAgentOneAtATimeEachOnceTheLastIsMarkedAnswered(
 	p.inboxIs(`@artifact-comment merge 2: @3 ("- [ ] ai-02 on ai-01") after ai-01` + "\n")
 }
 
-func TestLinesChangedSinceTheArtifactWasLastLookedAtAreMarkedUntilItIsLeft(t *testing.T) {
-	p := paneWithArtifact(t)
+// changeArtifactWhileAway changes the artifact merge while the Status tab is shown, then shows it again.
+func (p *testPane) changeArtifactWhileAway() string {
 	p.Type("/status")
 	p.Press("Enter")
 	p.Text()
 	p.Write(p.artifactFile("merge"), strings.Replace(testArtifact, "ai-02 on ai-01", "ai-02 on ai-01, after review", 1))
 	p.Type("/artifacts")
 	p.Press("Enter")
-	text := p.WaitFor(contains("after review"))
-	if !strings.Contains(text, "1 line changed since you last looked") {
-		t.Fatalf("the changed line isn't counted:\n%s", text)
+	return p.WaitFor(contains("after review"))
+}
+
+func TestChangedArtifactLinesStayMarkedUntilAltYMarksThemReviewed(t *testing.T) {
+	p := paneWithArtifact(t)
+	text := p.changeArtifactWhileAway()
+	if !strings.Contains(text, "1 line changed since you last reviewed") || !strings.Contains(text, "Alt+Y reviewed") {
+		t.Fatalf("the changed line isn't counted, or Alt+Y isn't offered:\n%s", text)
 	}
 	p.Type("/status")
 	p.Press("Enter")
 	p.Text()
 	p.Type("/artifacts")
 	p.Press("Enter")
-	if text := p.WaitFor(contains("after review")); strings.Contains(text, "changed since you last looked") {
-		t.Fatalf("still marked after it was looked at:\n%s", text)
+	if text := p.WaitFor(contains("after review")); !strings.Contains(text, "1 line changed since you last reviewed") {
+		t.Fatalf("the mark went once the artifact was left:\n%s", text)
+	}
+	p.Press("M-y")
+	if text := p.Text(); strings.Contains(text, "changed since you last reviewed") || strings.Contains(text, "Alt+Y reviewed") {
+		t.Fatalf("still marked after Alt+Y:\n%s", text)
+	}
+}
+
+func TestReviewAllMarksTheArtifactShownReviewed(t *testing.T) {
+	p := paneWithArtifact(t)
+	p.changeArtifactWhileAway()
+	p.Type("/review-all")
+	p.Press("Enter")
+	if text := p.Text(); strings.Contains(text, "changed since you last reviewed") {
+		t.Fatalf("still marked after /review-all:\n%s", text)
+	}
+}
+
+func TestArtifactSeenFileFromAnEarlierPaneIsStillComparedWith(t *testing.T) {
+	p := paneWithArtifact(t)
+	p.Type("/status")
+	p.Press("Enter")
+	p.Text()
+	file := p.artifactFile("merge")
+	os.Remove(artifacts.ReviewedFile(file))
+	p.Write(strings.TrimSuffix(artifacts.ReviewedFile(file), ".reviewed")+".seen", testArtifact)
+	p.Write(file, strings.Replace(testArtifact, "ai-02 on ai-01", "ai-02 on ai-01, after review", 1))
+	p.Type("/artifacts")
+	p.Press("Enter")
+	if text := p.WaitFor(contains("after review")); !strings.Contains(text, "1 line changed since you last reviewed") {
+		t.Fatalf("the text kept in .seen isn't compared with:\n%s", text)
 	}
 }
 
