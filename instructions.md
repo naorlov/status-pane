@@ -20,7 +20,9 @@ item into plan changes (steps added, changed or ticked, or a question under Wait
 for a question that only asks for information, a reply in the replies file, below; never quote
 the user or say who asked for a step. An `@N` in a request is followed by the
 quoted text of the item it named in the pane, which may show an older plan than the file's; go
-by that text, not by what item N is now, even if the item has since changed or gone.
+by that text, not by what item N is now, even if the item has since changed or gone. An `@N-M`
+names lines N to M and is followed by the quoted text of line N only; a diff's `<path>:<line>-<line>`
+does the same.
 The inbox is for what the user types in the pane; never write to another session's inbox file.
 
 Update the status at every substep, not only at each step or at the end, since the user
