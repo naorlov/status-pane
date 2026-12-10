@@ -132,7 +132,7 @@ type shownLink struct {
 
 // tabBar is the top line: each tab, the current one bold and underlined, reversed while ↑ has moved
 // the selection up to the tabs, with how many things wait in it; and where each tab is, for a click.
-// Tabs that don't fit in width are cut off around the current one, a ‹ or › marking the side; a
+// Tabs that don't fit in width are cut off around the current one, a ◀ or ▶ marking the side; a
 // click on it goes to the tab next beyond it.
 func tabBar(tabs []string, current string, waiting map[string]int, focused bool, width int) (HeaderRow, []tabSpan) {
 	labels := make([]string, len(tabs))
@@ -196,8 +196,8 @@ func tabBar(tabs []string, current string, waiting map[string]int, focused bool,
 }
 
 const (
-	tabsMoreLeft  = "‹"
-	tabsMoreRight = "  ›"
+	tabsMoreLeft  = "◀"
+	tabsMoreRight = "  ▶"
 )
 
 // reviewRows are the comments on the changes still on their way to the agent, under a Review
