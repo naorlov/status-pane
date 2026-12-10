@@ -132,32 +132,73 @@ type shownLink struct {
 
 // tabBar is the top line: each tab, the current one bold and underlined, reversed while ↑ has moved
 // the selection up to the tabs, with how many things wait in it; and where each tab is, for a click.
-func tabBar(tabs []string, current string, waiting map[string]int, focused bool) (HeaderRow, []tabSpan) {
+// Tabs that don't fit in width are cut off around the current one, a ‹ or › marking the side; a
+// click on it goes to the tab next beyond it.
+func tabBar(tabs []string, current string, waiting map[string]int, focused bool, width int) (HeaderRow, []tabSpan) {
+	labels := make([]string, len(tabs))
+	for i, tab := range tabs {
+		labels[i] = tab
+		if waiting[tab] > 0 {
+			labels[i] += " ·" + strconv.Itoa(waiting[tab])
+		}
+	}
+	// How wide the tabs from first to last are, with the divider after them and a › when some follow.
+	rowWidth := func(first, last int) int {
+		total := LabelGutterWidth + DisplayWidth(tabDivider) - 3
+		for i := first; i <= last; i++ {
+			total += DisplayWidth(labels[i]) + 3
+		}
+		if last < len(tabs)-1 {
+			total += DisplayWidth(tabsMoreRight)
+		}
+		return total
+	}
+	first, last := 0, len(tabs)-1
+	if rowWidth(first, last) > width-1 {
+		currentIndex := max(indexOf(tabs, current), 0)
+		last = currentIndex
+		for first < currentIndex && rowWidth(first, last) > width-1 {
+			first++
+		}
+		for last < len(tabs)-1 && rowWidth(first, last+1) <= width-1 {
+			last++
+		}
+	}
 	segments := HeaderRow{{strings.Repeat(" ", LabelGutterWidth), 0}}
-	column := LabelGutterWidth
 	var spans []tabSpan
-	for _, tab := range tabs {
-		if len(segments) > 1 {
+	if first > 0 {
+		segments[0] = Segment{tabsMoreLeft + strings.Repeat(" ", LabelGutterWidth-DisplayWidth(tabsMoreLeft)), Dim}
+		spans = append(spans, tabSpan{0, DisplayWidth(tabsMoreLeft), tabs[first-1]})
+	}
+	column := LabelGutterWidth
+	for i := first; i <= last; i++ {
+		if i > first {
 			segments = append(segments, Segment{"   ", 0})
 			column += 3
 		}
-		label := tab
-		if waiting[tab] > 0 {
-			label += " ·" + strconv.Itoa(waiting[tab])
-		}
 		attr := Dim
-		if tab == current {
+		if tabs[i] == current {
 			attr = Bold | Underline
 			if focused {
 				attr = Reverse
 			}
 		}
-		segments = append(segments, Segment{label, attr})
-		spans = append(spans, tabSpan{column, column + DisplayWidth(label), tab})
-		column += DisplayWidth(label)
+		segments = append(segments, Segment{labels[i], attr})
+		spans = append(spans, tabSpan{column, column + DisplayWidth(labels[i]), tabs[i]})
+		column += DisplayWidth(labels[i])
+	}
+	if last < len(tabs)-1 {
+		segments = append(segments, Segment{tabsMoreRight, Dim})
+		end := column + DisplayWidth(tabsMoreRight)
+		spans = append(spans, tabSpan{end - 1, end, tabs[last+1]})
 	}
 	return segments, spans
 }
+
+const (
+	tabsMoreLeft  = "‹"
+	tabsMoreRight = "  ›"
+)
 
 // reviewRows are the comments on the changes still on their way to the agent, under a Review
 // heading, grouped by the file or commit they are on.
@@ -700,7 +741,7 @@ func (m *Model) render() {
 			waitingIn["Plan"] = plans.OpenQuestionCount(string(text))
 		}
 	}
-	tabs, spans := tabBar(shownTabs(tab, len(f.replies) > 0, m.claude != nil), tab, waitingIn, m.tabsFocused)
+	tabs, spans := tabBar(shownTabs(tab, len(f.replies) > 0, m.claude != nil), tab, waitingIn, m.tabsFocused, width)
 	f.tabSpans = spans
 	// The tabs, then the pause's line and the plan's or the changes', under one rule.
 	var headerLineRows []HeaderRow
