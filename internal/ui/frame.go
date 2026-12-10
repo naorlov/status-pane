@@ -658,6 +658,9 @@ func (m *Model) render() {
 	draftAt := slices.IndexFunc(body, func(row Row) bool { return row.Label == CommentDraftLabel })
 	// A command is no comment on a line, so it is typed in the input line at the bottom.
 	typingInline := draftAt >= 0 && !strings.HasPrefix(m.line.Draft, "/")
+	// A folded run's line takes no comment, so with it selected the input line shows only once something is typed.
+	inputLineHidden := f.selecting && !m.tabsFocused && f.document == nil && m.line.Draft == "" &&
+		strings.HasPrefix(m.selectedKey, status.FoldSelectionKey(""))
 	var commentRows []Row
 	var commentBox InputBox
 	commentBoxLeft, commentBoxWidth := 0, 0
@@ -759,7 +762,7 @@ func (m *Model) render() {
 	var box InputBox
 	var boxRows []BoxRow
 	boxCursorY, boxCursorX := 0, 0
-	if !typingInline && !f.typingInDraft {
+	if !typingInline && !f.typingInDraft && !inputLineHidden {
 		box = m.inputBox(&f, false)
 		m.line.RowWidth = box.TextWidth(width - 1)
 		boxRows, boxCursorY, boxCursorX = InputBoxRows(box, m.line.Draft, m.line.Cursor, width-1, max(height/3, 3))
@@ -987,7 +990,7 @@ func (m *Model) render() {
 		}
 	}
 	// The selected line shows where a comment goes; the cursor shows only once one is typed.
-	f.cursorShown = !(typingInline && len(commentRows) == 0 || m.editor != nil && m.editor.HasFocus && !f.typingInDraft)
+	f.cursorShown = !(typingInline && len(commentRows) == 0 || inputLineHidden || m.editor != nil && m.editor.HasFocus && !f.typingInDraft)
 	switch {
 	case m.editor != nil && f.typingInDraft:
 		// The caret's line, styled run by run over the row Draw wrote, and the caret on it.

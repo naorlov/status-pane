@@ -80,7 +80,8 @@ item, sent as its `@N`. Shift+↑/↓ or Shift+click extend the selection to sev
 a comment on them names them `@N-M`, the first item to the last, followed by the quoted text of the
 first, and ↑/↓, a click or Esc go back to one. A line of only `@N` moves the selection to that item and leaves the line
 empty for the comment. Enter with nothing typed picks a selected option, or opens the answer box on a
-question; → opens a folded run and ← folds it again. Esc or Ctrl+R turns selection off, and ↑/↓ recall
+question; → opens a folded run and ← folds it again. A folded run's line takes no comment: with it
+selected, the input line shows only once you type, and what you type is a request. Esc or Ctrl+R turns selection off, and ↑/↓ recall
 earlier requests again. Set `PITWALL_SELECTION=on` in the environment to start every pane with
 selection on.
 

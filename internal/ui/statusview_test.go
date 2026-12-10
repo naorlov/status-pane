@@ -828,6 +828,24 @@ func TestWithSelectionOnShiftClickSelectsSeveralItemsAndArrowsClickOrEscEndIt(t 
 	selected(1)
 }
 
+func TestWithSelectionOnASelectedFoldLineShowsNoInputBoxAndRightLeftStillOpenAndFoldIt(t *testing.T) {
+	p := selectingPane(t)
+	p.Press("Up", "Up")
+	if row := p.SelectedRow(); !strings.Contains(row, "2 done") {
+		t.Fatalf("selected %q, not the fold", row)
+	}
+	if strings.Contains(p.Text(), "╭─") {
+		t.Fatalf("a box opened on the fold line:\n%s", p.Text())
+	}
+	p.Press("Right")
+	p.WaitFor(contains("✓ A", "✓ B"))
+	p.Press("Left")
+	p.WaitFor(contains("2 done: A · B"))
+	if strings.Contains(p.Text(), "╭─") {
+		t.Fatalf("a box opened on the folded line again:\n%s", p.Text())
+	}
+}
+
 func TestEnterOnASelectedOptionPicksIt(t *testing.T) {
 	p := selectingPane(t)
 	p.Press("Up", "Up", "Up")
