@@ -52,18 +52,15 @@ func newTableGrid(lines []string, start, end, width int) *tableGrid {
 	return grid
 }
 
-// fitColumnWidths fits the columns into room: each gets its longest word, or a share of room in
-// proportion to it when those don't fit, and then what is left in proportion to how much more
-// its text takes. A column gets at least three.
+// fitColumnWidths fits the columns into room: each gets its longest word, the widest giving way
+// first when those don't fit, so a column of short words keeps them whole; and then what is left
+// in proportion to how much more its text takes. A column gets at least three.
 func fitColumnWidths(fullWidths, longestWord []int, room int) []int {
 	widths := make([]int, len(fullWidths))
 	for i := range widths {
 		widths[i] = max(min(longestWord[i], fullWidths[i]), 3)
 	}
-	if total := sum(widths); total > room {
-		for i := range widths {
-			widths[i] = max(room*widths[i]/total, 3)
-		}
+	if sum(widths) > room {
 		for sum(widths) > room {
 			widths[slices.Index(widths, slices.Max(widths))]--
 		}
@@ -107,7 +104,7 @@ func (g *tableGrid) rowLines(source string) ([]string, [][]Link) {
 	height := 1
 	targets := plans.MarkdownLinks(source)
 	for i, cell := range g.cells(source) {
-		parts := Wrap(cell, g.widths[i], "")
+		parts := wrapCell(cell, g.widths[i])
 		cellLinks := findLinkSpans(cell, targets)
 		targets = targets[len(cellLinks):]
 		wrapped = append(wrapped, parts)
@@ -132,6 +129,41 @@ func (g *tableGrid) rowLines(source string) ([]string, [][]Link) {
 		lines[line] = drawn.String()
 	}
 	return lines, links
+}
+
+// wrapCell wraps a cell's text to width between its words. A word wider than width starts a row of
+// its own and is cut into rows of width, at the last hyphen that fits when there is one.
+func wrapCell(text string, width int) []string {
+	var rows []string
+	row := ""
+	for _, word := range strings.Fields(text) {
+		switch {
+		case row != "" && DisplayWidth(row)+1+DisplayWidth(word) <= width:
+			row += " " + word
+			continue
+		case row != "":
+			rows = append(rows, row)
+		}
+		for DisplayWidth(word) > width {
+			runes := []rune(word)
+			end, used := 0, 0
+			for end < len(runes) && used+DisplayWidth(string(runes[end])) <= width {
+				used += DisplayWidth(string(runes[end]))
+				end++
+			}
+			end = max(end, 1)
+			if hyphen := strings.LastIndex(string(runes[:end]), "-"); hyphen > 0 && end < len(runes) {
+				end = utf8.RuneCountInString(string(runes[:end])[:hyphen]) + 1
+			}
+			rows = append(rows, string(runes[:end]))
+			word = string(runes[end:])
+		}
+		row = word
+	}
+	if row != "" || len(rows) == 0 {
+		rows = append(rows, row)
+	}
+	return rows
 }
 
 // border is a border line of the grid: its top with ┌ ┬ ┐, a line between rows with ├ ┼ ┤, its bottom with └ ┴ ┘.

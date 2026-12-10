@@ -66,7 +66,7 @@ func TestANarrowTableWrapsEachCellInsideItsColumn(t *testing.T) {
 			}
 		}
 	}
-	if want := []string{"  │ tmux  │ capture- │", "  │       │ pane     │"}; !slices.Equal(selected, want) {
+	if want := []string{"  │ tmux    │ capture │", "  │         │ -pane   │"}; !slices.Equal(selected, want) {
 		t.Fatalf("the selected row is drawn as %q, want %q", selected, want)
 	}
 }
@@ -79,5 +79,34 @@ func TestATableWithoutRoomOrADelimiterRowIsDrawnAsPlainLines(t *testing.T) {
 	got = RenderPlan("| a | b |\n- an item\n", nil, PlanRenderOptions{Selected: -1})
 	if texts := rowTexts(got.Rows); !slices.Equal(texts, []string{"  | a | b |", "  • an item"}) {
 		t.Fatalf("without a delimiter:\n%s", strings.Join(texts, "\n"))
+	}
+}
+
+func TestANarrowTableBreaksCellsBetweenWordsAndKeepsShortWordsWhole(t *testing.T) {
+	plan := "| Commits | Status |\n|---|---|\n| 2 | open, 1 queued (cleanup), awaiting review |\n"
+	width := 30
+	rows := rowTexts(Wrapped(RenderPlan(plan, nil, PlanRenderOptions{Selected: -1, Width: width}).Rows, width, nil))
+	want := []string{
+		"  ┌─────────┬───────────────┐",
+		"  │ Commits │ Status        │",
+		"  ├─────────┼───────────────┤",
+		"  │ 2       │ open, 1       │",
+		"  │         │ queued        │",
+		"  │         │ (cleanup),    │",
+		"  │         │ awaiting      │",
+		"  │         │ review        │",
+		"  └─────────┴───────────────┘",
+	}
+	if !slices.Equal(rows, want) {
+		t.Fatalf("rows:\n%s", strings.Join(rows, "\n"))
+	}
+}
+
+func TestAWordWiderThanItsColumnStartsARowAndIsCutToTheColumn(t *testing.T) {
+	if got := wrapCell("see split/fix-create-schema-keeps-owner", 12); !slices.Equal(got, []string{"see", "split/fix-", "create-", "schema-", "keeps-owner"}) {
+		t.Fatalf("wrapped as %q", got)
+	}
+	if got := wrapCell("abcdefghij", 4); !slices.Equal(got, []string{"abcd", "efgh", "ij"}) {
+		t.Fatalf("wrapped as %q", got)
 	}
 }
