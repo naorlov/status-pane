@@ -142,7 +142,7 @@ func AnsweredNumbersIn(file string) map[int]bool {
 // single-plan file `<session id>.plan` may name no plan.
 var requestPattern = regexp.MustCompile(`^@(?:plan-comment(?: \S+)?|artifact-comment \S+) (\d+): ?`)
 
-// Request is the line the agent gets for a round on the plan named plan: the plan's name and the
+// Request is the line the agent gets for a round on the plan named planName: the plan's name and the
 // round's number, then the comment.
 func Request(planName string, round Round) string {
 	return "@plan-comment " + planName + " " + strconv.Itoa(round.Number) + ": " + round.Comment
