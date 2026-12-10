@@ -24,7 +24,9 @@ const (
 		"replies file. Never quote the user or say who asked for a step. A request starting `@plan-comment <n>:` " +
 		"is a comment on the plan under review: change the plan for that comment only, or ask about it, then " +
 		"add <n> on a line of its own to `<session id>.plan.answered`, beside the status file; the pane hands " +
-		"you the next comment only then."
+		"you the next comment only then. A request starting `@artifact-comment <name> <n>:` is a comment on " +
+		"the artifact `<session id>.artifacts/<name>.md`: answer it the same way, by editing the artifact or " +
+		"asking, then add <n> to `<name>.answered` beside it."
 )
 
 // Gate is the Stop hook: in a session with a live status file, a turn that did work beyond reading

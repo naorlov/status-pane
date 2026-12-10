@@ -322,6 +322,22 @@ the one before or after, and ↓ or Enter go back to its lines. The Plan tab is 
 runs. `/help` and `/shortcuts`, in the status view too, show what the pane does and its keys in a box
 that any key closes.
 
+## Artifacts
+
+An artifact is a document the agent keeps current as it works, which you go through over time rather
+than approve once: a merge or release plan, a migration checklist, a runbook. The agent writes it to
+`~/.local/state/pitwall/<session id>.artifacts/<name>.md`, and the Artifacts tab appears once the session
+has one. It lists the session's artifacts, the one changed last first, as the Plan tab lists plans,
+and shows the one picked. Lines the agent changed since you last looked carry the changed-line bar, and the
+line above counts them; leaving the artifact counts as having looked. The pane keeps each version it sees,
+in `<name>.versions/`, and Ctrl+D steps back through them.
+
+Select a line and type to comment on it: the comment reaches the agent as `@artifact-comment <name> <n>:`,
+one at a time, the next once the agent has marked the last answered in `<name>.answered`, as with comments on
+a plan. Space ticks or unticks the box of a `- [ ]` line, in the file itself. Ctrl+X in the list, or
+`/archive`, moves the artifact picked to `archive/`, listed under an Archived row at the end of the list;
+Ctrl+X on it brings it back.
+
 ## Requests during a turn, and a pause
 
 With the `pitwall-inbox` plugin, a request typed while the agent works reaches it with the result

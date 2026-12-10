@@ -70,6 +70,18 @@ reopen it there. Each decided plan is kept, so a new plan never replaces an earl
 user stashes is set aside in the Later list: stop work on it until a request says it is under review
 again, and then treat it as any plan under review.
 
+When work leaves a document the user will go through over time, rather than approve once, such as a
+merge or release plan, a migration checklist or a runbook, keep it as an artifact:
+`~/.local/state/pitwall/<session id>.artifacts/<name>.md`, `<name>` made of letters, digits, `.`, `_`
+and `-`, its first `# ` line its title. The pane shows it in an Artifacts tab, marks the lines changed
+since the user last looked, and keeps every version. Keep it current as the work goes on, editing it in
+place, rather than describing the changes in the chat; read it before each edit, since the user ticks
+its boxes in the pane. A comment on one of its lines arrives as `@artifact-comment <name> <n>:`, then an
+`@N` and the line: answer it by editing the artifact, or with a question under Waiting on you, then add
+`<n>` on a line of its own to `<name>.answered` beside it; the pane hands you that artifact's comments
+one at a time, as it does a plan's. Once the work an artifact tracks is over, archive it by moving it to
+the `archive/` directory beside it.
+
 Build an approved plan, and any piece of work longer than a few tool calls, in a subagent running in
 the background, so you stay free for requests from the pane: replies, plan changes, review, and starting
 other work. Quick work stays with you: a lookup, a reply, a one-file edit. Prefer a fork, which has the
