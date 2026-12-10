@@ -220,8 +220,8 @@ func (m *Model) press(key Key) {
 			m.currentFile, m.currentDirectory, m.pendingHunkIndex, m.scroll, m.selectionToTop = &f.fileKeys[following], nil, &hunk, 0, true
 		}
 	case (tab == "Changes" || tab == "Plan" || tab == "Artifacts") && key.Is("ctrl+b"):
-		beside := f.left == 0
-		m.splitView, m.fileListFocused, m.planListFocused = &beside, false, false
+		m.setSplitView(tab, f.left == 0)
+		m.fileListFocused, m.planListFocused = false, false
 	case tab == "Changes" && m.changesScope == changes.ScopeCommits && m.openedChange == nil && f.selecting && len(items) > 0 && m.line.Draft == "" &&
 		key.Is("right", "left") && f.selectedCommit(m.selected) != "":
 		// → shows a commit's files under it in the graph, ← folds them, back on its first row.
@@ -586,8 +586,8 @@ func (m *Model) run(command string) {
 	case "/side-by-side":
 		m.sideBySide = !m.sideBySide
 	case "/split":
-		beside := f.left == 0
-		m.splitView, m.fileListFocused = &beside, false
+		m.setSplitView(m.tab, f.left == 0)
+		m.fileListFocused = false
 	case "/scope":
 		next := changes.Scopes[(slices.Index(changes.Scopes, m.changesScope)+1)%len(changes.Scopes)]
 		if fields := strings.Fields(m.line.Draft); len(fields) > 1 && slices.Contains(changes.Scopes, changes.Scope(fields[1])) {

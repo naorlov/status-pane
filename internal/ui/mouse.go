@@ -116,8 +116,8 @@ func (m *Model) mouse(msg tea.MouseMsg) {
 		return
 	case f.listArrowShown && row == 0 && column == 0 || f.left > 0 && row >= 0 && column == f.left-1:
 		// The ◀ shows the list beside, and its divider hides it, as Ctrl+B does.
-		beside := f.left == 0
-		m.splitView, m.fileListFocused, m.planListFocused = &beside, false, false
+		m.setSplitView(m.tab, f.left == 0)
+		m.fileListFocused, m.planListFocused = false, false
 		return
 	case len(f.shownPlanListFiles) > 0 && (f.planListCoversBody || column < f.left):
 		// Beside the plan the list keeps the focus; in its place, the plan clicked takes it back.

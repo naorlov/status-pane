@@ -172,6 +172,10 @@ func (p *testPane) Open() *testPane { return p.OpenSession(p.session) }
 
 func (p *testPane) OpenSession(id string) *testPane {
 	p.model = New(state.StatusFile(id))
+	if p.home == sharedHome {
+		// Off the settings of the panes running beside it in the same home.
+		p.model.splitView, p.model.settingsFile = map[string]bool{}, filepath.Join(p.scratchDir, "settings.json")
+	}
 	// A read of the changes still running in the background writes git objects into the test's
 	// repo, so the repo's temporary directory can't be removed until it ends.
 	model := p.model

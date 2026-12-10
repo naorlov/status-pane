@@ -84,7 +84,7 @@ func (m *Model) changesDocument(f *frame, snapshot changes.Snapshot, width int) 
 		// Each half of a side-by-side row: the diff's width, less the gutter, the code indent and the divider.
 		halfWidth := 0
 		if m.sideBySide {
-			halfWidth = (width - changes.ChangesListWidth(width, m.splitView) - LabelGutterWidth - 4 - len([]rune(changes.SideBySideDivider))) / 2
+			halfWidth = (width - changes.ChangesListWidth(width, m.splitViewIn("Changes")) - LabelGutterWidth - 4 - len([]rune(changes.SideBySideDivider))) / 2
 		}
 		key := fileDiffKey{m.changesScope, *m.currentFile, snapshot.Generation, halfWidth}
 		if m.fileDiff == nil || m.fileDiff.key != key {

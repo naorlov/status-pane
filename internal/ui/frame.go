@@ -469,7 +469,7 @@ func (m *Model) render() {
 	f.planListAvailable = tab == "Plan" || tab == "Artifacts" && len(f.planListEntries) > 0
 	// The file list beside the diff on a wide pane; on a narrow one it takes the place of the diff while it has the focus.
 	if tab == "Changes" && m.changesScope != changes.ScopeCommits && m.openedChange == nil || f.planListAvailable {
-		f.left = changes.ChangesListWidth(width, m.splitView)
+		f.left = changes.ChangesListWidth(width, m.splitViewIn(tab))
 	}
 	f.fileListCoversBody = m.fileListFocused && f.left == 0
 	m.planListFocused = m.planListFocused && f.planListAvailable

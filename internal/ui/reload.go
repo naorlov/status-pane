@@ -31,13 +31,14 @@ type reloadState struct {
 	FoldedSections     []string          `json:"folded_sections"`
 	ChosenPlan         string            `json:"chosen_plan"`
 	FoldedInFileList   []changes.FileKey `json:"folded_in_file_list"`
+	SplitView          map[string]bool   `json:"split_view"`
 }
 
 const reloadStateVariable = "PITWALL_RELOAD_STATE"
 
 // reload quits, for the binary to start again in its place, with what the pane shows in the environment.
 func (m *Model) reload() {
-	saved := reloadState{m.tab, m.scroll, m.selectingIn, m.selectedKey, m.centredScrolling, m.notifyLevel, m.reviewInStatus, nil, m.planWasUnderReview, m.selected, nil, m.chosenPlan, slices.Collect(maps.Keys(m.foldedInFileList))}
+	saved := reloadState{m.tab, m.scroll, m.selectingIn, m.selectedKey, m.centredScrolling, m.notifyLevel, m.reviewInStatus, nil, m.planWasUnderReview, m.selected, nil, m.chosenPlan, slices.Collect(maps.Keys(m.foldedInFileList)), m.splitView}
 	for fold := range m.openedFolds {
 		saved.OpenedFolds = append(saved.OpenedFolds, fold)
 	}
@@ -67,6 +68,7 @@ func (m *Model) restore() {
 	for _, heading := range saved.FoldedSections {
 		m.foldedSections[heading] = true
 	}
+	maps.Copy(m.splitView, saved.SplitView)
 	for _, folder := range saved.FoldedInFileList {
 		m.foldedInFileList[folder] = true
 	}

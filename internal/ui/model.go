@@ -137,8 +137,10 @@ type Model struct {
 	// How many versions back from now the Artifacts tab shows the artifact, 0 as it is now; and which.
 	artifactVersionsBack     int
 	artifactVersionsBackFile string
-	// The list beside the plan or the diff, as /split or Ctrl+B last set it; nil leaves it to the width and PITWALL_DIFF.
-	splitView *bool
+	// The list beside the plan, the artifact or the diff, by tab, as /split or Ctrl+B last set it there and
+	// as settingsFile keeps it; a tab without one leaves it to the width and PITWALL_DIFF.
+	splitView    map[string]bool
+	settingsFile string
 	// A line to select once the text it is in is drawn.
 	pendingSelectedLine string
 	// Whether the selected line, a section or hunk just moved to, goes to the top, so what is under it shows.
@@ -242,6 +244,8 @@ func New(path string) *Model {
 		reviewInStatus:           os.Getenv("PITWALL_REVIEW_IN_STATUS") == "on",
 		notifyLevel:              notifyLevel,
 		tab:                      "Status",
+		splitView:                readSettings(defaultSettingsPath()).SplitView,
+		settingsFile:             defaultSettingsPath(),
 		opener:                   linkOpener(),
 		now:                      time.Now,
 	}
