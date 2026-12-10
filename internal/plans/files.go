@@ -143,13 +143,7 @@ func PlansBeingWritten(statusFile string) []string {
 // thoughts kept for one, has: its title's words in lowercase, joined by -, numbered when taken. In a
 // project, no decided plan nor artifact has its name either.
 func FreePlanFileFor(statusFile, title string) string {
-	words := strings.FieldsFunc(strings.ToLower(title), func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
-	})
-	name := cmp.Or(strings.Join(words, "-"), "plan")
-	if len(name) > 40 {
-		name = strings.TrimRight(name[:40], "-")
-	}
+	name := NameFor(title)
 	for n := 1; ; n++ {
 		candidate := name
 		if n > 1 {
@@ -160,6 +154,19 @@ func FreePlanFileFor(statusFile, title string) string {
 			return file
 		}
 	}
+}
+
+// NameFor is the name of a plan titled title: its title's words in lowercase, joined by -, at most
+// 40 characters long.
+func NameFor(title string) string {
+	words := strings.FieldsFunc(strings.ToLower(title), func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
+	})
+	name := cmp.Or(strings.Join(words, "-"), "plan")
+	if len(name) > 40 {
+		name = strings.TrimRight(name[:40], "-")
+	}
+	return name
 }
 
 // NameTakenInProject is whether a decided plan or an artifact of the session's project has name.

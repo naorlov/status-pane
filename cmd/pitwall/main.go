@@ -36,6 +36,7 @@ const usage = `usage: pitwall [<session id> | --resume]
        pitwall inbox-wait <session id>
        pitwall paths [<session id>]
        pitwall project move <from> <to>
+       pitwall migrate [--force]
        pitwall status --progress|--stop-reasons
 
 Shows an agent session's live status, plans, changes and ideas put off for later, and takes
@@ -58,6 +59,9 @@ follows the session whose status was written last.
   project move  move the plans, artifacts, Later list and sessions of one project into another,
                 merging them, as when a repo's origin changes; each is named by the project's
                 name, a remote's URL or a checkout's path
+  migrate       move this machine's state dir, laid out as before session folders, into a folder
+                per project; it refuses while a pane or an agent session runs, unless --force,
+                as for a copy of the state dir that XDG_STATE_HOME names
   status        print the progress line of the status on stdin, with --progress; with
                 --stop-reasons, why a subagent may not stop with that file, a reason a line
   -h, --help    show this`
@@ -106,6 +110,10 @@ func run(args []string) int {
 	case "project":
 		if len(args) == 4 && args[1] == "move" {
 			return moveProject(args[2], args[3])
+		}
+	case "migrate":
+		if len(args) == 1 || len(args) == 2 && args[1] == "--force" {
+			return migrate(len(args) == 2)
 		}
 	case "status":
 		if slices.Contains(args, "--progress") {
@@ -254,6 +262,21 @@ func moveProject(fromArg, toArg string) int {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "pitwall project move:", err)
+		return 1
+	}
+	return 0
+}
+
+// migrate moves the state dir's files into a folder per project, and says what it did.
+func migrate(force bool) int {
+	if running := projects.RunningPanesAndSessions(); len(running) > 0 && !force {
+		fmt.Fprintf(os.Stderr, "pitwall migrate: stop these first, so that nothing writes the files it moves:\n  %s\n", strings.Join(running, "\n  "))
+		return 1
+	}
+	migration, err := projects.Migrate(state.Dir())
+	fmt.Print(migration.Summary())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "pitwall migrate:", err)
 		return 1
 	}
 	return 0
