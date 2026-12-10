@@ -51,7 +51,7 @@ func (m *Model) queuePlanComment(sent string) bool {
 // marks in their answered files, the session's first plan's included, which a new comment's must
 // not be, so no mark answers it before its time.
 func planCommentNumbersUsed(statusFile string, underReview []string) map[int]bool {
-	used := rounds.AnsweredNumbersIn(plans.AnsweredFile(state.WithSuffix(statusFile, ".plan")))
+	used := rounds.AnsweredNumbersIn(plans.AnsweredFile(state.SessionFile(statusFile, "plan")))
 	for _, file := range underReview {
 		maps.Copy(used, rounds.AnsweredNumbersIn(plans.AnsweredFile(file)))
 		for _, round := range rounds.Read(file).Rounds {

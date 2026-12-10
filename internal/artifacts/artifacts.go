@@ -28,7 +28,7 @@ func Dir(statusFile string) string {
 	if project := state.ProjectDirOf(statusFile); project != "" {
 		return filepath.Join(project, "artifacts")
 	}
-	return state.WithSuffix(statusFile, ".artifacts")
+	return state.SessionFile(statusFile, "artifacts")
 }
 
 func ArchiveDir(statusFile string) string { return filepath.Join(Dir(statusFile), "archive") }

@@ -34,21 +34,21 @@ func StatusFile(sessionID string) string {
 	return filepath.Join(ProjectDir(cmp.Or(ProjectName(cwd), UnsortedProject)), sessionID, StatusFileName)
 }
 
-// WithSuffix is a session's file beside its status file: suffix ".inbox" gives inbox in the session's
-// folder, or <id>.inbox beside a status file from before session folders.
-func WithSuffix(statusFile, suffix string) string {
+// SessionFile is the session's file named name: in the session's folder, or <id>.<name> beside a
+// status file from before session folders.
+func SessionFile(statusFile, name string) string {
 	if InSessionFolder(statusFile) {
-		return filepath.Join(filepath.Dir(statusFile), strings.TrimPrefix(suffix, "."))
+		return filepath.Join(filepath.Dir(statusFile), name)
 	}
-	return strings.TrimSuffix(statusFile, ".md") + suffix
+	return strings.TrimSuffix(statusFile, ".md") + "." + name
 }
 
-// StatusFileOf is the status file whose WithSuffix with suffix is sessionFile.
-func StatusFileOf(sessionFile, suffix string) string {
-	if filepath.Base(sessionFile) == strings.TrimPrefix(suffix, ".") {
+// StatusFileOf is the status file whose SessionFile named name is sessionFile.
+func StatusFileOf(sessionFile, name string) string {
+	if filepath.Base(sessionFile) == name {
 		return filepath.Join(filepath.Dir(sessionFile), StatusFileName)
 	}
-	return strings.TrimSuffix(sessionFile, suffix) + ".md"
+	return strings.TrimSuffix(sessionFile, "."+name) + ".md"
 }
 
 // InSessionFolder is whether statusFile is status.md in a session's folder, rather than <id>.md
@@ -74,13 +74,13 @@ func ProjectDirOf(statusFile string) string {
 
 // TakeInbox takes the requests queued in the pane, records them as delivered and empties the inbox.
 func TakeInbox(statusFile string) string {
-	inbox := WithSuffix(statusFile, ".inbox")
+	inbox := SessionFile(statusFile, "inbox")
 	taken := inbox + ".taken"
 	if err := os.Rename(inbox, taken); err != nil {
 		return ""
 	}
 	queued, _ := os.ReadFile(taken)
-	if delivered, err := os.OpenFile(WithSuffix(statusFile, ".delivered"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+	if delivered, err := os.OpenFile(SessionFile(statusFile, "delivered"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
 		delivered.Write(queued)
 		delivered.Close()
 	}
@@ -96,7 +96,7 @@ func PanePastesRequests() bool { return os.Getenv(PanePastesRequestsVariable) ==
 
 // WaiterRunning is whether pitwall-inbox-wait runs for the session, to wake it with a request.
 func WaiterRunning(statusFile string) bool {
-	text, err := os.ReadFile(WithSuffix(statusFile, ".waiter.pid"))
+	text, err := os.ReadFile(SessionFile(statusFile, "waiter.pid"))
 	if err != nil {
 		return false
 	}

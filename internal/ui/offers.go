@@ -33,7 +33,7 @@ func (m *Model) offerToMove(snapshot changes.Snapshot) *projectOffer {
 		return nil
 	}
 	project := filepath.Base(state.ProjectDirOf(m.path))
-	previousProject := state.WithSuffix(m.path, "."+state.PreviousProjectFile)
+	previousProject := state.SessionFile(m.path, state.PreviousProjectFile)
 	if text, err := os.ReadFile(previousProject); err == nil {
 		old := strings.TrimSpace(string(text))
 		if old != "" && filepath.Base(state.ProjectDir(old)) != project {
@@ -60,7 +60,7 @@ func (m *Model) offerToMove(snapshot changes.Snapshot) *projectOffer {
 
 // offerAnswers are the answers kept in offersFile, by the repo's path.
 func (m *Model) offerAnswers() map[string]string {
-	text, _ := os.ReadFile(state.WithSuffix(m.path, "."+offersFile))
+	text, _ := os.ReadFile(state.SessionFile(m.path, offersFile))
 	answers := map[string]string{}
 	for _, line := range splitLines(string(text)) {
 		if repo, answer, ok := strings.Cut(line, "\t"); ok {
@@ -83,11 +83,11 @@ func (m *Model) answerOffer(move bool) {
 	case offer.fromProject != "":
 		start, _ := state.FindCheckout(state.StartDir(m.path))
 		err = state.ForgetCheckout(state.ProjectDir(offer.fromProject), start.Root)
-		os.Remove(state.WithSuffix(m.path, "."+state.PreviousProjectFile))
+		os.Remove(state.SessionFile(m.path, state.PreviousProjectFile))
 	case move:
 		err = m.moveSessionTo(offer.repo)
 	default:
-		appendLine(state.WithSuffix(m.path, "."+offersFile), state.TildePath(offer.repo)+"\tkept")
+		appendLine(state.SessionFile(m.path, offersFile), state.TildePath(offer.repo)+"\tkept")
 	}
 	if err != nil {
 		m.textBox = &TextBox{"Couldn't move it all", strings.Split(err.Error(), "\n")}
@@ -105,7 +105,7 @@ func (m *Model) moveSessionTo(root string) error {
 		return err
 	}
 	state.RecordCheckout(projectDir, checkout)
-	appendLine(state.WithSuffix(statusFile, "."+offersFile), state.TildePath(checkout.Root)+"\tmoved")
+	appendLine(state.SessionFile(statusFile, offersFile), state.TildePath(checkout.Root)+"\tmoved")
 	m.openSession(statusFile)
 	request := fmt.Sprintf("This session moved to the project of %s, since it works there: its status file is now %s, and its project's plans, artifacts and Later list are in %s.",
 		state.TildePath(checkout.Root), statusFile, projectDir)
@@ -118,7 +118,7 @@ func (m *Model) moveSessionTo(root string) error {
 func (m *Model) moveProjectHere(from string) error {
 	fromDir := state.ProjectDir(from)
 	moves, err := projects.MoveProject(fromDir, state.ProjectDirOf(m.path))
-	os.Remove(state.WithSuffix(m.path, "."+state.PreviousProjectFile))
+	os.Remove(state.SessionFile(m.path, state.PreviousProjectFile))
 	projects.TellMovedSessions(fromDir, moves)
 	return err
 }

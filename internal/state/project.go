@@ -331,7 +331,7 @@ func NoteOriginChange(statusFile string) {
 		return
 	}
 	if listing := ProjectWithCheckout(checkout.Root, filepath.Base(ProjectDirOf(statusFile))); listing != "" {
-		writeAtomically(WithSuffix(statusFile, "."+PreviousProjectFile), []byte(listing+"\n"))
+		writeAtomically(SessionFile(statusFile, PreviousProjectFile), []byte(listing+"\n"))
 	}
 }
 

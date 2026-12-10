@@ -423,13 +423,13 @@ func (m *Model) readStatus(numbered bool) {
 	m.stepTimes.Record(parsed, m.now())
 }
 
-func (m *Model) pauseFile() string { return state.WithSuffix(m.path, ".pause") }
+func (m *Model) pauseFile() string { return state.SessionFile(m.path, "pause") }
 
 func (m *Model) pauseState() string {
 	switch {
 	case fileExists(m.pauseFile()):
 		return "pausing"
-	case fileExists(state.WithSuffix(m.path, ".paused")):
+	case fileExists(state.SessionFile(m.path, "paused")):
 		return "paused"
 	}
 	return ""

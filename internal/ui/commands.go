@@ -227,7 +227,7 @@ func ReplyNotifications(previous map[string]bool, current []replies.Reply, level
 
 // TogglePause asks the agent to pause, or, when it is pausing or paused, cancels that and lets it carry on.
 func TogglePause(pauseFile string, line *InputLine, typed string) {
-	pausedFile := state.WithSuffix(state.StatusFileOf(pauseFile, ".pause"), ".paused")
+	pausedFile := state.SessionFile(state.StatusFileOf(pauseFile, "pause"), "paused")
 	if fileExists(pausedFile) {
 		os.Remove(pausedFile)
 		line.Send("The pause is over: carry on with the current step.", typed)

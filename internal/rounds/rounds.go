@@ -55,7 +55,7 @@ type Rounds struct {
 func File(planFile string) string { return plans.RoundsFile(planFile) }
 
 // AnsweredFile is where the agent marks a plan comment answered, by adding its number on a line of its own.
-func AnsweredFile(statusFile string) string { return state.WithSuffix(statusFile, ".plan.answered") }
+func AnsweredFile(statusFile string) string { return state.SessionFile(statusFile, "plan.answered") }
 
 type cachedRounds struct {
 	size    int64

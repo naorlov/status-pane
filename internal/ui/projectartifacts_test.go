@@ -42,7 +42,7 @@ func TestACommentOnAnArtifactWhoseSessionStillRunsReachesThatSessionsAgent(t *te
 	writersPane.OpenSession("writer")
 	writersPane.Text()
 	want := `@artifact-comment merge 1: @3 ("- [ ] ai-01 on main") merged?` + "\n"
-	if inbox := p.Read(state.WithSuffix(p.statusFileOf("writer"), ".inbox")); inbox != want {
+	if inbox := p.Read(state.SessionFile(p.statusFileOf("writer"), "inbox")); inbox != want {
 		t.Fatalf("the writer's inbox holds %q", inbox)
 	}
 }

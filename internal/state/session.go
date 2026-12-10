@@ -95,7 +95,7 @@ func CreateSessionFolder(id, startDir, starter string) (string, error) {
 
 // StartDir is the directory the session whose status file this is started in, "" when not known.
 func StartDir(statusFile string) string {
-	text, _ := os.ReadFile(WithSuffix(statusFile, "."+StartDirFile))
+	text, _ := os.ReadFile(SessionFile(statusFile, StartDirFile))
 	return strings.TrimSpace(string(text))
 }
 

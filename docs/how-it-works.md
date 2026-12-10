@@ -15,8 +15,8 @@ session starts in, which every worktree and jj workspace of the repo shares: its
 (`git@github.com:team/app.git` and `https://github.com/team/app` are both `github.com-team-app`), else its
 path under the home, `home-Work-notes`, or its whole path with each `/` as `-`. `internal/state` names
 them: `ProjectName()`, `FindCheckout()`, `SessionDir()`, which finds a session's folder by its id, and
-`WithSuffix()`, which gives a session's file by the suffix it had before session folders, `.inbox` giving
-`inbox`. The SessionStart hook, `pitwall start`, makes the session's folder and names it to the agent.
+`SessionFile()`, which gives a session's file by its name, `inbox` in the session's folder, or
+`<id>.inbox` in a state dir from before session folders. The SessionStart hook, `pitwall start`, makes the session's folder and names it to the agent.
 
 | File | Written by | Holds |
 | --- | --- | --- |

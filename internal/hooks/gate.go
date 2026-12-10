@@ -50,7 +50,7 @@ func Gate(agent agents.Agent, stdin io.Reader, stdout, stderr io.Writer) int {
 	case input.HookEventName == "PostToolUse":
 		claimWrittenPlansAndArtifacts(input.SessionID, path, []string{editedFile(input)})
 		deliverInboxWithStatusWrite(input, path, stdout)
-	case input.StopHookActive || state.Exists(state.WithSuffix(path, ".pause")):
+	case input.StopHookActive || state.Exists(state.SessionFile(path, "pause")):
 	default:
 		calls, ok := agent.TurnToolCalls(input)
 		if !ok {
@@ -151,7 +151,7 @@ func blockReasons(agent agents.Agent, input agents.HookInput, path string, calls
 
 // misnamedPlans are plans named as the pane names decided ones, <id>.plan.<n>, which it never shows for review.
 func misnamedPlans(path string) []string {
-	prefix := state.WithSuffix(path, ".plan.")
+	prefix := state.SessionFile(path, "plan.")
 	numbered := regexp.MustCompile(`^\d+$`)
 	matches, _ := filepath.Glob(prefix + "*")
 	var found []string
@@ -164,7 +164,7 @@ func misnamedPlans(path string) []string {
 }
 
 func denyWhilePaused(path string, stdout io.Writer) bool {
-	if !state.Exists(state.WithSuffix(path, ".pause")) {
+	if !state.Exists(state.SessionFile(path, "pause")) {
 		return false
 	}
 	agents.WriteJSON(stdout, map[string]any{"hookSpecificOutput": map[string]string{

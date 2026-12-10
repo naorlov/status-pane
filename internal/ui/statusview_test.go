@@ -362,7 +362,7 @@ func TestThePaneAndItsInboxSwitchToTheNewSessionAfterClear(t *testing.T) {
 	p.WaitFor(contains("After clear"))
 	p.Type("to the new session")
 	p.Press("Enter")
-	if inbox := p.Read(state.WithSuffix(cleared, ".inbox")); inbox != "to the new session\n" {
+	if inbox := p.Read(state.SessionFile(cleared, "inbox")); inbox != "to the new session\n" {
 		t.Fatalf("the new session's inbox holds %q", inbox)
 	}
 }

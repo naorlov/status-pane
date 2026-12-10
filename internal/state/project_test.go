@@ -111,10 +111,10 @@ func TestASessionIsFoundByItsIDInWhicheverProjectItsFolderIs(t *testing.T) {
 	if got := StatusFile("abc"); got != statusFile {
 		t.Errorf("StatusFile = %q", got)
 	}
-	if got := WithSuffix(statusFile, ".inbox"); got != filepath.Join(filepath.Dir(statusFile), "inbox") {
-		t.Errorf("WithSuffix = %q", got)
+	if got := SessionFile(statusFile, "inbox"); got != filepath.Join(filepath.Dir(statusFile), "inbox") {
+		t.Errorf("SessionFile = %q", got)
 	}
-	if got := StatusFileOf(WithSuffix(statusFile, ".inbox"), ".inbox"); got != statusFile {
+	if got := StatusFileOf(SessionFile(statusFile, "inbox"), "inbox"); got != statusFile {
 		t.Errorf("StatusFileOf = %q", got)
 	}
 	if SessionIDOf(statusFile) != "abc" || StartDir(statusFile) != home {
@@ -160,8 +160,8 @@ func TestAStatusFileFromBeforeSessionFoldersKeepsItsName(t *testing.T) {
 	if got := StatusFile("old"); got != flat {
 		t.Errorf("StatusFile = %q", got)
 	}
-	if got := WithSuffix(flat, ".inbox"); got != filepath.Join(home, "pitwall", "old.inbox") {
-		t.Errorf("WithSuffix = %q", got)
+	if got := SessionFile(flat, "inbox"); got != filepath.Join(home, "pitwall", "old.inbox") {
+		t.Errorf("SessionFile = %q", got)
 	}
 }
 

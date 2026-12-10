@@ -30,7 +30,7 @@ func profileFile(statusFile string) string {
 	case "off":
 		return ""
 	case "":
-		return state.WithSuffix(statusFile, ".profile")
+		return state.SessionFile(statusFile, "profile")
 	default:
 		return path
 	}

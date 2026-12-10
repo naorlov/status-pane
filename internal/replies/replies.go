@@ -20,11 +20,11 @@ type Reply struct {
 func (r Reply) Heading() string { return "## " + r.Question }
 
 // File is where the agent writes a session's replies, beside its status file.
-func File(statusFile string) string { return state.WithSuffix(statusFile, ".replies.md") }
+func File(statusFile string) string { return state.SessionFile(statusFile, "replies.md") }
 
 // DismissedFile is where the pane keeps the questions of the replies dismissed, one a line.
 func DismissedFile(statusFile string) string {
-	return state.WithSuffix(statusFile, ".replies.dismissed")
+	return state.SessionFile(statusFile, "replies.dismissed")
 }
 
 // Read is the session's replies, oldest first, as the agent wrote them; a ## line inside a code

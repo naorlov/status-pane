@@ -134,7 +134,7 @@ func (p *testPane) statusFileOf(id string) string {
 func (p *testPane) SessionFile(suffix string) string {
 	p.t.Helper()
 	if p.flat {
-		return state.WithSuffix(p.StatusFile(), suffix)
+		return state.SessionFile(p.StatusFile(), strings.TrimPrefix(suffix, "."))
 	}
 	plansDir := plans.PlansDir(p.StatusFile())
 	rest, isPlanFile := strings.CutPrefix(suffix, ".plan.")
@@ -152,7 +152,7 @@ func (p *testPane) SessionFile(suffix string) string {
 		}
 		return filepath.Join(plansDir, "plan."+rest)
 	}
-	return state.WithSuffix(p.StatusFile(), suffix)
+	return state.SessionFile(p.StatusFile(), strings.TrimPrefix(suffix, "."))
 }
 
 // Read is what the file at path holds; a test fails on a file that isn't there.

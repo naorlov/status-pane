@@ -130,7 +130,7 @@ func (s *Session) MarkStale() {
 	s.readAt, s.stale = time.Time{}, true
 }
 
-func hiddenReposFile(statusFile string) string { return state.WithSuffix(statusFile, ".hidden-repos") }
+func hiddenReposFile(statusFile string) string { return state.SessionFile(statusFile, "hidden-repos") }
 
 // HiddenRepos are the repos hidden from the session's changes, one root a line in <session id>.hidden-repos.
 func HiddenRepos(statusFile string) []string {
@@ -168,9 +168,9 @@ const fullReadInterval = 30 * time.Second
 func fingerprint(statusFile string, firstTouchByRoot map[string]string, touchedFileCount int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d files touched\n", touchedFileCount)
-	for _, suffix := range []string{".reviewed", ".ranges", ".range-reviewed", ".repos"} {
-		if info, err := os.Stat(state.WithSuffix(statusFile, suffix)); err == nil {
-			fmt.Fprintf(&b, "%s %d %d\n", suffix, info.ModTime().UnixNano(), info.Size())
+	for _, name := range []string{"reviewed", "ranges", "range-reviewed", "repos"} {
+		if info, err := os.Stat(state.SessionFile(statusFile, name)); err == nil {
+			fmt.Fprintf(&b, "%s %d %d\n", name, info.ModTime().UnixNano(), info.Size())
 		}
 	}
 	for _, root := range slices.SortedFunc(maps.Keys(firstTouchByRoot), comparePaths) {
@@ -503,7 +503,7 @@ func (s *Session) Read(statusFile string, now time.Time) []RepoChanges {
 		return s.Snapshot().Repos
 	}
 	s.lastFingerprint, s.fullReadAt = currentFingerprint, now
-	reposFile := state.WithSuffix(statusFile, ".repos")
+	reposFile := state.SessionFile(statusFile, "repos")
 	starts := map[string]string{}
 	if text, err := os.ReadFile(reposFile); err != nil || json.Unmarshal(text, &starts) != nil || starts == nil {
 		starts = map[string]string{}

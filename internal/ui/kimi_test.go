@@ -102,10 +102,10 @@ func TestRequestsTypedBeforeKimiOpensItsSessionAreQueuedForThatSession(t *testin
 	presence := filepath.Join(p.home, ".kimi-code", "sessions", "workdir", "session_opened", "presence", fmt.Sprintf("%d-1.json", p.model.claude.PID()))
 	p.Write(presence, "{}")
 	p.WaitFor(func(string) bool { return p.model.sessionID() == "session_opened" })
-	if inbox := p.Read(state.WithSuffix(state.StatusFile("session_opened"), ".inbox")); inbox != "first\nsecond\n" {
+	if inbox := p.Read(state.SessionFile(state.StatusFile("session_opened"), "inbox")); inbox != "first\nsecond\n" {
 		t.Fatalf("the session's inbox holds %q", inbox)
 	}
-	if _, err := os.Stat(state.WithSuffix(state.StatusFile(agents.KimiPendingSessionID), ".inbox")); err == nil {
+	if _, err := os.Stat(state.SessionFile(state.StatusFile(agents.KimiPendingSessionID), "inbox")); err == nil {
 		t.Fatal("the requests were left behind too")
 	}
 }

@@ -109,7 +109,7 @@ func OwnerFile(plan string) string {
 // single-plan file <session id>.plan first, then those in the session's PlansDir.
 func PlansUnderReview(statusFile string) []string {
 	var files []string
-	if legacyPlan := sessionFile(statusFile, ".plan"); !state.InSessionFolder(statusFile) && exists(legacyPlan) {
+	if legacyPlan := state.SessionFile(statusFile, "plan"); !state.InSessionFolder(statusFile) && exists(legacyPlan) {
 		files = append(files, legacyPlan)
 	}
 	named, _ := filepath.Glob(filepath.Join(PlansDir(statusFile), "*.md"))
@@ -126,7 +126,7 @@ func PlansUnderReview(statusFile string) []string {
 // as the plan file its thoughts are kept beside, the file not there yet.
 func PlansBeingWritten(statusFile string) []string {
 	var files []string
-	if legacyPlan := sessionFile(statusFile, ".plan"); !state.InSessionFolder(statusFile) && !exists(legacyPlan) && exists(ThoughtsFile(legacyPlan)) {
+	if legacyPlan := state.SessionFile(statusFile, "plan"); !state.InSessionFolder(statusFile) && !exists(legacyPlan) && exists(ThoughtsFile(legacyPlan)) {
 		files = append(files, legacyPlan)
 	}
 	thoughts, _ := filepath.Glob(filepath.Join(PlansDir(statusFile), "*.thoughts"))
@@ -217,7 +217,7 @@ func DecidedPlanFile(statusFile, plan, decision string) string {
 		return filepath.Join(PlansDir(statusFile), fmt.Sprintf("%d-%s.%s.md", LastDecidedNumber(PlansDir(statusFile))+1, Name(plan), decision))
 	}
 	for n := 1; ; n++ {
-		if file := sessionFile(statusFile, fmt.Sprintf(".plan.%d.%s", n, decision)); !exists(file) {
+		if file := state.SessionFile(statusFile, fmt.Sprintf("plan.%d.%s", n, decision)); !exists(file) {
 			return file
 		}
 	}
@@ -343,8 +343,8 @@ func NextDraftFile(counter string, pathForNumber func(int) string) string {
 
 // NextSessionDraftFile is the session's next draft, <session id>.plan.draft.<n>.
 func NextSessionDraftFile(statusFile string) string {
-	return NextDraftFile(sessionFile(statusFile, ".plan.draft.last"), func(n int) string {
-		return sessionFile(statusFile, fmt.Sprintf(".plan.draft.%d", n))
+	return NextDraftFile(state.SessionFile(statusFile, "plan.draft.last"), func(n int) string {
+		return state.SessionFile(statusFile, fmt.Sprintf("plan.draft.%d", n))
 	})
 }
 
@@ -406,15 +406,6 @@ func suffix(file string) string {
 		return ""
 	}
 	return name[dot:]
-}
-
-// sessionFile is the session's file named by suffix: in its folder, or beside its status file from
-// before session folders.
-func sessionFile(statusFile, suffix string) string {
-	if state.InSessionFolder(statusFile) {
-		return state.WithSuffix(statusFile, suffix)
-	}
-	return withSuffix(statusFile, suffix)
 }
 
 func withSuffix(file, newSuffix string) string {

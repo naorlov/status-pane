@@ -426,7 +426,7 @@ func (m *Model) render() {
 
 	f.queued = readRequests(m.line.Inbox)
 	// Requests delivered to the agent stay shown until it rewrites the status after them.
-	deliveredFile := state.WithSuffix(m.path, ".delivered")
+	deliveredFile := state.SessionFile(m.path, "delivered")
 	if info, err := os.Stat(deliveredFile); err == nil && !m.statusMtime.IsZero() && info.ModTime().Before(m.statusMtime) {
 		os.Remove(deliveredFile)
 	}
@@ -434,7 +434,7 @@ func (m *Model) render() {
 	var requests []request
 	// A comment on the plan is shown without the number the agent marks it answered by, and a pasted
 	// text as its chip.
-	pastesDir := besideInbox(m.line.Inbox, ".pastes")
+	pastesDir := besideInbox(m.line.Inbox, "pastes")
 	requestAsShown := func(text string) string {
 		_, comment, _ := rounds.ParsePlanComment(text)
 		return CollapsePastes(comment, pastesDir)
@@ -809,7 +809,7 @@ func (m *Model) render() {
 
 	// A turn that ended with no tool call to stop after is paused all the same.
 	if m.agent.State() == agents.StateIdle && fileExists(m.pauseFile()) {
-		os.Rename(m.pauseFile(), state.WithSuffix(m.path, ".paused"))
+		os.Rename(m.pauseFile(), state.SessionFile(m.path, "paused"))
 	}
 	pauseState := m.pauseState()
 	waitingIn := map[string]int{"Status": len(f.openQuestions), "Replies": len(replies.NotDismissedNewestFirst(f.replies, f.dismissedQuestions)), "Changes": changeRequests}

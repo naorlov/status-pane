@@ -52,7 +52,7 @@ type StepTimes struct {
 }
 
 func StepTimesFor(statusFile string) *StepTimes {
-	times := &StepTimes{file: state.WithSuffix(statusFile, ".times")}
+	times := &StepTimes{file: state.SessionFile(statusFile, "times")}
 	if data, err := os.ReadFile(times.file); err == nil {
 		json.Unmarshal(data, times)
 	}

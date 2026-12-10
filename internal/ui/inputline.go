@@ -72,11 +72,11 @@ type InputLine struct {
 
 func InputLineFor(statusFile string) *InputLine {
 	var history []string
-	if text, err := os.ReadFile(state.WithSuffix(statusFile, ".history")); err == nil {
+	if text, err := os.ReadFile(state.SessionFile(statusFile, "history")); err == nil {
 		history = requestsIn(splitLines(string(text)))
 	}
-	draft, _ := os.ReadFile(state.WithSuffix(statusFile, ".draft"))
-	return &InputLine{Inbox: state.WithSuffix(statusFile, ".inbox"), History: history, Draft: string(draft), HistoryIndex: len(history), Cursor: utf8.RuneCountInString(string(draft))}
+	draft, _ := os.ReadFile(state.SessionFile(statusFile, "draft"))
+	return &InputLine{Inbox: state.SessionFile(statusFile, "inbox"), History: history, Draft: string(draft), HistoryIndex: len(history), Cursor: utf8.RuneCountInString(string(draft))}
 }
 
 // The inbox and the history hold a request a line; a request's later lines follow it indented by
@@ -150,7 +150,7 @@ func pasteChip(number, text string) string {
 
 // PasteAsChip saves text as the next pastes/N.txt in the session's folder and puts its chip at the cursor.
 func (l *InputLine) PasteAsChip(text string) {
-	dir := besideInbox(l.Inbox, ".pastes")
+	dir := besideInbox(l.Inbox, "pastes")
 	os.MkdirAll(dir, 0o755)
 	entries, _ := os.ReadDir(dir)
 	number := strconv.Itoa(len(entries) + 1)
@@ -184,7 +184,7 @@ func (l *InputLine) replaceImageFilePaths() {
 }
 
 func (l *InputLine) Queue(typed string, numberedItems []string) {
-	sent := ExpandPastes(ExpandReferences(ExpandImages(typed, l.ImagesDir()), numberedItems, l.ShortQuotes), besideInbox(l.Inbox, ".pastes"))
+	sent := ExpandPastes(ExpandReferences(ExpandImages(typed, l.ImagesDir()), numberedItems, l.ShortQuotes), besideInbox(l.Inbox, "pastes"))
 	if l.QueuePlanComment != nil && l.QueuePlanComment(sent) {
 		l.moveToHistory(typed)
 		return
@@ -211,7 +211,7 @@ func (l *InputLine) Send(sent, typed string) {
 
 // moveToHistory adds typed to the history and empties the line.
 func (l *InputLine) moveToHistory(typed string) {
-	appendLine(besideInbox(l.Inbox, ".history"), typed)
+	appendLine(besideInbox(l.Inbox, "history"), typed)
 	l.History = append(l.History, typed)
 	l.HistoryIndex = len(l.History)
 	l.Clear()
@@ -417,7 +417,7 @@ func (l *InputLine) Press(key Key, numberedItems []string) {
 }
 
 func (l *InputLine) SaveDraft() {
-	draftFile := besideInbox(l.Inbox, ".draft")
+	draftFile := besideInbox(l.Inbox, "draft")
 	if l.Draft != "" {
 		os.WriteFile(draftFile, []byte(l.Draft), 0o644)
 	} else {

@@ -11,7 +11,7 @@ import (
 // SubagentFile is the file the subagent called name owns, in the session's folder:
 // agents/<name>.md, in the status file's format.
 func SubagentFile(statusFile, name string) string {
-	return filepath.Join(state.WithSuffix(statusFile, ".agents"), name+".md")
+	return filepath.Join(state.SessionFile(statusFile, "agents"), name+".md")
 }
 
 // ReadSubagentFiles fills each step handed over to a subagent from the subagent's file, when it has

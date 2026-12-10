@@ -48,7 +48,7 @@ func TestASessionStartedOutsideARepoIsOfferedAMoveToTheProjectOfARepoItChanges(t
 	if !state.Exists(filepath.Join(project, "artifacts", "merge.md")) {
 		t.Fatal("the session's artifact didn't move with it")
 	}
-	inbox := p.Read(state.WithSuffix(moved, ".inbox"))
+	inbox := p.Read(state.SessionFile(moved, "inbox"))
 	if !strings.HasPrefix(inbox, "This session moved to the project of "+state.TildePath(repo)) || !strings.Contains(inbox, filepath.Join(project, "artifacts", "merge.md")) {
 		t.Fatalf("the agent is told %q", inbox)
 	}

@@ -18,7 +18,7 @@ import (
 // <session id>.reviewed beside the status file.
 func ReviewedVersions(statusFile string) map[string]string {
 	reviewed := map[string]string{}
-	text, err := os.ReadFile(state.WithSuffix(statusFile, ".reviewed"))
+	text, err := os.ReadFile(state.SessionFile(statusFile, "reviewed"))
 	if err != nil || json.Unmarshal(text, &reviewed) != nil || reviewed == nil {
 		return map[string]string{}
 	}
@@ -31,7 +31,7 @@ func MarkReviewed(statusFile string, versions map[FileKey]string) error {
 	for key, blob := range versions {
 		reviewed[key.Root+"\t"+key.Path] = blob
 	}
-	return writeJSON(state.WithSuffix(statusFile, ".reviewed"), reviewed)
+	return writeJSON(state.SessionFile(statusFile, "reviewed"), reviewed)
 }
 
 // writeJSON writes value as Python's json.dumps(value, indent=1) would, but for the order of keys.

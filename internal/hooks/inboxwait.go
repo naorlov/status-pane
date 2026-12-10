@@ -20,8 +20,8 @@ func InboxWait(sessionID string, stdout io.Writer) int {
 		return 0
 	}
 	path := state.StatusFile(sessionID)
-	pidFile := state.WithSuffix(path, ".waiter.pid")
-	inbox := state.WithSuffix(path, ".inbox")
+	pidFile := state.SessionFile(path, "waiter.pid")
+	inbox := state.SessionFile(path, "inbox")
 	os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o644)
 	cleanUp := func() {
 		os.Remove(pidFile)
@@ -48,7 +48,7 @@ func InboxWait(sessionID string, stdout io.Writer) int {
 	}
 	taken, _ := os.ReadFile(inbox + ".taken")
 	fmt.Fprintf(stdout, "%s\n%s", InboxHeader, taken)
-	if delivered, err := os.OpenFile(state.WithSuffix(path, ".delivered"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+	if delivered, err := os.OpenFile(state.SessionFile(path, "delivered"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
 		delivered.Write(taken)
 		delivered.Close()
 	}

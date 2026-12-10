@@ -398,7 +398,7 @@ func TellMovedSessions(fromDir string, moves Moves) {
 		}
 		request := fmt.Sprintf("The project %s moved into %s: this session's status file is now %s, and its project's plans, artifacts and Later list are in %s.%s Use the new paths from now on.",
 			filepath.Base(fromDir), filepath.Base(filepath.Dir(moved)), statusFile, filepath.Dir(moved), MovedDocuments(moves))
-		if inbox, err := os.OpenFile(state.WithSuffix(statusFile, ".inbox"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+		if inbox, err := os.OpenFile(state.SessionFile(statusFile, "inbox"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
 			inbox.WriteString(request + "\n")
 			inbox.Close()
 		}
