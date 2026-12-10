@@ -63,11 +63,13 @@ func SessionIDOf(statusFile string) string {
 	return strings.TrimSuffix(filepath.Base(statusFile), ".md")
 }
 
-// ProjectDirOf is the directory of the project whose session statusFile is; "" for a status file
-// from before session folders.
+// ProjectDirOf is the directory of the project whose session statusFile is, after any moves: a
+// session left in a project another machine moved finds its plans and artifacts where they went.
+// "" for a status file from before session folders.
 func ProjectDirOf(statusFile string) string {
 	if InSessionFolder(statusFile) {
-		return filepath.Dir(filepath.Dir(statusFile))
+		project := filepath.Dir(filepath.Dir(statusFile))
+		return ProjectDirIn(filepath.Dir(project), filepath.Base(project))
 	}
 	return ""
 }
