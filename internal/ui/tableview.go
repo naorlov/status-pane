@@ -3,6 +3,7 @@ package ui
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"pitwall/internal/plans"
 )
@@ -98,16 +99,22 @@ func (g *tableGrid) cells(source string) []string {
 	return append(cells, make([]string, max(g.columnCount-len(cells), 0))...)[:g.columnCount]
 }
 
-// rowLines are a table row as the grid's lines, as many as its tallest cell wraps onto.
-func (g *tableGrid) rowLines(source string) []string {
+// rowLines are a table row as the grid's lines, as many as its tallest cell wraps onto, and the
+// links on each.
+func (g *tableGrid) rowLines(source string) ([]string, [][]Link) {
 	var wrapped [][]string
+	var wrappedCellLinks [][][]Link
 	height := 1
+	targets := plans.MarkdownLinks(source)
 	for i, cell := range g.cells(source) {
 		parts := Wrap(cell, g.widths[i], "")
+		cellLinks := findLinkSpans(cell, targets)
+		targets = targets[len(cellLinks):]
 		wrapped = append(wrapped, parts)
+		wrappedCellLinks = append(wrappedCellLinks, wrappedLinks(cell, parts, "", cellLinks))
 		height = max(height, len(parts))
 	}
-	lines := make([]string, height)
+	lines, links := make([]string, height), make([][]Link, height)
 	for line := range lines {
 		var drawn strings.Builder
 		drawn.WriteString(g.indent + "│")
@@ -115,12 +122,16 @@ func (g *tableGrid) rowLines(source string) []string {
 			part := ""
 			if line < len(parts) {
 				part = parts[line]
+				start := utf8.RuneCountInString(drawn.String()) + 1
+				for _, link := range wrappedCellLinks[i][line] {
+					links[line] = append(links[line], Link{start + link.Start, start + link.End, link.URL})
+				}
 			}
 			drawn.WriteString(" " + part + strings.Repeat(" ", g.widths[i]-DisplayWidth(part)) + " │")
 		}
 		lines[line] = drawn.String()
 	}
-	return lines
+	return lines, links
 }
 
 // border is a border line of the grid: its top with ┌ ┬ ┐, a line between rows with ├ ┼ ┤, its bottom with └ ┴ ┘.

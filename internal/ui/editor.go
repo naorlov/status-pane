@@ -325,7 +325,7 @@ func (e *MarkdownEditor) Layout(width int, titlePrefix string) EditorLayout {
 			if len(parts) == 0 {
 				parts = []string{""}
 			}
-			for i, links := range wrappedLinks(text, parts, indent) {
+			for i, links := range wrappedLinks(text, parts, indent, nil) {
 				shown = append(shown, Row{Text: parts[i], Attr: attr, Links: links})
 			}
 		}

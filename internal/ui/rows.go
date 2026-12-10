@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"pitwall/internal/memo"
+	"pitwall/internal/plans"
 )
 
 // Mark the words where a changed line differs from its pair; drawn as changedWordsAttr says, never shown.
@@ -33,6 +34,8 @@ type Row struct {
 	Links         []Link
 	// PrewrappedRows, when given, are the rows it is drawn as, already laid out to fit; Text is then the first.
 	PrewrappedRows []string
+	// PrewrappedLinks are the links on each of PrewrappedRows.
+	PrewrappedLinks [][]Link
 	// ChangeBar draws a bar in the gutter, on every row the line wraps onto, where no label is: a line
 	// of the plan changed since the version the user read.
 	ChangeBar bool
@@ -71,12 +74,37 @@ func URLsIn(text string) []Link {
 	return found
 }
 
-// wrappedLinks gives, for each row text was wrapped into, the URLs it shows; rows after the first
-// start with indent. Changed-span marks count in neither, as draw leaves them out.
-func wrappedLinks(text string, parts []string, indent string) [][]Link {
+// findLinkSpans finds the targets' texts in text, in order, as links to their URLs, up to the first not
+// found, so the rest can be looked for in the next cell of a table row; changed-span marks don't
+// count, as draw leaves them out.
+func findLinkSpans(text string, targets []plans.MarkdownLink) []Link {
+	runes := []rune(withoutSpanMarks(text))
+	var links []Link
+	position := 0
+	for _, target := range targets {
+		found := strings.Index(string(runes[position:]), target.Text)
+		if target.Text == "" || found < 0 {
+			break
+		}
+		start := position + utf8.RuneCountInString(string(runes[position:])[:found])
+		position = start + utf8.RuneCountInString(target.Text)
+		links = append(links, Link{start, position, target.URL})
+	}
+	return links
+}
+
+// wrappedLinks gives, for each row text was wrapped into, the URLs it shows, and the parts of
+// lineLinks, the links the line already carries; rows after the first start with indent. Changed-span marks count in
+// neither, as draw leaves them out.
+func wrappedLinks(text string, parts []string, indent string, lineLinks []Link) [][]Link {
 	text = withoutSpanMarks(text)
 	links := make([][]Link, len(parts))
 	urls := URLsIn(text)
+	for _, link := range lineLinks {
+		if !slices.ContainsFunc(urls, func(url Link) bool { return url.Start == link.Start && url.End == link.End }) {
+			urls = append(urls, link)
+		}
+	}
 	if len(urls) == 0 {
 		return links
 	}
@@ -127,7 +155,7 @@ func wrapLine(key wrappedLineKey) wrappedLine {
 	if len(parts) == 0 {
 		parts = []string{""}
 	}
-	return wrappedLine{parts, wrappedLinks(key.text, parts, key.indent)}
+	return wrappedLine{parts, wrappedLinks(key.text, parts, key.indent, nil)}
 }
 
 // Wrapped is the lines as rows that fit width; a line's label and margin note stay with its first
@@ -139,11 +167,18 @@ func Wrapped(lines []Row, width int, sources *[]int) []Row {
 		if line.HangingIndent != nil {
 			indent = *line.HangingIndent
 		}
-		parts, links := line.PrewrappedRows, make([][]Link, len(line.PrewrappedRows))
+		parts, links := line.PrewrappedRows, line.PrewrappedLinks
+		if links == nil {
+			links = make([][]Link, len(parts))
+		}
 		if parts == nil {
 			wrapped := wrappedLineCache.Get(wrappedLineKey{text: line.Text, indent: indent, width: width}, wrapLine)
 			// The changed spans below are closed and reopened in the rows, so not in the cached ones.
 			parts, links = slices.Clone(wrapped.parts), wrapped.links
+			// The cache goes by the text alone, so a line's own links are laid on its rows here.
+			if len(line.Links) > 0 {
+				links = wrappedLinks(line.Text, parts, indent, line.Links)
+			}
 		}
 		for i := 0; i < len(parts)-1; i++ {
 			// A changed span that goes on to the next row ends on this one and starts again there.
@@ -159,7 +194,7 @@ func Wrapped(lines []Row, width int, sources *[]int) []Row {
 		for i, part := range parts {
 			if i == 0 {
 				first := line
-				first.Text, first.Links, first.PrewrappedRows = part, links[0], nil
+				first.Text, first.Links, first.PrewrappedRows, first.PrewrappedLinks = part, links[0], nil, nil
 				rows = append(rows, first)
 			} else {
 				rows = append(rows, Row{Text: part, Attr: line.Attr, Links: links[i], ChangeBar: line.ChangeBar, IsOldText: line.IsOldText})

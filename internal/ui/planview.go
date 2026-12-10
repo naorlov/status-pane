@@ -279,8 +279,9 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 		}
 		shown, style := plans.StyleLine(source, line.InCode)
 		var tableLines []string
+		var tableLinks [][]Link
 		if grid != nil {
-			tableLines = grid.rowLines(source)
+			tableLines, tableLinks = grid.rowLines(source)
 			shown, style = tableLines[0], 0
 			if index == grid.start {
 				style = plans.Bold
@@ -318,7 +319,10 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 			}
 		}
 		folded := line.isHeading && options.FoldedSections[item]
-		row := Row{Text: shown, Attr: attr, PrewrappedRows: tableLines, ChangeBar: changeBar}
+		row := Row{Text: shown, Attr: attr, PrewrappedRows: tableLines, PrewrappedLinks: tableLinks, ChangeBar: changeBar}
+		if grid == nil && !line.InCode {
+			row.Links = findLinkSpans(shown, plans.MarkdownLinks(source))
+		}
 		if folded {
 			row.MarginNote = "▶"
 		}
