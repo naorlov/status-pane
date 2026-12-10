@@ -80,7 +80,9 @@ type frame struct {
 	// Columns left of the body, for the list beside it.
 	left int
 
+	// The plan under review the keys act on: the one shown, else the first.
 	planFile                string
+	plansUnderReview        []string
 	planUnderReview         bool
 	draftFiles              []string
 	planBeingWrittenEntries []string
@@ -288,17 +290,23 @@ func (m *Model) render() {
 	f := frame{screen: NewScreen(m.width, m.height), numbered: strings.Contains(m.line.Draft, "@")}
 	// While the input line contains @, the status stops updating so the @N labels don't move.
 	m.readStatus(f.numbered)
-	f.planFile = state.WithSuffix(m.path, ".plan")
+	f.plansUnderReview = plans.PlansUnderReview(m.path)
 	planFiles := plans.SessionPlanFiles(m.path)
-	f.planUnderReview = fileExists(f.planFile)
+	f.planUnderReview = len(f.plansUnderReview) > 0
 	// A plan the agent has just written for review is shown in place of the status.
-	if f.planUnderReview && !m.planWasUnderReview {
-		m.tab, m.selected, m.scrollToSelection, m.chosenPlan = "Plan", 0, true, ""
+	newPlan := ""
+	for _, file := range f.plansUnderReview {
+		if !slices.Contains(m.plansWereUnderReview, file) {
+			newPlan = file
+		}
+	}
+	if newPlan != "" {
+		m.tab, m.selected, m.scrollToSelection, m.chosenPlan = "Plan", 0, true, newPlan
 	}
 	f.replies, f.dismissedQuestions = replies.Read(m.path), replies.DismissedQuestions(m.path)
 	if !f.numbered {
 		turnEnded := m.notifiedState == agents.StateBusy && m.agent.State() == agents.StateIdle
-		messages := NotificationsToSend(m.notifiedStatus, m.status, f.planUnderReview && !m.planWasUnderReview && m.notifiedStatus != nil, turnEnded, m.notifyLevel, agentName)
+		messages := NotificationsToSend(m.notifiedStatus, m.status, newPlan != "" && m.notifiedStatus != nil, turnEnded, m.notifyLevel, agentName)
 		for _, message := range append(messages, ReplyNotifications(m.notifiedReplies, f.replies, m.notifyLevel, agentName)...) {
 			Notify(message, agentName)
 			m.pendingBell = true
@@ -314,12 +322,10 @@ func (m *Model) render() {
 			m.notifiedState = s
 		}
 	}
-	m.planWasUnderReview = f.planUnderReview
+	m.plansWereUnderReview = f.plansUnderReview
 	endPart()
 	endPart = m.profile.part("plan-files")
-	if f.planUnderReview {
-		f.planRounds = m.handOverPlanComments(f.planFile)
-	}
+	plansRounds := m.handOverPlanComments(f.plansUnderReview)
 
 	sessionChanges := m.changes.Snapshot()
 	if sessionChanges.LatestCwd != "" {
@@ -330,6 +336,13 @@ func (m *Model) render() {
 		m.legacyDraftsMovedFor = projectDir
 	}
 	m.readPlanFiles(&f, planFiles)
+	switch {
+	case slices.Contains(f.plansUnderReview, f.shownPlanFile):
+		f.planFile = f.shownPlanFile
+	case f.planUnderReview:
+		f.planFile = f.plansUnderReview[0]
+	}
+	f.planRounds = plansRounds[f.planFile]
 	m.readShownPlanRounds(&f, planFiles)
 	m.readArtifactFiles(&f)
 	// The plan under review, or an artifact, holds still while a line is typed, which may be a comment
@@ -770,10 +783,10 @@ func (m *Model) render() {
 	if m.claudeWaiting() {
 		waitingIn["Claude"] = 1
 	}
-	if f.planUnderReview {
+	for _, file := range f.plansUnderReview {
 		// The plan may have been decided since it was found, so read it only if it is still there.
-		if text, err := os.ReadFile(f.planFile); err == nil {
-			waitingIn["Plan"] = plans.OpenQuestionCount(string(text))
+		if text, err := os.ReadFile(file); err == nil {
+			waitingIn["Plan"] += plans.OpenQuestionCount(string(text))
 		}
 	}
 	tabs, spans := tabBar(shownTabs(tab, &f, m.claude != nil), tab, waitingIn, m.tabsFocused, width)
@@ -1105,7 +1118,7 @@ func (m *Model) footerKeys(f *frame) []string {
 	case f.document != nil && f.selecting:
 		third, fourth := "Shift+←→ fold", "type to comment"
 		if f.planUnderReview && f.shownPlanFile == f.planFile {
-			third = "Ctrl+A approve"
+			third = "Ctrl+A build"
 		}
 		if f.planListAvailable {
 			fourth = "← plans"

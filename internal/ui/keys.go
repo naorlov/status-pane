@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -109,7 +110,7 @@ func (m *Model) press(key Key) {
 	case key.Is("ctrl+a") && tab == "Later":
 		m.moveIdeaToDraft()
 	case key.Is("ctrl+a") && f.planUnderReview && f.shownPlanFile == f.planFile && tab != "Changes":
-		m.line.Set("/approve", len("/approve"))
+		m.line.Set("/build", len("/build"))
 		m.commandChoice = 0
 	case key.Is("ctrl+a") && f.planDraftShown:
 		if m.editor != nil {
@@ -567,6 +568,10 @@ func (m *Model) commandToRun() string {
 		return m.frame.commands[m.commandChoice].Name
 	}
 	typed, _, _ := strings.Cut(m.line.Draft, " ")
+	if typed == "/approve" {
+		// /approve is /build's old name.
+		typed = "/build"
+	}
 	for _, command := range SlashCommands(m.frame.context) {
 		if command.Name == typed {
 			return command.Name
@@ -581,9 +586,9 @@ func (m *Model) run(command string) {
 	_, note, _ := strings.Cut(m.line.Draft, " ")
 	note = strings.TrimSpace(note)
 	typed := strings.TrimSpace(m.line.Draft)
-	if command == "/approve" && m.readingOlderVersion(f) {
+	if command == "/build" && m.readingOlderVersion(f) {
 		// Approved while reading a version the agent has changed since: the latest shows first, its
-		// changes marked, and the line stays for Enter to approve it.
+		// changes marked, and the line stays for Enter to build it.
 		m.showLatestVersion()
 		return
 	}
@@ -669,18 +674,20 @@ func (m *Model) run(command string) {
 			paragraphs[i] = strings.ReplaceAll(paragraph, "{agent}", agentName)
 		}
 		m.textBox = &TextBox{title, paragraphs}
-	case "/approve", "/reject":
+	case "/build", "/reject":
 		decision, order := "approved", "implement it, handing the work off as the instructions say, so you stay free for requests"
 		if command == "/reject" {
 			decision, order = "rejected", "don't implement it"
 		}
+		name := plans.Name(f.planFile)
 		decided := m.decidePlan(decision)
-		sent := fmt.Sprintf("The plan is %s: %s. It is now in %s.", decision, order, decided)
+		sent := fmt.Sprintf("The plan `%s` is %s: %s. It is now in %s.", name, decision, order, decided)
 		if note != "" {
 			sent += " " + ExpandReferences(ExpandImages(note, m.line.ImagesDir()), f.numberedItems, m.line.ShortQuotes)
 		}
 		m.line.Send(sent, typed)
-		if m.tab == "Plan" {
+		// With other plans under review, the Plan tab goes on to the first of them.
+		if m.chosenPlan = ""; m.tab == "Plan" && len(f.plansUnderReview) <= 1 {
 			m.tab = "Status"
 		}
 	case "/ready":
@@ -747,7 +754,7 @@ func readTrimmed(file string) string {
 // newest decided. The comments on it not handed over yet go to the agent first.
 func (m *Model) decidePlan(decision string) string {
 	planFile := m.frame.planFile
-	decided := plans.DecidedPlanFile(planFile, decision)
+	decided := plans.DecidedPlanFile(m.path, decision)
 	m.handOverWaitingPlanComments(planFile)
 	movePlan(planFile, decided)
 	if thoughts := plans.ThoughtsFile(planFile); fileExists(thoughts) {
@@ -757,33 +764,29 @@ func (m *Model) decidePlan(decision string) string {
 }
 
 // handOverDraft hands the draft shown to the agent to make a plan of. It is kept as the thoughts of
-// that plan, unless another plan's thoughts are already there.
+// that plan, as <session id>.plans/draft-<n>.thoughts, which the agent renames once it names the plan.
 func (m *Model) handOverDraft(note, typed string) {
 	f := &m.frame
-	thoughts := plans.ThoughtsFile(f.planFile)
 	if !fileExists(f.shownPlanFile) {
 		m.textBox = &TextBox{"The draft is empty", []string{"Write a thought in it first."}}
 		return
 	}
+	number := plans.DraftNumber(f.shownPlanFile)
+	beingWritten := filepath.Join(plans.PlansDir(m.path), fmt.Sprintf("draft-%d.md", number))
+	thoughts := plans.ThoughtsFile(beingWritten)
 	os.Remove(later.DraftIdeaNamePath(f.shownPlanFile))
 	draft := f.shownPlanFile
-	if !fileExists(thoughts) && os.Rename(f.shownPlanFile, thoughts) == nil {
+	if os.MkdirAll(filepath.Dir(thoughts), 0o755) == nil && !fileExists(thoughts) && os.Rename(f.shownPlanFile, thoughts) == nil {
 		draft = thoughts
 	}
-	sent := fmt.Sprintf("@draft %d ready: make a plan of it. The draft is %s.", plans.DraftNumber(f.shownPlanFile), draft)
+	sent := fmt.Sprintf("@draft %d ready: make a plan of it. The draft is %s.", number, draft)
 	if note != "" {
 		sent += " " + ExpandImages(note, m.line.ImagesDir())
 	}
 	m.line.Send(sent, typed)
-	// The plan's page, showing the thoughts until the agent's plan takes their place; with another
-	// plan's thoughts there, the draft stays where it is, and so does the pane.
+	// The plan's page, showing the thoughts until the agent's plan takes their place.
 	if draft == thoughts {
-		m.chosenPlan = f.planFile
-	} else {
-		m.queuedDrafts[draft] = true
-		if m.editor != nil {
-			m.editor.HasFocus = false
-		}
+		m.chosenPlan = beingWritten
 	}
 	m.selected, m.scroll, m.scrollToSelection = 0, 0, true
 }

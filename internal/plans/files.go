@@ -16,9 +16,11 @@ import (
 // State is what the list of plans marks a plan with, and the label before its name.
 type State struct{ Mark, Label string }
 
-// States are each plan's state, by its file's suffix.
+// States are each plan's state, by its file's suffix: a plan under review is <session id>.plans/<name>.md,
+// or the older single-plan file `<session id>.plan`.
 var States = map[string]State{
 	".plan":     {"●", "Under review"},
+	".md":       {"●", "Under review"},
 	".approved": {"✓", "Approved"},
 	".rejected": {"✗", "Rejected"},
 }
@@ -28,24 +30,92 @@ func StateOf(file string) (State, bool) {
 	return state, ok
 }
 
-// SessionPlanFiles are the session's plans: the one under review first, then those decided, the
+// SessionPlanFiles are the session's plans: those under review first, then those decided, the
 // last decided first; deciding a plan touches its file.
 func SessionPlanFiles(statusFile string) []string {
-	var files []string
-	if underReview := withSuffix(statusFile, ".plan"); exists(underReview) {
-		files = append(files, underReview)
-	}
 	decided := sessionFiles(statusFile, ".plan.", func(file string) bool {
 		return suffix(file) == ".approved" || suffix(file) == ".rejected"
 	})
-	return append(files, decided...)
+	return append(PlansUnderReview(statusFile), decided...)
 }
 
-// DecidedPlanFile is where the plan under review goes once decided ("approved" or "rejected"):
-// <session id>.plan.<n>.<decision>, numbered so that no decided plan replaces another.
-func DecidedPlanFile(planFile, decision string) string {
+// PlansDir is where the session's plans under review are, each as <name>.md.
+func PlansDir(statusFile string) string { return withSuffix(statusFile, ".plans") }
+
+// PlansUnderReview are the session's plans under review: the older single-plan file
+// `<session id>.plan` first, then those in PlansDir by name.
+func PlansUnderReview(statusFile string) []string {
+	var files []string
+	if legacyPlan := withSuffix(statusFile, ".plan"); exists(legacyPlan) {
+		files = append(files, legacyPlan)
+	}
+	named, _ := filepath.Glob(filepath.Join(PlansDir(statusFile), "*.md"))
+	slices.Sort(named)
+	return append(files, named...)
+}
+
+// PlansBeingWritten are the plans a draft was handed over for and the agent hasn't written yet: each
+// as the plan file its thoughts are kept beside, the file not there yet.
+func PlansBeingWritten(statusFile string) []string {
+	var files []string
+	if legacyPlan := withSuffix(statusFile, ".plan"); !exists(legacyPlan) && exists(ThoughtsFile(legacyPlan)) {
+		files = append(files, legacyPlan)
+	}
+	thoughts, _ := filepath.Glob(filepath.Join(PlansDir(statusFile), "*.thoughts"))
+	slices.Sort(thoughts)
+	for _, file := range thoughts {
+		if plan := withSuffix(file, ".md"); !exists(plan) {
+			files = append(files, plan)
+		}
+	}
+	return files
+}
+
+// FreePlanFileFor is a file in PlansDir for a plan titled title that no plan under review, nor any
+// thoughts kept for one, has: its title's words in lowercase, joined by -, numbered when taken.
+func FreePlanFileFor(statusFile, title string) string {
+	words := strings.FieldsFunc(strings.ToLower(title), func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
+	})
+	name := cmp.Or(strings.Join(words, "-"), "plan")
+	if len(name) > 40 {
+		name = strings.TrimRight(name[:40], "-")
+	}
 	for n := 1; ; n++ {
-		if file := withSuffix(planFile, fmt.Sprintf(".plan.%d.%s", n, decision)); !exists(file) {
+		candidate := name
+		if n > 1 {
+			candidate = fmt.Sprintf("%s-%d", name, n)
+		}
+		file := filepath.Join(PlansDir(statusFile), candidate+".md")
+		if !exists(file) && !exists(ThoughtsFile(file)) {
+			return file
+		}
+	}
+}
+
+// Name is how requests name a plan under review: its file's name without .md, or "plan" for
+// <session id>.plan.
+func Name(plan string) string {
+	if suffix(plan) == ".plan" {
+		return "plan"
+	}
+	return strings.TrimSuffix(filepath.Base(plan), ".md")
+}
+
+// AnsweredFile is where the agent marks a comment on a plan under review answered: <name>.answered
+// beside it, or <session id>.plan.answered; and where those marks are kept beside a decided plan.
+func AnsweredFile(plan string) string {
+	if s := suffix(plan); s == ".md" || s == ".approved" || s == ".rejected" {
+		return withSuffix(plan, ".answered")
+	}
+	return plan + ".answered"
+}
+
+// DecidedPlanFile is where a plan under review goes once decided ("approved" or "rejected"):
+// <session id>.plan.<n>.<decision> beside statusFile, numbered so that no decided plan replaces another.
+func DecidedPlanFile(statusFile, decision string) string {
+	for n := 1; ; n++ {
+		if file := withSuffix(statusFile, fmt.Sprintf(".plan.%d.%s", n, decision)); !exists(file) {
 			return file
 		}
 	}
@@ -78,19 +148,19 @@ func OpenQuestionCount(text string) int {
 	return count
 }
 
-// ThoughtsFile is where the draft a plan was made from is kept: <session id>.plan.thoughts, or
-// .plan.<n>.thoughts beside a decided plan.
+// ThoughtsFile is where the draft a plan was made from is kept: <name>.thoughts beside a plan under
+// review, <session id>.plan.thoughts, or .plan.<n>.thoughts beside a decided plan.
 func ThoughtsFile(plan string) string {
-	if s := suffix(plan); s == ".approved" || s == ".rejected" {
+	if s := suffix(plan); s == ".approved" || s == ".rejected" || s == ".md" {
 		return withSuffix(plan, ".thoughts")
 	}
 	return plan + ".thoughts"
 }
 
-// RoundsFile is where the rounds of comments on a plan are kept: <session id>.plan.rounds.json, or
-// .plan.<n>.rounds.json beside a decided plan.
+// RoundsFile is where the rounds of comments on a plan are kept: <name>.rounds.json beside a plan
+// under review, <session id>.plan.rounds.json, or .plan.<n>.rounds.json beside a decided plan.
 func RoundsFile(plan string) string {
-	if s := suffix(plan); s == ".approved" || s == ".rejected" {
+	if s := suffix(plan); s == ".approved" || s == ".rejected" || s == ".md" {
 		return withSuffix(plan, ".rounds.json")
 	}
 	return plan + ".rounds.json"

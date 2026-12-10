@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"pitwall/internal/changes"
+	"pitwall/internal/plans"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -32,13 +33,15 @@ type reloadState struct {
 	ChosenPlan         string            `json:"chosen_plan"`
 	FoldedInFileList   []changes.FileKey `json:"folded_in_file_list"`
 	SplitView          map[string]bool   `json:"split_view"`
+	// PlanWasUnderReview alone comes from an older pane, which knew only the older single-plan file `<session id>.plan`.
+	PlansWereUnderReview []string `json:"plans_were_under_review"`
 }
 
 const reloadStateVariable = "PITWALL_RELOAD_STATE"
 
 // reload quits, for the binary to start again in its place, with what the pane shows in the environment.
 func (m *Model) reload() {
-	saved := reloadState{m.tab, m.scroll, m.selectingIn, m.selectedKey, m.centredScrolling, m.notifyLevel, m.reviewInStatus, nil, m.planWasUnderReview, m.selected, nil, m.chosenPlan, slices.Collect(maps.Keys(m.foldedInFileList)), m.splitView}
+	saved := reloadState{m.tab, m.scroll, m.selectingIn, m.selectedKey, m.centredScrolling, m.notifyLevel, m.reviewInStatus, nil, len(m.plansWereUnderReview) > 0, m.selected, nil, m.chosenPlan, slices.Collect(maps.Keys(m.foldedInFileList)), m.splitView, m.plansWereUnderReview}
 	for fold := range m.openedFolds {
 		saved.OpenedFolds = append(saved.OpenedFolds, fold)
 	}
@@ -58,7 +61,10 @@ func (m *Model) restore() {
 		return
 	}
 	m.tab, m.scroll, m.selectedKey, m.centredScrolling = saved.Tab, saved.Scroll, saved.SelectedKey, saved.CentredScrolling
-	m.notifyLevel, m.reviewInStatus, m.planWasUnderReview = saved.NotifyLevel, saved.ReviewInStatus, saved.PlanWasUnderReview
+	m.notifyLevel, m.reviewInStatus, m.plansWereUnderReview = saved.NotifyLevel, saved.ReviewInStatus, saved.PlansWereUnderReview
+	if saved.PlanWasUnderReview && saved.PlansWereUnderReview == nil {
+		m.plansWereUnderReview = plans.PlansUnderReview(m.path)
+	}
 	for tab, selecting := range saved.SelectingIn {
 		m.selectingIn[tab] = selecting
 	}

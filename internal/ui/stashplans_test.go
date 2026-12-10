@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -38,7 +37,7 @@ func TestStashSetsAPlanUnderReviewAsideWholeInTheLaterList(t *testing.T) {
 	if exists(p.SessionFile(".plan")) || exists(p.SessionFile(".plan.thoughts")) || exists(p.SessionFile(".plan.1.rejected")) {
 		t.Fatal("the plan is still under review, or was rejected")
 	}
-	p.inboxIs("The plan is set aside for later: stop work on it and don't implement it. It is in the Later list, at " + idea + ".\n")
+	p.inboxIs("The plan `plan` is set aside for later: stop work on it and don't implement it. It is in the Later list, at " + idea + ".\n")
 	p.WaitFor(contains("• Plan: Plan · not reviewed"))
 }
 
@@ -95,9 +94,9 @@ func TestCtrlAOnAStashedPlanBringsItBackUnderReviewWithItsThoughtsAndComments(t 
 	p.Press("Up")
 	p.WaitFor(contains("Ctrl+A back to review"))
 	p.Press("C-a")
-	planFile := p.SessionFile(".plan")
+	planFile := p.SessionFile(".plans/plan.md")
 	p.WaitFor(func(string) bool { return exists(planFile) })
-	if p.Read(planFile) != testPlan || p.Read(p.SessionFile(".plan.thoughts")) != "An idea\n" {
+	if p.Read(planFile) != testPlan || p.Read(p.SessionFile(".plans/plan.thoughts")) != "An idea\n" {
 		t.Fatal("the plan or its thoughts aren't back under review")
 	}
 	if exists(idea) || exists(later.StashedPlanDir(idea)) {
@@ -105,30 +104,32 @@ func TestCtrlAOnAStashedPlanBringsItBackUnderReviewWithItsThoughtsAndComments(t 
 	}
 	p.WaitFor(contains("Under review · Plan"))
 	inbox := p.Read(p.SessionFile(".inbox"))
-	if !strings.HasPrefix(inbox, "The plan is under review again, in "+planFile+": answer comments on it as usual, and don't implement it until it is approved.\n") {
+	if !strings.HasPrefix(inbox, "The plan `plan` is under review again, in "+planFile+": answer comments on it as usual, and don't implement it until it is approved.\n") {
 		t.Fatalf("the inbox holds %q", inbox)
 	}
 	// The comment never answered is handed over again, under a number this session hasn't used.
-	if !strings.Contains(inbox, "@plan-comment 4: @2 (\"Keep\") why?\n") {
+	if !strings.Contains(inbox, "@plan-comment plan 4: @2 (\"Keep\") why?\n") {
 		t.Fatalf("the unanswered comment isn't handed over again: %q", inbox)
 	}
 }
 
-func TestCtrlAOnAStashedPlanWhileAnotherIsUnderReviewLeavesBoth(t *testing.T) {
+func TestCtrlAOnAStashedPlanWhileAnotherIsUnderReviewPutsItUnderReviewBesideIt(t *testing.T) {
 	p, idea := paneWithAStashedPlan(t, "reviewed")
 	p.Write(p.SessionFile(".plan"), "# Another\n")
+	p.Write(p.SessionFile(".plans/plan.md"), "# Plan\n\nTaken.\n")
 	p.Open()
-	p.WaitFor(contains("Under review · Another"))
+	p.WaitFor(contains("Taken."))
 	p.Type("/later")
 	p.Press("Enter")
 	p.WaitFor(contains("Ctrl+A to a plan draft"))
 	p.Press("Up")
 	p.Press("C-a")
-	p.WaitFor(contains("Another plan is under review"))
-	if p.Read(p.SessionFile(".plan")) != "# Another\n" || !exists(idea) || !exists(later.StashedPlanDir(idea)) {
-		t.Fatal("a plan was moved")
+	planFile := p.SessionFile(".plans/plan-2.md")
+	p.WaitFor(func(string) bool { return exists(planFile) })
+	if p.Read(p.SessionFile(".plan")) != "# Another\n" || p.Read(p.SessionFile(".plans/plan.md")) != "# Plan\n\nTaken.\n" || exists(idea) {
+		t.Fatal("a plan under review was replaced, or the stashed one is still in the Later list")
 	}
-	if _, err := os.Stat(p.SessionFile(".inbox")); err == nil && p.Read(p.SessionFile(".inbox")) != "" {
+	if !strings.HasPrefix(p.Read(p.SessionFile(".inbox")), "The plan `plan-2` is under review again, in "+planFile) {
 		t.Fatalf("the agent was told: %q", p.Read(p.SessionFile(".inbox")))
 	}
 }
@@ -139,7 +140,7 @@ func TestCtrlAOnAReviewedStashedPlanBringsItBackWithNothingMarked(t *testing.T) 
 	p.openLaterTab()
 	p.Press("Up")
 	p.Press("C-a")
-	planFile := p.SessionFile(".plan")
+	planFile := p.SessionFile(".plans/plan.md")
 	p.WaitFor(contains("Under review · Plan"))
 	if r := rounds.Read(planFile); r.Reviewed == nil || r.Reviewed.Text != testPlan {
 		t.Fatalf("the plan as it is isn't the reviewed version: %+v", r.Reviewed)

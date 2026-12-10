@@ -73,17 +73,17 @@ func TestACommentIsTypedUnderTheSelectedLineAndQueuedWithItsText(t *testing.T) {
 	checkCommentUnder(t, p.Rows(), "@ why apart?", "Keep the plan apart from the status.")
 	p.Press("Enter")
 	checkCommentUnder(t, strings.Split(p.WaitFor(contains("▶ why apart?")), "\n"), "▶ why apart?", "Keep the plan apart from the status.")
-	p.inboxIs(`@plan-comment 1: @3 ("Keep the plan apart from the status.") why apart?` + "\n")
+	p.inboxIs(`@plan-comment plan 1: @3 ("Keep the plan apart from the status.") why apart?` + "\n")
 }
 
 func TestTypingASlashListsTheCommands(t *testing.T) {
 	p := paneWithPlan(t)
 	p.Type("/")
 	p.WaitFor(func(text string) bool {
-		return strings.Contains(text, "/approve") && strings.Contains(text, "/status") && !strings.Contains(text, "/plan")
+		return strings.Contains(text, "/build") && strings.Contains(text, "/status") && !strings.Contains(text, "/plan")
 	})
 	p.Type("stat")
-	if text := p.WaitFor(func(text string) bool { return !strings.Contains(text, "/approve") }); !strings.Contains(text, "❯ /status") {
+	if text := p.WaitFor(func(text string) bool { return !strings.Contains(text, "/build") }); !strings.Contains(text, "❯ /status") {
 		t.Fatalf("/status isn't picked:\n%s", text)
 	}
 	p.Press("Enter")
@@ -99,7 +99,7 @@ func TestCtrlAAndEnterApproveThePlanAndCtrlTReopensIt(t *testing.T) {
 	if exists(p.SessionFile(".plan")) || p.Read(p.SessionFile(".plan.1.approved")) != testPlan {
 		t.Fatal("the plan isn't moved to .plan.1.approved")
 	}
-	if inbox := p.Read(p.SessionFile(".inbox")); !strings.HasPrefix(inbox, "The plan is approved: implement it, handing the work off as the instructions say, so you stay free for requests. It is now in ") || !strings.Contains(inbox, "looks good") {
+	if inbox := p.Read(p.SessionFile(".inbox")); !strings.HasPrefix(inbox, "The plan `plan` is approved: implement it, handing the work off as the instructions say, so you stay free for requests. It is now in ") || !strings.Contains(inbox, "looks good") {
 		t.Fatalf("the inbox holds %q", inbox)
 	}
 	p.Press("C-t")
@@ -136,7 +136,7 @@ func TestAtNumbersOfPlanLinesSelectThemAndTheCommentGoesUnderTheFirst(t *testing
 	}
 	p.Press("Enter")
 	p.WaitFor(func(text string) bool { return !strings.Contains(text, "@ @5") })
-	p.inboxIs(`@plan-comment 1: @5 ("- [ ] Keep every approved plan?") and @3 ("Keep the plan apart from the status.") both` + "\n")
+	p.inboxIs(`@plan-comment plan 1: @5 ("- [ ] Keep every approved plan?") and @3 ("Keep the plan apart from the status.") both` + "\n")
 }
 
 func TestShiftArrowsSelectSeveralLinesAndACommentNamesThemFromTheFirst(t *testing.T) {
@@ -149,7 +149,7 @@ func TestShiftArrowsSelectSeveralLinesAndACommentNamesThemFromTheFirst(t *testin
 	p.Type("all three")
 	p.Press("Enter")
 	checkCommentUnder(t, strings.Split(p.WaitFor(contains("▶ all three")), "\n"), "▶ all three", "Keep the plan apart from the status.")
-	p.inboxIs(`@plan-comment 1: @3-5 ("Keep the plan apart from the status.") all three` + "\n")
+	p.inboxIs(`@plan-comment plan 1: @3-5 ("Keep the plan apart from the status.") all three` + "\n")
 }
 
 func TestArrowsClickOrEscEndRangeSelection(t *testing.T) {
@@ -231,7 +231,7 @@ func TestSlashRejectSavesThePlanAsRejectedAndShowsTheStatus(t *testing.T) {
 	if p.Read(p.SessionFile(".plan.1.rejected")) != testPlan {
 		t.Fatal("the plan isn't kept as rejected")
 	}
-	if inbox := p.Read(p.SessionFile(".inbox")); !strings.HasPrefix(inbox, "The plan is rejected: don't implement it.") {
+	if inbox := p.Read(p.SessionFile(".inbox")); !strings.HasPrefix(inbox, "The plan `plan` is rejected: don't implement it.") {
 		t.Fatalf("the inbox holds %q", inbox)
 	}
 	p.Press("C-t")
@@ -357,7 +357,7 @@ func TestThePauseLineShowsAboveThePlanStatusLine(t *testing.T) {
 	p.Type("/pause")
 	p.Press("Enter")
 	rows := strings.Split(p.WaitFor(contains("Pausing")), "\n")
-	if !strings.Contains(rows[0], "Plan") || !strings.Contains(rows[1], "Ctrl+A to approve") || !strings.Contains(rows[2], "Pausing") || !strings.HasPrefix(rows[3], "─") {
+	if !strings.Contains(rows[0], "Plan") || !strings.Contains(rows[1], "Ctrl+A to build") || !strings.Contains(rows[2], "Pausing") || !strings.HasPrefix(rows[3], "─") {
 		t.Fatalf("the pause line isn't above the plan's status line:\n%s", strings.Join(rows, "\n"))
 	}
 }

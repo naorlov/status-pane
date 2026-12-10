@@ -98,8 +98,9 @@ type Model struct {
 	// /dev-update asked for the binary to be built again, which runs once the frame is drawn.
 	pendingBuild bool
 	// What the pane shows, for the binary started again in its place by /dev-update.
-	reloadStateJSON    string
-	planWasUnderReview bool
+	reloadStateJSON string
+	// The plans under review last frame, for a plan the agent has just written to be shown.
+	plansWereUnderReview []string
 
 	// The plan's text as last read, kept while an @ is being typed; nil outside the Plan tab.
 	planText *string
@@ -125,8 +126,6 @@ type Model struct {
 	thoughtsShownFor string
 	// The draft shown, or the Later tab's ideas, as the text being written in it.
 	editor *MarkdownEditor
-	// Drafts handed to the agent while another plan's thoughts were in the thoughts file, which it asks about first.
-	queuedDrafts map[string]bool
 	// Whether the list of plans beside the plan has the focus, as the file list beside a diff can;
 	// in the Artifacts tab, the list of artifacts.
 	planListFocused bool
@@ -234,7 +233,6 @@ func New(path string) *Model {
 		foldedChanges:            map[string]bool{},
 		unfoldedDismissedReplies: map[string]bool{},
 		openedPlansBeforeRewrite: map[string]bool{},
-		queuedDrafts:             map[string]bool{},
 		changesScope:             changes.ScopeSinceReview,
 		sideBySide:               os.Getenv("PITWALL_SIDE_BY_SIDE") == "on",
 		openedCommits:            map[string]bool{},
@@ -265,7 +263,7 @@ func (m *Model) openSession(path string) {
 	m.line, m.sessionReader, m.stepTimes = InputLineFor(path), &agents.SessionTranscriptReader{SessionID: m.sessionID(), IsKimi: isKimi}, StepTimesFor(path)
 	m.line.QueuePlanComment = m.queuePlanComment
 	m.scroll, m.status, m.answerBox = 0, nil, nil
-	m.planText, m.planWasUnderReview, m.selected = nil, false, 0
+	m.planText, m.plansWereUnderReview, m.selected = nil, nil, 0
 	if m.tab != "Later" && m.tab != "Claude" {
 		m.tab = "Status"
 	}

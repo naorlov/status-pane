@@ -67,7 +67,7 @@ func SlashCommands(c CommandContext) []Command {
 		found = append(found, Command{"/review-all", "Mark every changed line in the artifact as reviewed"})
 	}
 	if c.PlanUnderReview && !c.ChangesShown {
-		found = append(found, Command{"/approve", "Approve the plan and have " + agent + " implement it"}, Command{"/reject", "Reject the plan and tell " + agent + " not to implement it"})
+		found = append(found, Command{"/build", "Approve and build the plan: " + agent + " implements it"}, Command{"/reject", "Reject the plan and tell " + agent + " not to implement it"})
 	}
 	if c.PlanUnderReview && !c.ChangesShown && !c.LaterShown {
 		found = append(found, Command{"/stash", "Move the plan, its thoughts and comments to the Later list, to bring back with Ctrl+A"})
@@ -226,7 +226,7 @@ func TogglePause(pauseFile string, line *InputLine, typed string) {
 var HelpText = []string{
 	"This pane shows the session's status: its goal, what waits on you, and its steps. A line typed here and sent with Enter waits for {agent}, who takes it when its turn ends.",
 	"@N names item N, so the request keeps meaning it after the plan changes. Tab answers a question under Waiting on you.",
-	"When {agent} writes a plan for review, it shows here in place of the status: ↑↓ pick a line, and what you type is a comment on it. Comments go to {agent} one at a time, and the plan updates as {agent} answers, the lines changed marked until Ctrl+Y marks each reviewed; the plan holds still while you type. Ctrl+D shows what each comment changed. /approve hands the plan back to be implemented.",
+	"When {agent} writes a plan for review, it shows here in place of the status: ↑↓ pick a line, and what you type is a comment on it. Comments go to {agent} one at a time, and the plan updates as {agent} answers, the lines changed marked until Ctrl+Y marks each reviewed; the plan holds still while you type. Ctrl+D shows what each comment changed. With several plans under review, ← lists them all. /build hands the plan shown back to be implemented.",
 	"+ New plan in the list of plans, or /new-plan, opens a draft to write your thoughts for a plan in, saved as you type; Esc leaves the text for the commands, and Ctrl+A or /ready hands it to {agent} to make a plan of.",
 	"Later holds ideas put off for later in this repo, as a list saved as you type: Enter starts the next idea, Tab makes a line a detail of the one above, Shift+← folds an idea's details and Shift+→ opens them, and Ctrl+A moves the idea at the caret into a new draft, or a stashed plan back under review. Ctrl+R or Esc goes to the input line for requests and commands. /stash in a draft puts it there, and /stash on a plan sets it aside there, whole.",
 	"When the pane started Claude itself, the Claude tab shows Claude's own screen, read-only; while Claude waits for a key, Ctrl+T goes there and keys go to Claude, and Ctrl+K there hands it every key until Ctrl+K again. Requests are typed into Claude's input. Ctrl+C twice ends Claude and the pane.",
@@ -245,7 +245,7 @@ var ShortcutsText = []string{
 	"←           in a plan, the list of plans",
 	"Shift+↑↓    select a range of lines (or Shift+click); ↑↓, click or Esc: back to one line",
 	"Alt+↑↓      the previous or next section in a plan",
-	"Ctrl+A      approve the plan; /reject rejects it; in a draft, hand it to {agent}; in Later, the idea to a draft or a stashed plan back to review",
+	"Ctrl+A      build the plan shown; /reject rejects it; in a draft, hand it to {agent}; in Later, the idea to a draft or a stashed plan back to review",
 	"Ctrl+G      a plan's thoughts, the draft it was made from, and back",
 	"Ctrl+D      in a plan you commented on, what each comment changed; again, the plan",
 	"Ctrl+Y      in a plan, mark the changed line as reviewed and go to the next",

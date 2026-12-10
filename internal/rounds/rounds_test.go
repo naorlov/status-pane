@@ -24,11 +24,13 @@ func TestCommentsAreHandedOverOneAtATimeTheNextOnceTheLastIsMarkedAnswered(t *te
 	if *r.Rounds[0].PlanAfter != "v2" || next == nil || next.Number != 2 || *next.PlanBefore != "v2" {
 		t.Fatalf("answered, the first round ends where the second starts: %+v", r.Rounds)
 	}
-	if got := Request(*next); got != `@plan-comment 2: @4 ("Step two") drop it` {
+	if got := Request("input-box", *next); got != `@plan-comment input-box 2: @4 ("Step two") drop it` {
 		t.Fatalf("Request = %q", got)
 	}
-	if n, comment, ok := ParsePlanComment(Request(*next)); !ok || n != 2 || comment != `@4 ("Step two") drop it` {
-		t.Fatalf("ParsePlanComment = %d %q %v", n, comment, ok)
+	for _, request := range []string{Request("input-box", *next), `@plan-comment 2: @4 ("Step two") drop it`} {
+		if n, comment, ok := ParsePlanComment(request); !ok || n != 2 || comment != `@4 ("Step two") drop it` {
+			t.Fatalf("ParsePlanComment(%q) = %d %q %v", request, n, comment, ok)
+		}
 	}
 }
 
@@ -92,9 +94,9 @@ func TestRoundsAndAnsweredMarksAreReadFromTheirFiles(t *testing.T) {
 		t.Fatalf("a decided plan's rounds: %s", got)
 	}
 	os.WriteFile(AnsweredFile(statusFile), []byte("1\n#3\n\nnot a number\n"), 0o644)
-	answered := AnsweredNumbers(statusFile)
+	answered := AnsweredNumbersIn(AnsweredFile(statusFile))
 	if !answered[1] || !answered[3] || len(answered) != 2 {
-		t.Fatalf("AnsweredNumbers = %v", answered)
+		t.Fatalf("AnsweredNumbersIn = %v", answered)
 	}
 	if round := (&Rounds{}).Queue("b", "B", "v1", answered, time.Now()); round.Number != 4 {
 		t.Fatalf("a new plan's first comment is numbered %d, which a mark left for an earlier plan answers", round.Number)

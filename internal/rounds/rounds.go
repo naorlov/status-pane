@@ -126,11 +126,6 @@ func (r Rounds) WriteRoundsFile(file string) error {
 	return os.Rename(file+".writing", file)
 }
 
-// AnsweredNumbers are the numbers of the plan comments the agent has marked answered.
-func AnsweredNumbers(statusFile string) map[int]bool {
-	return AnsweredNumbersIn(AnsweredFile(statusFile))
-}
-
 // AnsweredNumbersIn are the numbers the agent has marked answered in file, one on a line.
 func AnsweredNumbersIn(file string) map[int]bool {
 	found := map[int]bool{}
@@ -143,12 +138,14 @@ func AnsweredNumbersIn(file string) map[int]bool {
 	return found
 }
 
-// A comment on an artifact is drawn and taken back like one on the plan.
-var requestPattern = regexp.MustCompile(`^@(?:plan-comment|artifact-comment \S+) (\d+): ?`)
+// A comment on an artifact is drawn and taken back like one on a plan; a comment on the older
+// single-plan file `<session id>.plan` may name no plan.
+var requestPattern = regexp.MustCompile(`^@(?:plan-comment(?: \S+)?|artifact-comment \S+) (\d+): ?`)
 
-// Request is the line the agent gets for a round: its number, then the comment.
-func Request(round Round) string {
-	return "@plan-comment " + strconv.Itoa(round.Number) + ": " + round.Comment
+// Request is the line the agent gets for a round on the plan named plan: the plan's name and the
+// round's number, then the comment.
+func Request(planName string, round Round) string {
+	return "@plan-comment " + planName + " " + strconv.Itoa(round.Number) + ": " + round.Comment
 }
 
 // ParsePlanComment is the round number a plan comment's request starts with, and the comment after
@@ -186,6 +183,19 @@ func (r *Rounds) Queue(comment, line, shown string, answered map[int]bool, now t
 // result once marked. Then, with no round being answered, the next one waiting starts from the
 // plan's text and is returned, for the caller to hand over. changed says whether to write them.
 func (r *Rounds) Advance(planText string, answered map[int]bool, now time.Time) (next *Round, changed bool) {
+	changed = r.RecordAnswered(planText, answered, now)
+	if r.IsAnswering() {
+		return nil, changed
+	}
+	if next = r.HandOverNext(planText, now); next != nil {
+		changed = true
+	}
+	return next, changed
+}
+
+// RecordAnswered gives the round being answered the plan's text as its result once marked, and says
+// whether it did.
+func (r *Rounds) RecordAnswered(planText string, answered map[int]bool, now time.Time) (changed bool) {
 	for i := range r.Rounds {
 		round := &r.Rounds[i]
 		if round.Answering() && answered[round.Number] {
@@ -193,18 +203,28 @@ func (r *Rounds) Advance(planText string, answered map[int]bool, now time.Time) 
 			round.PlanAfter, round.Answered, changed = &text, now, true
 		}
 	}
-	for i := range r.Rounds {
-		round := &r.Rounds[i]
-		if round.Answering() {
-			return nil, changed
-		}
-		if round.Waiting() {
-			text := planText
-			round.PlanBefore, round.HandedOver = &text, now
-			return round, true
-		}
+	return changed
+}
+
+// IsAnswering is whether a round has been handed over and not yet answered.
+func (r Rounds) IsAnswering() bool { return slices.ContainsFunc(r.Rounds, Round.Answering) }
+
+// NextWaiting is the first round not yet handed over, nil with none.
+func (r Rounds) NextWaiting() *Round {
+	if i := slices.IndexFunc(r.Rounds, Round.Waiting); i >= 0 {
+		return &r.Rounds[i]
 	}
-	return nil, changed
+	return nil
+}
+
+// HandOverNext starts the first round waiting from the plan's text and returns it, nil with none.
+func (r *Rounds) HandOverNext(planText string, now time.Time) *Round {
+	round := r.NextWaiting()
+	if round != nil {
+		text := planText
+		round.PlanBefore, round.HandedOver = &text, now
+	}
+	return round
 }
 
 // Waiting are the rounds not yet handed over.

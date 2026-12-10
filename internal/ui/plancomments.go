@@ -2,7 +2,9 @@ package ui
 
 import (
 	"cmp"
+	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,6 +13,7 @@ import (
 
 	"pitwall/internal/plans"
 	"pitwall/internal/rounds"
+	"pitwall/internal/state"
 )
 
 // queuePlanComment keeps a comment on a line of the plan under review, as the Plan tab shows it, as a
@@ -40,8 +43,22 @@ func (m *Model) queuePlanComment(sent string) bool {
 		return false
 	}
 	r := rounds.Read(f.planFile)
-	r.Queue(sent, line, shown, rounds.AnsweredNumbers(m.path), m.now())
+	r.Queue(sent, line, shown, planCommentNumbersUsed(m.path, f.plansUnderReview), m.now())
 	return r.Write(f.planFile) == nil
+}
+
+// planCommentNumbersUsed are the numbers the comments on the plans under review have had and the
+// marks in their answered files, the session's first plan's included, which a new comment's must
+// not be, so no mark answers it before its time.
+func planCommentNumbersUsed(statusFile string, underReview []string) map[int]bool {
+	used := rounds.AnsweredNumbersIn(plans.AnsweredFile(state.WithSuffix(statusFile, ".plan")))
+	for _, file := range underReview {
+		maps.Copy(used, rounds.AnsweredNumbersIn(plans.AnsweredFile(file)))
+		for _, round := range rounds.Read(file).Rounds {
+			used[round.Number] = true
+		}
+	}
+	return used
 }
 
 // commentedLine is the plan line the first @N of a request names that is one of items, by its full text.
@@ -56,25 +73,44 @@ func commentedLine(sent string, items []string) string {
 	return ""
 }
 
-// handOverPlanComments hands the agent the next comment on the plan under review once it has marked
-// the last one answered, keeping the plan's text at each, and gives the plan's rounds.
-func (m *Model) handOverPlanComments(planFile string) rounds.Rounds {
-	r := rounds.Read(planFile)
-	if len(r.Rounds) == 0 {
-		return r
+// handOverPlanComments hands the agent the next comment on the plans under review, one at a time
+// across them in the order they were written, once it has marked the last one answered; keeps each
+// plan's text at each comment, and gives each plan's rounds.
+func (m *Model) handOverPlanComments(planFiles []string) map[string]rounds.Rounds {
+	found := map[string]rounds.Rounds{}
+	texts := map[string]string{}
+	answering := false
+	for _, file := range planFiles {
+		r := rounds.Read(file)
+		text, err := os.ReadFile(file)
+		if len(r.Rounds) > 0 && err == nil {
+			texts[file] = string(text)
+			if r.RecordAnswered(string(text), rounds.AnsweredNumbersIn(plans.AnsweredFile(file)), m.now()) {
+				r.Write(file)
+			}
+			answering = answering || r.IsAnswering()
+		}
+		found[file] = r
 	}
-	text, err := os.ReadFile(planFile)
-	if err != nil {
-		return r
+	next := ""
+	for file := range texts {
+		waiting := found[file].NextWaiting()
+		if waiting != nil && (next == "" || waiting.Written.Before(found[next].NextWaiting().Written)) {
+			next = file
+		}
 	}
-	next, changed := r.Advance(string(text), rounds.AnsweredNumbers(m.path), m.now())
-	if changed && r.Write(planFile) == nil && next != nil {
-		appendLine(m.line.Inbox, rounds.Request(*next))
+	if answering || next == "" {
+		return found
 	}
-	return r
+	r := found[next]
+	if round := r.HandOverNext(texts[next], m.now()); r.Write(next) == nil {
+		appendLine(m.line.Inbox, rounds.Request(plans.Name(next), *round))
+	}
+	found[next] = r
+	return found
 }
 
-// handOverWaitingPlanComments hands the agent, at once, the comments on the plan under review it
+// handOverWaitingPlanComments hands the agent, at once, the comments on a plan under review it
 // hasn't had yet: it is being decided, after which none is handed over.
 func (m *Model) handOverWaitingPlanComments(planFile string) {
 	r := rounds.Read(planFile)
@@ -87,19 +123,23 @@ func (m *Model) handOverWaitingPlanComments(planFile string) {
 		if round := &r.Rounds[i]; round.Waiting() {
 			planBefore := string(text)
 			round.PlanBefore, round.HandedOver = &planBefore, now
-			appendLine(m.line.Inbox, rounds.Request(*round))
+			appendLine(m.line.Inbox, rounds.Request(plans.Name(planFile), *round))
 		}
 	}
 	r.Write(planFile)
 }
 
-// movePlan moves the plan under review to where a decided plan is kept, with its rounds, and touches
-// it, as the newest decided.
+// movePlan moves a plan under review to where a decided plan is kept, with its rounds and its
+// answered marks, and touches it, as the newest decided. <session id>.plan.answered stays, as
+// the session's other plans' numbers go on from it.
 func movePlan(planFile, decided string) {
 	os.Rename(planFile, decided)
 	now := time.Now()
 	os.Chtimes(decided, now, now)
 	os.Rename(plans.RoundsFile(planFile), plans.RoundsFile(decided))
+	if filepath.Ext(planFile) == ".md" {
+		os.Rename(plans.AnsweredFile(planFile), plans.AnsweredFile(decided))
+	}
 }
 
 // selectablePlanLines are the lines of a plan as the plan view selects them, which a comment names.
@@ -234,8 +274,8 @@ func (m *Model) roundsHeaderParts(f *frame) []string {
 			parts[0] += "s"
 		}
 	}
-	if strings.HasPrefix(m.line.Draft, "/approve") && waiting == nil {
-		parts = append(parts, "Enter approves this version")
+	if (strings.HasPrefix(m.line.Draft, "/build") || strings.HasPrefix(m.line.Draft, "/approve")) && waiting == nil {
+		parts = append(parts, "Enter builds this version")
 	} else {
 		parts = append(parts, "Ctrl+D shows what each comment changed")
 	}

@@ -396,7 +396,7 @@ func highlightCodeBlocks(lines []plans.Line) map[int]codeRow {
 
 // planHeaderRows are the line above the plan, if it has anything to say: first leadingParts, then
 // how many of the plan's Open questions are unanswered, how many comments on its lines the agent
-// hasn't answered yet, and how to approve it; on a second row what doesn't fit width on the first,
+// hasn't answered yet, and how to build it; on a second row what doesn't fit width on the first,
 // cut where that doesn't fit either.
 func planHeaderRows(planText string, underReview bool, requests []request, planItems []string, leadingParts []string, width int) []HeaderRow {
 	counted := func(count int, noun string) []string {
@@ -423,7 +423,7 @@ func planHeaderRows(planText string, underReview bool, requests []request, planI
 	}
 	parts := slices.Concat(leadingParts, counted(unanswered, "unanswered question"), counted(comments, "open comment"))
 	if underReview {
-		parts = append(parts, "Ctrl+A to approve")
+		parts = append(parts, "Ctrl+A to build")
 	}
 	if len(parts) == 0 {
 		return nil

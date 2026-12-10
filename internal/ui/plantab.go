@@ -30,10 +30,7 @@ func (m *Model) readPlanFiles(f *frame, planFiles []string) {
 		f.draftFiles = []string{m.unsavedNewDraft}
 	}
 	f.draftFiles = append(f.draftFiles, plans.SessionDraftFiles(m.path)...)
-	// Handed over with /ready and the agent's plan not written yet: the plan's page shows the thoughts meanwhile.
-	if !f.planUnderReview && fileExists(plans.ThoughtsFile(f.planFile)) {
-		f.planBeingWrittenEntries = []string{f.planFile}
-	}
+	f.planBeingWrittenEntries = plans.PlansBeingWritten(m.path)
 	f.planListEntries = slices.Concat([]string{newPlanEntry}, f.draftFiles, f.planBeingWrittenEntries, planFiles)
 	switch {
 	case slices.Contains(f.planListEntries, m.chosenPlan):
@@ -178,10 +175,6 @@ func (m *Model) planHeaderLine(f *frame, document string, requests []request) []
 		return []HeaderRow{{{strings.Repeat(" ", LabelGutterWidth) + text, Bold}}}
 	}
 	switch {
-	case f.planDraftShown && m.queuedDrafts[f.shownPlanFile] && f.planUnderReview:
-		return boldHeader("Handed to " + agentName + " · another plan is under review, so " + agentName + " asks about that one first")
-	case f.planDraftShown && m.queuedDrafts[f.shownPlanFile]:
-		return boldHeader("Handed to " + agentName + " · another plan is still being written, so " + agentName + " asks about that one first")
 	case f.planDraftShown:
 		return boldHeader("Draft · Ctrl+A or /ready when the thoughts are ready")
 	case m.thoughtsShownFor != "":
@@ -203,7 +196,11 @@ func (m *Model) planHeaderLine(f *frame, document string, requests []request) []
 		// Counted as answered or not there, not as open comments.
 		requests = nil
 	}
-	return planHeaderRows(document, f.planUnderReview && f.shownPlanFile == f.planFile, requests, planItems, roundsParts, UsableWidth(m.width)-1)
+	shownUnderReview := f.planUnderReview && f.shownPlanFile == f.planFile
+	if shownUnderReview && len(f.plansUnderReview) > 1 {
+		roundsParts = append([]string{strconv.Itoa(len(f.plansUnderReview)) + " plans under review"}, roundsParts...)
+	}
+	return planHeaderRows(document, shownUnderReview, requests, planItems, roundsParts, UsableWidth(m.width)-1)
 }
 
 // planTitleState is what goes before the plan's title: the state of the plan, or of the text shown in its place.

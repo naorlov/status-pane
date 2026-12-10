@@ -105,7 +105,7 @@ func (p *testPane) handToClaude() {
 	p.Press("Enter")
 }
 
-func TestReadyMovesTheDraftToPlanThoughtsAndApprovingMovesThemWithThePlan(t *testing.T) {
+func TestReadyMovesTheDraftToThePlanThoughtsAndApprovingMovesThemWithThePlan(t *testing.T) {
 	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
 	p.Write(p.SessionFile(".plan.draft.2"), "# Cache\n\nAn idea\n")
@@ -113,13 +113,17 @@ func TestReadyMovesTheDraftToPlanThoughtsAndApprovingMovesThemWithThePlan(t *tes
 	p.openDraft()
 	p.WaitFor(contains("✎ Draft · Cache"))
 	p.handToClaude()
-	thoughts := p.SessionFile(".plan.thoughts")
+	thoughts := p.SessionFile(".plans/draft-2.thoughts")
 	p.inboxIs("@draft 2 ready: make a plan of it. The draft is " + thoughts + ".\n")
 	if p.Read(thoughts) != "# Cache\n\nAn idea\n" || exists(p.SessionFile(".plan.draft.2")) {
 		t.Fatal("the draft isn't moved to the thoughts")
 	}
 	p.WaitFor(contains("◌ Plan being written from · Cache", "Claude is writing a plan from these thoughts"))
-	p.Write(p.SessionFile(".plan"), testPlan)
+	// The agent names the plan and renames the thoughts to match.
+	p.Write(p.SessionFile(".plans/cache.md"), testPlan)
+	if err := os.Rename(thoughts, p.SessionFile(".plans/cache.thoughts")); err != nil {
+		t.Fatal(err)
+	}
 	p.WaitFor(contains("Under review · Plan"))
 	p.Press("C-g")
 	p.WaitFor(contains("Thoughts · Cache", "Thoughts the plan was made from"))
@@ -127,37 +131,39 @@ func TestReadyMovesTheDraftToPlanThoughtsAndApprovingMovesThemWithThePlan(t *tes
 	p.WaitFor(contains("Under review · Plan"))
 	p.Press("C-a", "Enter")
 	p.WaitFor(func(string) bool { return exists(p.SessionFile(".plan.1.approved")) })
-	if p.Read(p.SessionFile(".plan.1.thoughts")) != "# Cache\n\nAn idea\n" || exists(thoughts) {
+	if p.Read(p.SessionFile(".plan.1.thoughts")) != "# Cache\n\nAn idea\n" || exists(p.SessionFile(".plans/cache.thoughts")) {
 		t.Fatal("the thoughts didn't move with the approved plan")
 	}
 }
 
-func TestReadyWhileAnotherPlanIsBeingWrittenKeepsTheDraftInPlaceAndSaysItWasHandedToClaude(t *testing.T) {
+func TestDraftsHandedOverWhileAPlanIsUnderReviewAndAnotherIsBeingWrittenAreEachKeptAsThoughts(t *testing.T) {
 	p := newParallelTestPane(t)
 	p.WriteSteps(2, "")
-	queuedDraft, thoughts := p.SessionFile(".plan.draft.1"), p.SessionFile(".plan.thoughts")
-	p.Write(queuedDraft, "# First\n\nFirst idea\n")
+	first := p.SessionFile(".plan.draft.1")
+	p.Write(first, "# First\n\nFirst idea\n")
 	// Drafts are listed by when they were written, and two writes in a row can share an mtime.
-	if err := os.Chtimes(queuedDraft, time.Time{}, time.Now().Add(-time.Second)); err != nil {
+	if err := os.Chtimes(first, time.Time{}, time.Now().Add(-time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	p.Write(p.SessionFile(".plan.draft.2"), "# Second\n\nSecond idea\n")
+	p.Write(p.SessionFile(".plans/under-review.md"), testPlan)
 	p.Open()
-	p.openDraft()
+	p.WaitFor(contains("Under review · Plan"))
+	p.Press("Left", "Up", "Up", "Enter")
 	p.WaitFor(contains("✎ Draft · Second"))
 	p.handToClaude()
-	p.WaitFor(func(text string) bool { return exists(thoughts) && strings.Contains(text, "Claude is writing a plan") })
+	p.WaitFor(contains("Claude is writing a plan"))
 	p.Press("Left", "Up", "Enter")
 	p.WaitFor(contains("✎ Draft · First"))
 	p.handToClaude()
-	p.WaitFor(contains("Handed to Claude · another plan is still"))
-	inbox := strings.Split(strings.TrimSpace(p.Read(p.SessionFile(".inbox"))), "\n")
-	if last := inbox[len(inbox)-1]; last != "@draft 1 ready: make a plan of it. The draft is "+queuedDraft+"." {
-		t.Fatalf("the last request is %q", last)
+	p.WaitFor(func(text string) bool {
+		return exists(p.SessionFile(".plans/draft-1.thoughts")) && strings.Contains(text, "◌ Plan being written from · First")
+	})
+	if p.Read(p.SessionFile(".plans/draft-2.thoughts")) != "# Second\n\nSecond idea\n" || exists(first) {
+		t.Fatal("a draft handed over isn't kept as its plan's thoughts")
 	}
-	if p.Read(thoughts) != "# Second\n\nSecond idea\n" || !exists(queuedDraft) {
-		t.Fatal("the second draft handed over replaced the first's thoughts")
-	}
+	p.Press("Left")
+	p.WaitFor(contains("◌ First", "◌ Second", "● Plan"))
 }
 
 func TestBackspaceJoinsLinesAndDiscardAfterEscDeletesTheDraft(t *testing.T) {
@@ -206,20 +212,4 @@ func TestStashMovesADraftIntoTheLaterListAndShowsItThere(t *testing.T) {
 	if text := p.WaitFor(contains("New plan")); strings.Contains(text, "An idea") || strings.Contains(text, "Draft 1") {
 		t.Fatalf("the stashed draft is still among the plans:\n%s", text)
 	}
-}
-
-func TestReadyWithAPlanUnderReviewKeepsTheDraftShownAndSaysItWasHandedToClaude(t *testing.T) {
-	p := newParallelTestPane(t)
-	p.WriteSteps(2, "")
-	p.Write(p.SessionFile(".plan.thoughts"), "Earlier\n")
-	draft := p.SessionFile(".plan.draft.2")
-	p.Write(draft, "# Later\n")
-	p.Open()
-	p.Write(p.SessionFile(".plan"), testPlan)
-	p.WaitFor(contains("Under review · Plan"))
-	p.Press("Left", "Up", "Enter")
-	p.WaitFor(contains("# Later"))
-	p.handToClaude()
-	p.inboxIs("@draft 2 ready: make a plan of it. The draft is " + draft + ".\n")
-	p.WaitFor(contains("Handed to Claude · another plan is under review", "Later"))
 }

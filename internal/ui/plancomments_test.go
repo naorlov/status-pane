@@ -22,12 +22,12 @@ func TestPlanCommentsReachTheAgentOneAtATimeEachOnceTheLastIsMarkedAnswered(t *t
 	p := paneWithPlan(t)
 	p.commentOn(2, "why apart?")
 	p.commentOn(2, "yes, all")
-	p.inboxIs(`@plan-comment 1: @3 ("Keep the plan apart from the status.") why apart?` + "\n")
+	p.inboxIs(`@plan-comment plan 1: @3 ("Keep the plan apart from the status.") why apart?` + "\n")
 	checkCommentUnder(t, strings.Split(p.WaitFor(contains("▶ yes, all")), "\n"), "▶ yes, all", "Keep every approved plan?")
 	p.Press("C-r")
 	p.Type("about the whole thing")
 	p.Press("Enter")
-	p.inboxIs(`@plan-comment 1: @3 ("Keep the plan apart from the status.") why apart?` + "\nabout the whole thing\n")
+	p.inboxIs(`@plan-comment plan 1: @3 ("Keep the plan apart from the status.") why apart?` + "\nabout the whole thing\n")
 
 	state.TakeInbox(p.StatusFile())
 	answered := strings.Replace(testPlan, "apart from the status.", "apart from the status, which changes too often.", 1)
@@ -38,7 +38,7 @@ func TestPlanCommentsReachTheAgentOneAtATimeEachOnceTheLastIsMarkedAnswered(t *t
 	}
 	p.Write(p.SessionFile(".plan.answered"), "1\n")
 	p.Text()
-	p.inboxIs(`@plan-comment 2: @5 ("- [ ] Keep every approved plan?") yes, all` + "\n")
+	p.inboxIs(`@plan-comment plan 2: @5 ("- [ ] Keep every approved plan?") yes, all` + "\n")
 	r := rounds.Read(p.SessionFile(".plan"))
 	if len(r.Rounds) != 2 || *r.Rounds[0].PlanBefore != testPlan || *r.Rounds[0].PlanAfter != answered || *r.Rounds[1].PlanBefore != answered || r.Rounds[1].PlanAfter != nil {
 		t.Fatalf("the rounds kept: %+v", r.Rounds)
@@ -51,7 +51,7 @@ func TestApprovingHandsOverTheCommentsStillWaitingAndTakesTheRoundsWithThePlan(t
 	p.commentOn(2, "yes, all")
 	p.Press("C-a", "Enter")
 	inbox := p.Read(p.SessionFile(".inbox"))
-	if !strings.HasPrefix(inbox, `@plan-comment 1: @3 ("Keep the plan apart from the status.") why apart?`+"\n"+`@plan-comment 2: @5 ("- [ ] Keep every approved plan?") yes, all`+"\nThe plan is approved: ") {
+	if !strings.HasPrefix(inbox, `@plan-comment plan 1: @3 ("Keep the plan apart from the status.") why apart?`+"\n"+`@plan-comment plan 2: @5 ("- [ ] Keep every approved plan?") yes, all`+"\nThe plan `plan` is approved: ") {
 		t.Fatalf("the inbox holds %q", inbox)
 	}
 	if exists(p.SessionFile(".plan.rounds.json")) || len(rounds.Read(p.SessionFile(".plan.1.approved")).Rounds) != 2 {
@@ -116,7 +116,7 @@ func TestThePlanHoldsWhileYouTypeAndShowsTheLatestOnceTheLineIsSent(t *testing.T
 	p.Type("?")
 	p.Press("Enter")
 	p.WaitFor(contains("status file."))
-	p.inboxIs(`@plan-comment 1: @3 ("Keep the plan apart from the status.") why apart?` + "\n")
+	p.inboxIs(`@plan-comment plan 1: @3 ("Keep the plan apart from the status.") why apart?` + "\n")
 	if r := rounds.Read(p.SessionFile(".plan")); r.Reviewed == nil || r.Reviewed.Text != testPlan {
 		t.Fatalf("the comment isn't on the version read: %+v", r.Reviewed)
 	}
@@ -211,7 +211,7 @@ func TestApprovingAnOlderVersionShowsTheLatestFirstAndEnterApprovesIt(t *testing
 		t.Fatal("the older version read is approved")
 	}
 	p.Press("Enter")
-	p.WaitFor(contains("▶ The plan is approved"))
+	p.WaitFor(contains("▶ The plan `plan` is approved"))
 	if p.Read(p.SessionFile(".plan.1.approved")) != answeredPlan {
 		t.Fatal("the latest version isn't the one approved")
 	}
@@ -411,7 +411,7 @@ func TestEveryLineInTheRoundsViewCanBeSelectedAndCommentedOn(t *testing.T) {
 	if len(r.Rounds) != 2 || r.Rounds[1].Line != "Keep the plan apart from the status file." {
 		t.Fatalf("a comment on a line the plan has isn't a plan comment: %+v", r.Rounds)
 	}
-	p.inboxIs(`@plan-comment 2: @4 ("Keep the plan apart from the status file.") good` + "\n")
+	p.inboxIs(`@plan-comment plan 2: @4 ("Keep the plan apart from the status file.") good` + "\n")
 }
 
 func TestShiftLeftFoldsAChangedLinesWordsThenItsSection(t *testing.T) {
