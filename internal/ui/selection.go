@@ -1,11 +1,16 @@
 package ui
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // selectionAnchor is the line a selection of several lines runs from, and what the tab showed then:
 // in another view, the selection is one line again.
 type selectionAnchor struct {
 	line int
+	// In the status, which selects by key rather than by line: the key selected then.
+	key  string
 	view string
 }
 
@@ -24,8 +29,26 @@ func (m *Model) shownViewKey() string {
 // startRangeSelection starts a selection of several lines at the selected one, unless one is started.
 func (m *Model) startRangeSelection() {
 	if m.selectionAnchor == nil {
-		m.selectionAnchor = &selectionAnchor{m.selected, m.shownViewKey()}
+		m.selectionAnchor = &selectionAnchor{m.selected, m.selectedKey, m.shownViewKey()}
 	}
+}
+
+// updateRangeAnchor sets where a selection of several lines runs from on Shift+↑↓, and drops it on ↑↓.
+func (m *Model) updateRangeAnchor(key Key) {
+	if strings.HasPrefix(key.Name, "shift+") {
+		m.startRangeSelection()
+	} else {
+		m.selectionAnchor = nil
+	}
+}
+
+// statusRangeAnchorKey is the key the status's selection of several lines runs from, or "" when only one line is selected.
+func (m *Model) statusRangeAnchorKey(selecting bool) string {
+	anchor := m.selectionAnchor
+	if anchor == nil || !selecting || m.tabsFocused || anchor.view != m.shownViewKey() || anchor.key == m.selectedKey {
+		return ""
+	}
+	return anchor.key
 }
 
 // selectedRange is the first and last of the lines selected, by their index among those that can be;

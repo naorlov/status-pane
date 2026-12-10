@@ -303,7 +303,8 @@ func (m *Model) press(key Key) {
 			m.selectingIn[tab] = !f.selecting
 		}
 		m.scrollToSelection = true
-	case f.selecting && len(f.render.Selectable) > 0 && m.answerBox == nil && key.Is("up", "down"):
+	case f.selecting && len(f.render.Selectable) > 0 && m.answerBox == nil && key.Is("up", "down", "shift+up", "shift+down"):
+		m.updateRangeAnchor(key)
 		index := max(indexOf(f.render.Selectable, m.selectedKey), 0)
 		m.selectedKey = f.render.Selectable[min(max(index+direction(key), 0), len(f.render.Selectable)-1)]
 		m.scrollToSelection = true
@@ -359,11 +360,7 @@ func (m *Model) press(key Key) {
 		}
 	case f.selecting && len(items) > 0 && m.answerBox == nil && key.Is("up", "down", "shift+up", "shift+down"):
 		// With Shift the selection runs on from the line it was on when Shift+↑↓ began.
-		if strings.HasPrefix(key.Name, "shift+") {
-			m.startRangeSelection()
-		} else {
-			m.selectionAnchor = nil
-		}
+		m.updateRangeAnchor(key)
 		m.selected = min(max(m.selected+direction(key), 0), len(items)-1)
 		m.scrollToSelection = true
 	case key.Is("pgup", "pgdown"):
@@ -464,6 +461,8 @@ func (m *Model) selectedLineReference(f *frame) string {
 	case !f.selecting || f.newPlanShown:
 	case len(items) > 0:
 		selectedNumber = len(f.numberedItems) - len(items) + m.selected + 1
+	case m.statusRangeAnchorKey(f.selecting) != "":
+		return f.statusRangeReference(m.statusRangeAnchorKey(f.selecting), m.selectedKey)
 	default:
 		selectedNumber = indexOf(f.numberedItems, m.selectedKey) + 1
 	}
@@ -520,7 +519,7 @@ func (m *Model) typeKey(key Key) {
 	}
 	n := jump()
 	if n > 0 && key.Printable() && !(len(key.Text) == 1 && key.Text >= "0" && key.Text <= "9") && key.Text != " " && n <= len(f.numberedItems) {
-		m.selectedKey = f.numberedItems[n-1]
+		m.selectedKey, m.selectionAnchor = f.numberedItems[n-1], nil
 		m.line.Draft, m.line.Cursor = "", 0
 		n = -1
 	}
@@ -531,7 +530,7 @@ func (m *Model) typeKey(key Key) {
 		}
 	}
 	if n > 0 && n <= len(f.numberedItems) {
-		m.selectedKey = f.numberedItems[n-1]
+		m.selectedKey, m.selectionAnchor = f.numberedItems[n-1], nil
 		m.line.Clear()
 	}
 	m.scrollToSelection = m.scrollToSelection || f.selecting

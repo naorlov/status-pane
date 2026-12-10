@@ -794,6 +794,40 @@ func TestAGoalWrappedOntoSeveralRowsIsOneItem(t *testing.T) {
 	p.inboxIs(`@1 ("` + goal + `") shorter?` + "\n")
 }
 
+func TestWithSelectionOnShiftArrowsSelectFromTheGoalAndACommentQuotesIt(t *testing.T) {
+	p := selectingPane(t)
+	p.Press("Up", "Up", "Up", "Up", "Up", "Up", "S-Down", "S-Down", "S-Down", "S-Up")
+	if highlighted := p.HighlightedRows(); len(highlighted) != 3 || !strings.Contains(highlighted[0], "G") || !strings.Contains(highlighted[2], "red") {
+		t.Fatalf("selected %q", highlighted)
+	}
+	p.Type("all three")
+	p.Press("Enter")
+	rows := strings.Split(p.WaitFor(contains("▶ all three")), "\n")
+	if !strings.Contains(rows[yOfRowWith(t, rows, "G")+1], "▶ all three") {
+		t.Fatalf("the comment isn't under the goal:\n%s", strings.Join(rows, "\n"))
+	}
+	p.inboxIs(`@1-3 ("G") all three` + "\n")
+}
+
+func TestWithSelectionOnShiftClickSelectsSeveralItemsAndArrowsClickOrEscEndIt(t *testing.T) {
+	p := selectingPane(t)
+	selected := func(count int) {
+		t.Helper()
+		if highlighted := p.HighlightedRows(); len(highlighted) != count {
+			t.Fatalf("selected %q, not %d rows", highlighted, count)
+		}
+	}
+	p.ShiftClick(9, yOfRowWith(t, p.Rows(), "• Pick one:"))
+	selected(6)
+	p.Press("Down")
+	selected(1)
+	p.Press("S-Down", "Escape")
+	selected(1)
+	p.Press("S-Up")
+	p.clickRow(yOfRowWith(t, p.Rows(), "▶ D"))
+	selected(1)
+}
+
 func TestEnterOnASelectedOptionPicksIt(t *testing.T) {
 	p := selectingPane(t)
 	p.Press("Up", "Up", "Up")

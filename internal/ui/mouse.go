@@ -201,6 +201,12 @@ func (m *Model) mouse(msg tea.MouseMsg) {
 		clickedKey, clicked = f.render.SelectableByLine[f.sources[bodyRow]]
 	}
 	if clicked {
+		// Shift+click extends the selection from the line selected to the one clicked.
+		if shiftClick && f.selecting {
+			m.startRangeSelection()
+		} else {
+			m.selectionAnchor = nil
+		}
 		m.selectedKey, m.selectingIn[m.tab] = clickedKey, true
 	}
 	// A row that a long step wraps onto is the start of that step's line only on its first row.

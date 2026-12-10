@@ -76,7 +76,9 @@ as Claude draws it again.
 
 Ctrl+R or `/select` turns on selection in the status view: ↑/↓ move a highlight over the goal, the
 questions, options, steps and folded runs of finished steps, and typing writes a comment right under the selected
-item, sent as its `@N`. A line of only `@N` moves the selection to that item and leaves the line
+item, sent as its `@N`. Shift+↑/↓ or Shift+click extend the selection to several lines, as in a plan:
+a comment on them names them `@N-M`, the first item to the last, followed by the quoted text of the
+first, and ↑/↓, a click or Esc go back to one. A line of only `@N` moves the selection to that item and leaves the line
 empty for the comment. Enter with nothing typed picks a selected option, or opens the answer box on a
 question; → opens a folded run and ← folds it again. Esc or Ctrl+R turns selection off, and ↑/↓ recall
 earlier requests again. Set `PITWALL_SELECTION=on` in the environment to start every pane with

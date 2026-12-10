@@ -495,7 +495,7 @@ func (m *Model) render() {
 	// In the status view, an @N in the line being typed selects its item.
 	if reference := referencePattern.FindStringSubmatch(m.line.Draft); f.selecting && f.document == nil && reference != nil {
 		if n, _ := strconv.Atoi(reference[1]); n > 0 && n <= len(last.numberedItems) {
-			m.selectedKey = last.numberedItems[n-1]
+			m.selectedKey, m.selectionAnchor = last.numberedItems[n-1], nil
 		}
 	}
 	var lines []Row
@@ -608,7 +608,7 @@ func (m *Model) render() {
 			Durations: m.stepTimes.Durations(*m.status, m.now()), PickedOptions: pickedOptions, Now: m.now(),
 		}
 		if f.selecting && !m.tabsFocused {
-			options.Selected = m.selectedKey
+			options.Selected, options.RangeAnchor = m.selectedKey, m.statusRangeAnchorKey(f.selecting)
 		}
 		f.render = RenderStatus(*m.status, options)
 		if selectable := f.render.Selectable; f.selecting && len(selectable) > 0 && !slices.Contains(selectable, m.selectedKey) {

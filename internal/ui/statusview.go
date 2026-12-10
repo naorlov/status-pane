@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -59,6 +61,8 @@ type StatusRenderOptions struct {
 	Durations          map[string]string
 	PickedOptions      map[string]PickedOption
 	Selected           string
+	// The other end of a selection of several lines: every line from it to Selected is highlighted.
+	RangeAnchor string
 	// What a subagent line's age is counted from.
 	Now time.Time
 }
@@ -80,8 +84,8 @@ func stepAttr(line status.Line) Attr {
 
 // RenderStatus is the status as rows with their attributes and labels, before wrapping. A question
 // in PickedOptions shows only the option a request picked, underlined, with the request's mark,
-// colour and margin note. The selected line is highlighted, and an item gets the comment
-// placeholder under it.
+// colour and margin note. The selected lines are highlighted, and a selected item gets the comment
+// placeholder under it, the moving end of several.
 func RenderStatus(s status.Status, options StatusRenderOptions) RenderedStatus {
 	picked := map[string]string{}
 	for question, option := range options.PickedOptions {
@@ -152,5 +156,41 @@ func RenderStatus(s status.Status, options StatusRenderOptions) RenderedStatus {
 			render.Rows = append(render.Rows, Row{Text: line.Text + note, Attr: Dim})
 		}
 	}
+	if options.RangeAnchor != "" {
+		between := render.KeysBetween(options.RangeAnchor, options.Selected)
+		for row, key := range render.SelectableByLine {
+			if slices.Contains(between, key) {
+				render.Rows[row].Attr |= Reverse
+			}
+		}
+	}
 	return render
+}
+
+// KeysBetween are the keys of the lines that can be selected from one key to the other, in screen
+// order; none when either is gone.
+func (r RenderedStatus) KeysBetween(from, to string) []string {
+	i, j := indexOf(r.Selectable, from), indexOf(r.Selectable, to)
+	if i < 0 || j < 0 {
+		return nil
+	}
+	return r.Selectable[min(i, j) : max(i, j)+1]
+}
+
+// statusRangeReference names the status's lines from one key to the other as @N-M, by the first and
+// last items among them: a folded run's line has no number.
+func (f *frame) statusRangeReference(from, to string) string {
+	var numbers []int
+	for _, key := range f.render.KeysBetween(from, to) {
+		if n := indexOf(f.numberedItems, key) + 1; n > 0 {
+			numbers = append(numbers, n)
+		}
+	}
+	switch len(numbers) {
+	case 0:
+		return ""
+	case 1:
+		return "@" + strconv.Itoa(numbers[0])
+	}
+	return fmt.Sprintf("@%d-%d", numbers[0], numbers[len(numbers)-1])
 }
