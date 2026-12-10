@@ -1,8 +1,11 @@
 ## Live session status
 
-When the user asks to watch the session's status, write
-`~/.local/state/pitwall/<session id>.md` (under `$XDG_STATE_HOME/pitwall/` when that is set; your
-session id is given at the end, for each agent): a `# Goal` line, a `# Waiting on you` list,
+When the user asks to watch the session's status, write its status file, `status.md` in the
+session's folder, `~/.local/state/pitwall/<project>/<session id>/` (under `$XDG_STATE_HOME/pitwall/`
+when that is set; your session id is given at the end, for each agent). The project is the repo the
+session started in, and every session of it shares the project's folder, which holds its plans,
+artifacts and Later list. The session-start hook names both folders, and `pitwall paths` prints them
+again. The status file holds a `# Goal` line, a `# Waiting on you` list,
 and a `# Steps` checklist of `- [x]` done, `- [>]` in progress, `- [~]` paused (the
 current step while the session is idle) and `- [ ]` planned items, one short line each,
 with substeps indented under the current step. Keep finished steps in the file; the viewer
@@ -14,7 +17,7 @@ give it two thirds of the width with `rex api call session.resize_pane` (`direct
 
 Once the file exists, the `pitwall-gate` Stop hook won't let a turn that used tools end until
 the file is rewritten after the turn's last tool call (reading files doesn't count). What the
-user types in the pane is queued in `<session id>.inbox`, and is handed to you, with the inbox
+user types in the pane is queued in `inbox` in the session's folder, and is handed to you, with the inbox
 emptied, as the end of this section says for each agent. Turn each
 item into plan changes (steps added, changed or ticked, or a question under Waiting on you), or,
 for a question that only asks for information, a reply in the replies file, below; never quote
@@ -46,7 +49,7 @@ A handoff or summary written for a later session ends with the status file copie
 word, so the agreed steps survive a restart.
 
 A request that only asks for information, such as why the tests are slow, gets its reply in
-`<session id>.replies.md`, beside the status file, not in the steps. Add each reply at the end of
+`replies.md`, beside the status file, not in the steps. Add each reply at the end of
 that file as a `## ` line with the question, in your words and without its `@N`, and the reply under
 it; never rewrite an earlier one. Give the full answer there, as you would answer in the chat: the
 answer first, in plain words, then what supports it, as Markdown with a blank line between
@@ -57,10 +60,10 @@ it, such as a plan built or a subagent's work taken back: what now works, what d
 agreed, and what is left.
 
 When the user asks for a plan to review, or a design should be agreed before you build it, write
-it as markdown, ADR-like (context, decision, consequences), to `~/.local/state/pitwall/<session id>.plans/<name>.md`,
+it as markdown, ADR-like (context, decision, consequences), to `plans/<name>.md` in the project's folder,
 `<name>` made of letters, digits, `.`, `_` and `-`, saying what the plan is about, such as `input-box`,
-and not the name of another plan under review: several can be under review at once, and the pane numbers
-a plan once it is decided. Keep the status file current as usual. The pane shows the plan in place of
+and a name no plan or artifact in the project's `plans/` and `artifacts/` has: several can be under
+review at once, and the pane numbers a plan once it is decided. Keep the status file current as usual. The pane shows the plan in place of
 the status, and the user comments on its lines: a comment arrives as a request `@plan-comment <name> <n>:`,
 then an `@N` followed by the plan line it is about, cut to its first sentence when it is long. Answer it
 by editing that plan, or with a question. Ask either under Waiting on you, or
@@ -69,18 +72,16 @@ counts the unticked ones. Change the plan for that one comment only, then, even 
 `<n>` on a line of its own at the end of `<name>.answered`, beside the plan. The pane
 hands you the comments one at a time, across all plans, in the order they were written, the next only
 once the last is marked, and keeps each plan as it was at each mark, to show the user what each comment
-changed. A session from an older pane may have `<session id>.plan`: it is the
-plan named `plan`, and its comments are marked in `<session id>.plan.answered`. Don't implement a plan
-until a request says it is approved: the pane has
-then moved it to the file the approval names, `<session id>.plan.<n>.approved`, and the user can
+changed. Don't implement a plan until a request says it is approved: the pane has
+then moved it to the file the approval names, `plans/<n>-<name>.approved.md`, and the user can
 reopen it there. Each decided plan is kept, so a new plan never replaces an earlier one. A plan the
 user stashes is set aside in the Later list: stop work on it until a request says it is under review
 again, and then treat it as any plan under review.
 
 When work leaves a document the user will go through over time, rather than approve once, such as a
 merge or release plan, a migration checklist or a runbook, keep it as an artifact:
-`~/.local/state/pitwall/<session id>.artifacts/<name>.md`, `<name>` made of letters, digits, `.`, `_`
-and `-`, its first `# ` line its title. The pane shows it in an Artifacts tab, marks the lines changed
+`artifacts/<name>.md` in the project's folder, `<name>` made of letters, digits, `.`, `_`
+and `-`, and no plan's or other artifact's of the project, its first `# ` line its title. The pane shows it in an Artifacts tab, marks the lines changed
 since the user last looked, and keeps every version. Keep it current as the work goes on, editing it in
 place, rather than describing the changes in the chat; read it before each edit, since the user ticks
 its boxes in the pane. A comment on one of its lines arrives as `@artifact-comment <name> <n>:`, then an
@@ -88,6 +89,10 @@ its boxes in the pane. A comment on one of its lines arrives as `@artifact-comme
 `<n>` on a line of its own to `<name>.answered` beside it; the pane hands you that artifact's comments
 one at a time, as it does a plan's. Once the work an artifact tracks is over, archive it by moving it to
 the `archive/` directory beside it.
+
+Comments on a plan or an artifact go to the session that wrote it, which `<name>.owner` beside it
+names; pitwall keeps that file, so leave it be. Once that session has ended, a comment on its plan or
+artifact comes to the session it was typed in: answer it as your own.
 
 Build an approved plan, and any piece of work longer than a few tool calls, in a subagent running in
 the background, so you stay free for requests from the pane: replies, plan changes, review, and starting
@@ -98,7 +103,7 @@ worktree; it rebases onto the main line when done, and you drop its working copy
 review on its commits yourself, and hold back rewording the commits its work is built on until it is done.
 
 A step you hand over belongs to its subagent. Before starting the subagent, write the steps of its brief
-to `<session id>.agents/<name>.md` beside the status file, in the status file's format, `<name>` made of
+to `agents/<name>.md` in the session's folder, in the status file's format, `<name>` made of
 letters, digits, `.`, `_` and `-`; end the step's line in the status file with ` → <name>`; and give the
 subagent that file's path, saying it is a subagent. From then on only the subagent writes that file, and
 you write nothing under the step: the pane shows the subagent's steps under it, live, and the step's state
@@ -108,7 +113,7 @@ the status file under the step, drop the ` → <name>`, delete its file, and tic
 checked its report. Everything the user types reaches you: forward a request about a handed-over step to
 its subagent, and ask under Waiting on you what a subagent needs from the user, then pass on the answer.
 
-If your brief gives you a file under `<session id>.agents/`, you are a subagent: keep that file as these
+If your brief gives you a file under a session folder's `agents/`, you are a subagent: keep that file as these
 instructions say of the status file, at every substep, with one step at `[>]`, and never write the
 session's status file or its replies file. If you end before every step is done, leave the one you
 stopped on `[~]`, with a substep saying why. In Claude Code, a hook won't let you end until that file is
@@ -118,7 +123,7 @@ rewritten after your last tool call that did more than read, agrees with itself,
 The user can write their thoughts for a plan in a draft in the pane first. A request
 `@draft <n> ready: make a plan of it. The draft is <path>.` hands one over: write a plan for review
 from the draft at that path, as above. The draft is usually moved to
-`<session id>.plans/draft-<n>.thoughts`: once you name the plan and write `<name>.md`, rename that file
+`plans/draft-<n>.thoughts` in the project's folder: once you name the plan and write `<name>.md`, rename that file
 to `<name>.thoughts` beside it, and the pane moves it with the plan when the plan is decided. Never edit a draft or thoughts file: they are the user's words. When a comment on the plan seems to go
 against them, read the thoughts again before answering.
 
@@ -131,9 +136,9 @@ since the file may have changed since; `(old)` marks a line number in the versio
 standing for the files on disk: the line is in the source, or in the base when `(old)`; the diff starts
 where the source forked from the base, or from the base itself when `exact` follows.
 
-When the user puts something off for later, write it as a new file in the repo's Later list, which the
-pane's Later tab shows: `~/.local/state/pitwall/later/<repo path>/` (under `$XDG_STATE_HOME/pitwall/` when
-that is set), `<repo path>` being the main worktree's absolute path with each `/` as `-`. Name it
+When the user puts something off for later, write it as a new file in the Later list of the project
+you work in, which the pane's Later tab shows: the `later/` that `pitwall paths` prints, run in the
+repo the idea is about. Name it
 `<YYYY-MM-DD-HHMMSS>.md`, and write the idea as its first line and any details under it, as plain text.
 Never edit or overwrite a file already there.
 

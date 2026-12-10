@@ -1,6 +1,6 @@
 # The status file's format
 
-A session's status file is `<state dir>/<session id>.md`, the state dir being `$XDG_STATE_HOME/pitwall`, or `~/.local/state/pitwall` when that is unset. The agent writes it; pitwall reads it in three places: the pane draws it, the gate checks it at the end of each turn, and the plugins show its progress on each status write. All three read it as this document says, through one parser, `internal/status`.
+A session's status file is `status.md` in the session's folder, `<state dir>/<project>/<session id>/`, the state dir being `$XDG_STATE_HOME/pitwall`, or `~/.local/state/pitwall` when that is unset. The agent writes it; pitwall reads it in three places: the pane draws it, the gate checks it at the end of each turn, and the plugins show its progress on each status write. All three read it as this document says, through one parser, `internal/status`.
 
 Each rule below is shown by an example in [`status-format/`](status-format): a status file, `<name>.md`, and how it reads, `<name>.json`. The parser's tests read every pair, so the document, the examples and the code agree.
 
@@ -56,7 +56,7 @@ The current step is the top-level step marked `[>]` or `[~]`. Only it shows its 
 
 A top-level step whose line ends with ` → <name>` is handed over to the subagent `<name>`: letters, digits, `.`, `_` and `-`, starting with a letter or digit. Anything else after the arrow, such as `→ not a name!`, is part of an ordinary step's text. ([handed-over](status-format/handed-over.md))
 
-The subagent owns the step, and keeps its steps in a file of its own, `<session id>.agents/<name>.md` beside the status file, in this same format. The pane reads that file with the status: its steps take the place of the step's substeps, and the step's state follows them, `[>]` while one is in progress, `[~]` while one is paused, `[x]` once all are done, `[ ]` otherwise. Until the file has a step, the step reads as the main agent wrote it.
+The subagent owns the step, and keeps its steps in a file of its own, `agents/<name>.md` in the session's folder, in this same format. The pane reads that file with the status: its steps take the place of the step's substeps, and the step's state follows them, `[>]` while one is in progress, `[~]` while one is paused, `[x]` once all are done, `[ ]` otherwise. Until the file has a step, the step reads as the main agent wrote it.
 
 A handed-over step is not the main agent's current step, whatever its state: it is left out of the contradictions below and of the gate's check that a turn ending with a current step says why. While it is current, it shows the subagent's steps, checked by the same rules as the main agent's, and the subagent's current step shows its own substeps one level further in. Until it is done, a line under it gives the subagent's name and, in the pane, how long ago it last wrote its file, or that it has no file yet.
 

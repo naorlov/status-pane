@@ -128,4 +128,9 @@ else:
 EOF
 fi
 
+# Sessions from before session folders keep their files side by side in the state dir, as <id>.md.
+if ls "${XDG_STATE_HOME:-$HOME/.local/state}"/pitwall/*.md >/dev/null 2>&1; then
+    echo "The state dir still has files laid out as before session folders: stop every pitwall pane and agent session, then run: pitwall migrate"
+fi
+
 echo "pitwall installed. Ask the agent to watch the status, then run: pitwall"

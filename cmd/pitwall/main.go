@@ -21,6 +21,7 @@ import (
 	"pitwall/internal/artifacts"
 	"pitwall/internal/childterm"
 	"pitwall/internal/hooks"
+	"pitwall/internal/later"
 	"pitwall/internal/plans"
 	"pitwall/internal/projects"
 	"pitwall/internal/state"
@@ -55,7 +56,8 @@ follows the session whose status was written last.
   start         the SessionStart hook
   inbox-wait    wait for requests queued in the pane, and print them
   paths         print the session's status file and folders, and its project's: this session's
-                ($CLAUDE_CODE_SESSION_ID or $KIMI_CODE_SESSION_ID) with no session id
+                ($CLAUDE_CODE_SESSION_ID or $KIMI_CODE_SESSION_ID) with no session id; the Later
+                list is that of the project of the directory it runs in
   project move  move the plans, artifacts, Later list and sessions of one project into another,
                 merging them, as when a repo's origin changes; each is named by the project's
                 name, a remote's URL or a checkout's path
@@ -292,8 +294,12 @@ func printPaths(args []string) int {
 	statusFile := state.StatusFile(id)
 	fmt.Printf("status file     %s\nsession folder  %s\n", statusFile, filepath.Dir(statusFile))
 	if project := state.ProjectDirOf(statusFile); project != "" {
-		fmt.Printf("project folder  %s\nplans           %s\nartifacts       %s\nlater           %s\n",
-			project, plans.PlansDir(statusFile), artifacts.Dir(statusFile), filepath.Join(project, "later"))
+		fmt.Printf("project folder  %s\nplans           %s\nartifacts       %s\n", project, plans.PlansDir(statusFile), artifacts.Dir(statusFile))
+	}
+	if cwd, err := os.Getwd(); err == nil {
+		if ideas := later.IdeasDir(state.Dir(), cwd); ideas != "" {
+			fmt.Printf("later           %s\n", ideas)
+		}
 	}
 	return 0
 }

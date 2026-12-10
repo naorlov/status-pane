@@ -34,8 +34,17 @@ without reinstalling, and installs the `pitwall-inbox` and `pitwall-request-view
 the clone and skips what's already in place. The `## Live session status` section an earlier
 install copied into `~/.claude/CLAUDE.md` is left alone; delete it and rerun to get the import.
 `pitwall update` does the same from the clone the binary was built in; panes already open pick up
-the new code with `/dev-update`. The pane and the agent keep each session's files in
-`~/.local/state/pitwall`, or in `$XDG_STATE_HOME/pitwall` when that is set.
+the new code with `/dev-update`. The pane and the agent keep their files in
+`~/.local/state/pitwall`, or in `$XDG_STATE_HOME/pitwall` when that is set: a folder per project,
+named from the repo's `origin` (`github.com-team-app`) or its path under the home (`home-Work-notes`),
+holding the project's plans, artifacts and Later list, and a folder per session in it, holding the
+session's status file and the rest; `pitwall paths` prints a session's. A state dir from before
+session folders, every file named `<session id>.<suffix>` beside the others, moves into them with
+`pitwall migrate`, run once with every pane and agent session stopped. `pitwall project move <from>
+<to>` merges one project into another, as when a repo moves to a new origin; the pane offers it when a
+checkout's origin changes, and offers a session started outside a repo a move into the project of the
+repo it changes files in. The offer shows above the view: `/accept-move` makes the move, and
+`/decline-move` keeps things where they are and stops offering.
 
 With [Kimi Code](https://github.com/MoonshotAI/kimi-code) 2.9.0 or newer on your PATH, the script
 also appends pitwall's hooks to `~/.kimi-code/config.toml`, with rules that let status writes run
@@ -125,7 +134,7 @@ A pane exits when its terminal closes, even where the hangup signal is ignored.
 
 ## Profiling
 
-The pane writes a line per frame to `<session id>.profile`, beside the status file: when the frame
+The pane writes a line per frame to `profile` in the session's folder, beside the status file: when the frame
 started, what it was for (a key, a wheel step, the half-second tick), and how long it took in all
 and in each part, such as reading the status, the plan's files, wrapping the text and drawing it.
 Past 4 MB the file moves to `.profile.old`. `PITWALL_PROFILE` names another file, or `off` stops
@@ -135,7 +144,7 @@ it. `PITWALL_PPROF=localhost:6060` also serves Go's profiles there, for
 ## Replies
 
 A request that only asks for information, such as why the tests are slow, gets its reply in the
-pane rather than in the plan. Claude adds it to `<session id>.replies.md` as a `## ` line with the
+pane rather than in the plan. Claude adds it to `replies.md` in the session's folder as a `## ` line with the
 question and the reply under it, and says it in a sentence or two in the chat as well.
 
 The newest reply you haven't dismissed shows as a card at the bottom of the Status tab, with the
@@ -146,7 +155,7 @@ rows, so a long reply is cut short there. Typing and other keys work as usual wh
 The Replies tab, which shows once the session has a reply, keeps them all, newest first, drawn as
 a plan is. A dismissed reply is folded to its question; Ctrl+Y on any of a reply's lines
 dismisses it or brings it back. `/replies` switches to the tab, and the tab bar counts the replies
-not yet dismissed. The pane keeps the dismissed questions in `<session id>.replies.dismissed`.
+not yet dismissed. The pane keeps the dismissed questions in `replies.dismissed` in the session's folder.
 
 ## Editing a request
 
@@ -184,7 +193,7 @@ uncommitted work together. It shows the first file you haven't reviewed.
   the list reviewed.
 - Ctrl+X in the file list, or `/hide-repo` for the file shown, hides a repo from the session's
   changes, such as `~/.claude` where the session only kept its memory: its files, commits and counts
-  leave every scope. The repos hidden are kept in `<session id>.hidden-repos`, and `/show-hidden-repos`
+  leave every scope. The repos hidden are kept in `hidden-repos` in the session's folder, and `/show-hidden-repos`
   brings them all back.
 - A reviewed file leaves Since review 15 seconds after its review, unless it is the one shown, and
   comes back with ● if it changes again.
@@ -208,8 +217,8 @@ uncommitted work together. It shows the first file you haven't reviewed.
   `main..feature-x · 12 files`. The diff starts where the source forked from the base; `/scope branch
   exact` compares the two ends themselves, `/scope branch` the fork again, and `/scope branch default`
   goes back to the defaults. Each repo keeps its own range, the selected file's repo being the one
-  changed, in `<session id>.ranges`. Ctrl+Y on a file between two commits marks it reviewed for those
-  two, kept in `<session id>.range-reviewed`, so a branch that moves shows it unreviewed again; a
+  changed, in `ranges` in the session's folder. Ctrl+Y on a file between two commits marks it reviewed for those
+  two, kept in `range-reviewed` in the session's folder, so a branch that moves shows it unreviewed again; a
   reviewed file stays listed.
 
 Select a line of a diff and type to comment on it: the comment goes to Claude as
@@ -219,7 +228,7 @@ the line until Claude has it and moves on. On a removed line the line number is 
 `@file <path>:<line> (main..feature-x) ("the line") …`. Lines selected together, from one file, are named by the first and last,
 `@file <path>:<line>-<line> ("the first line") …`, and the comment shows under the first. A comment on a commit is `@commit <hash> …`. A request typed with no line selected starts
 with what the tab shows: the file's `@file <path>`, the commit's `@commit <hash>` or the repo's `@repo <repo>`. Reviewed versions are kept in
-`<session id>.reviewed` and in the repo's object store. Esc steps back: from the list to the diff, from
+`reviewed` in the session's folder and in the repo's object store. Esc steps back: from the list to the diff, from
 a commit to the commits, then to the status.
 
 In the plan and the changes, a click selects a line; a click on a selected commit opens it.
@@ -237,8 +246,9 @@ steps, grouped by the file or commit they are on, until Claude has them.
 ## Plan mode
 
 Ask the agent for a plan to review and it writes one, ADR-like, to
-`~/.local/state/pitwall/<session id>.plans/<name>.md`, named for what it is about; several can be under
-review at once, and a session from an older pane may have `<session id>.plan`, named `plan`. The pane shows it as Markdown in place of the status; the
+`plans/<name>.md` in the project's folder, named for what it is about; several can be under
+review at once, each in its own session's Plan tab, and comments on it go to the session that wrote it,
+which `<name>.owner` beside it names. The pane shows it as Markdown in place of the status; the
 questions that wait on you stay in the Status tab. ↑/↓ select a line, Shift+↑/↓ or Shift+click extend
 the selection from it to another line, and ↑/↓, a click or Esc go back to one; Alt+↑/↓ go to the previous or next section, Shift+←/→ fold and unfold the section the line is in, and Ctrl+O folds or opens
 them all. The session's plans are listed beside the plan from 120 columns, as the files are beside a
@@ -277,7 +287,7 @@ selected. When the agent kept fewer than half of the lines it is a new plan rath
 changed: the plan shows unmarked under "Rewritten after your comment", and the view of what each comment
 changed folds the plan as it was before the rewrite under the comment, for → to open.
 
-`/reject` saves the plan shown as `<session id>.plan.<n>.rejected` and tells the agent not to implement it.
+`/reject` saves the plan shown as `plans/<n>-<name>.rejected.md` and tells the agent not to implement it.
 `/stash` sets the plan shown aside, whole, to come back to: it moves into the Later list as an idea, `Plan:` and
 its title, then `reviewed` when every comment on it is answered and no line is left changed to review, else
 `not reviewed`, and any words after the command on the next line, as a note. Its thoughts and comments go with
@@ -285,11 +295,11 @@ it, in a folder beside the idea's file, and the agent is told to stop work on it
 it makes it the plan under review again, in this session or another of the repo: a reviewed plan with
 nothing marked, ready to build; its comments never answered go to the agent again. It comes back beside any
 other plans under review, named for its title.
-A decided plan keeps its comments and what each changed, as `<session id>.plan.<n>.rounds.json`, and Ctrl+D
+A decided plan keeps its comments and what each changed, as `plans/<n>-<name>.rejected.rounds.json` or `.approved.rounds.json`, and Ctrl+D
 shows them there too; the comments still waiting their turn go to the agent ahead of the decision.
 Type `/build`, or press Ctrl+A and Enter, to build the plan shown: words after the command go to the
-agent with the approval, and `/approve`, its old name, still works. The pane renames the plan to `<session id>.plan.<n>.approved`, numbered so
-no decided plan replaces another, tells the agent to implement it, handing the work off to a subagent so
+agent with the approval, and `/approve`, its old name, still works. The pane renames the plan to `plans/<n>-<name>.approved.md`, numbered within the project so
+no decided plan replaces another, and every session of the project lists it, tells the agent to implement it, handing the work off to a subagent so
 it stays free for your requests, and shows the status again, or the next plan under review. The
 session's plans are listed beside the plan, under a `+ New plan` row and the session's drafts (`✎`), the one
 those under review first (`●`), then the decided ones, newest first, each name wrapped to show in full; ← moves to the
@@ -305,12 +315,12 @@ rest of the line. Lines wrap at spaces to the pane, every line but the caret's i
 the caret's shows its source, styled, its marks dimmed. Enter on a list item starts the next one, numbered
 on, and on an empty item ends the list; Tab and Shift+Tab indent and outdent an item; Enter after a
 paragraph leaves a blank line, so the next one is a paragraph of its own. Every change is saved at once
-to `<session id>.plan.draft.<n>`, written once there is text in it, so a draft left empty leaves nothing
+to `plan.draft.<n>` in the session's folder, written once there is text in it, so a draft left empty leaves nothing
 behind. Esc leaves the text for the input line, where the draft's commands are typed, and Enter goes back
 into it. There is no undo. Ctrl+A and Enter, or `/ready`, hand
 it to the agent, which writes a plan for review from it. The Plan tab then shows the plan being written
 (`◌` in the list): the thoughts, until the agent's plan takes their place. The draft is kept as the plan's thoughts, in
-`<session id>.plans/draft-<n>.thoughts`, which the agent renames to `<name>.thoughts` once it names the plan,
+`plans/draft-<n>.thoughts` in the project's folder, which the agent renames to `<name>.thoughts` once it names the plan,
 and moves with the plan when it is decided; each draft handed over has its own. Ctrl+G or `/thoughts` shows a
 plan's thoughts in its place, and again goes back. `/discard` deletes the draft; `/stash` moves it into the
 Later list, below.
@@ -324,8 +334,7 @@ opens every idea, or folds them all. ↑↓ step over folded details, Enter at a
 after them, and an edit that would change one opens the idea instead. Which ideas are open is kept in an `unfolded`
 file beside them, so every session of the repo opens the list as it was left; an idea given its first detail
 while the pane runs stays open. Underneath, each
-idea is a plain-text file of its own in `~/.local/state/pitwall/later/<repo path>/`, the main worktree's
-path with each `/` as `-`, its first line the idea: an edit rewrites only that idea's file, so one the agent
+idea is a plain-text file of its own in `later/` in the folder of the repo's project, its first line the idea: an edit rewrites only that idea's file, so one the agent
 adds meanwhile, as the instructions tell it to when you put something off, is never overwritten, and shows
 as soon as it is written. Ctrl+R or Esc moves to the input line, where a line goes to the agent as a request
 or runs as a command, such as `/drop`, and Ctrl+R, or Enter on an empty line, goes back into the list.
@@ -347,8 +356,8 @@ that any key closes.
 
 An artifact is a document the agent keeps current as it works, which you go through over time rather
 than approve once: a merge or release plan, a migration checklist, a runbook. The agent writes it to
-`~/.local/state/pitwall/<session id>.artifacts/<name>.md`, and the Artifacts tab appears once the session
-has one. It lists the session's artifacts, the one changed last first, as the Plan tab lists plans,
+`artifacts/<name>.md` in the project's folder, and the Artifacts tab appears once the project
+has one. It lists the project's artifacts, the session's own first, each the one changed last first, as the Plan tab lists plans,
 and shows the one picked. Lines the agent changed since you last reviewed it carry the changed-line bar,
 and the line above counts them. Ctrl+Y on a marked line marks its hunk reviewed, the run of changed
 lines it is in, and selects the next hunk; the other hunks stay marked. Alt+Y, Ctrl+Shift+Y or
@@ -429,23 +438,23 @@ for the end-of-turn check and for waking an idle session with a request.
 ## Files
 
 - `pitwall <session id>` is the viewer. It shows
-  `~/.local/state/pitwall/<session id>.md` and folds finished steps into one line, and three or more finished substeps in a row too; click
+  `status.md` in the session's folder and folds finished steps into one line, and three or more finished substeps in a row too; click
   a fold line to open it and any of its steps to fold it again, or press Ctrl+O for all of them.
   The right margin marks a fold line with ▶ and an opened fold with ▼, and shows beside each step
   how long it took or has run so far, such as `3m`. The status file has no times, so the viewer
-  times a step from when it first sees it current and keeps the times in `<session id>.times`. When `/clear` or
+  times a step from when it first sees it current and keeps the times in `times` in the session's folder. When `/clear` or
   `/resume` moves the running Claude Code to another session, the viewer shows that session's
   status instead. It gives its pane the session's title, the one Claude Code generates or
   `/rename` sets, and its footer says whether Claude is working, waiting on a dialog such as a
   permission prompt, or idle, so a line you queued during a long turn doesn't look lost. It
   scrolls with the mouse wheel and PgUp/PgDn. A line you type is appended
-  to `<session id>.inbox`. It is typed in a rounded box titled with where Enter sends it, `Claude`,
+  to `inbox` in the session's folder. It is typed in a rounded box titled with where Enter sends it, `Claude`,
   `Command`, `Comment on @N` or `Answer: …`, and its first column says what kind of text it is: `❯`
   a request, `@` a comment on a line, `?` an answer. The text wraps between words; Shift+Enter or
   Alt+Enter starts a new line, which the inbox holds indented by two spaces under the request's
   first. The box grows to a third of the pane, then scrolls, `↑ N more` on its border. A paste
   over five lines or 500 characters goes in as `[Pasted text #N +L lines]`, kept in
-  `<session id>.pastes/`, which Backspace removes whole and the request is sent with in full.
+  `pastes/` in the session's folder, which Backspace removes whole and the request is sent with in full.
   Under 40 columns the box drops its sides. ←/→ move the cursor, Alt+←/→ by word, Home/End or
   Ctrl+A/Ctrl+E to a row's ends, ↑/↓ between the rows and, from the first or last, bring back
   earlier lines, and a half-typed line survives closing the pane. The footer says
@@ -458,7 +467,7 @@ for the end-of-turn check and for waking an idle session with a request.
   more than pick an option, such as a bare `@3` of an option or one sent from the answer box,
   shows as that option alone, underlined, in the request's colour and with its mark. If the item
   has left the plan by then, the line shows below the plan with the item's text quoted. Ctrl+V pastes the clipboard's
-  image as `[Image #1]`, saved as `<session id>.images/1.png`, and the sent line carries the
+  image as `[Image #1]`, saved as `images/1.png` in the session's folder, and the sent line carries the
   file's path so Claude can read it. The viewer reads the clipboard the same way Claude Code
   does: `osascript` on macOS, `wl-paste` on Wayland or `xclip` on X11. A terminal that pastes an
   image as the path of a file it saved, as Rex does, gets `[Image #1]` for that path too. It
@@ -472,7 +481,7 @@ for the end-of-turn check and for waking an idle session with a request.
   also says `Tab answers`: Tab types `@N` of the first question, and Tab or Shift+Tab right
   after it moves to the next or previous one.
 - A step the agent has handed over to a subagent ends with ` → <name>`. The subagent keeps its own steps
-  in `<session id>.agents/<name>.md`, and the pane shows them under the step, live, with a dim line
+  in `agents/<name>.md` in the session's folder, and the pane shows them under the step, live, with a dim line
   saying how long ago the subagent last wrote them; the step is ticked when all of them are. Such a step
   is the subagent's, so it can be current beside the agent's own and other subagents'.
 - `pitwall start` is a SessionStart hook. It gives every new interactive session (not
@@ -482,7 +491,7 @@ for the end-of-turn check and for waking an idle session with a request.
   end of a turn when:
   - the turn did more than read files and the status file wasn't rewritten after the turn's last non-reading tool call;
   - requests are waiting in the inbox: the hook hands them to the agent itself and moves them to
-    `<session id>.delivered`, even while the plugin runs, since the plugin delivers only between the
+    `delivered` in the session's folder, even while the plugin runs, since the plugin delivers only between the
     agent's turns and back-to-back turns can put that off. The chat shows these as a Stop hook
     message rather than as typed;
   - nothing will deliver requests (neither the plugin nor `pitwall inbox-wait` is running);
@@ -491,7 +500,7 @@ for the end-of-turn check and for waking an idle session with a request.
     `[>]` or `[~]`. The viewer
     marks such steps with a red `!`.
 
-  The plugin holds a subagent handed a step to its file in `<session id>.agents/` in the same way: it
+  The plugin holds a subagent handed a step to its file in `agents/` in the session's folder in the same way: it
   can't end while the file is missing or behind its work, its steps contradict themselves, or a step
   is still `[>]`.
 - `plugin/` is the `pitwall-inbox` plugin. It hands what you type in the pane to the session
