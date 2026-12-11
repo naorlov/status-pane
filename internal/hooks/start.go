@@ -11,7 +11,10 @@ import (
 	"pitwall/internal/state"
 )
 
-const starterStatus = "# Goal\nNo goal yet: the agent sets it on its first reply.\n"
+// StarterGoal is the goal of a session whose agent hasn't set one yet.
+const StarterGoal = "No goal yet: the agent sets it on its first reply."
+
+const starterStatus = "# Goal\n" + StarterGoal + "\n"
 
 // What an agent the pane started itself is told: the pane is there already, and types the requests in.
 const (

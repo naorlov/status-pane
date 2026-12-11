@@ -120,6 +120,23 @@ the directory the old one last worked in; `/agent kimi --resume` takes up the di
 session. If the agent is in the middle of a turn, the top line asks first: Enter goes on, Esc keeps it.
 The old session stays on disk, to resume. A pane following an agent it didn't start offers no `/agent`.
 
+`/sessions` lists the past Claude Code and Kimi Code sessions of the directory the session works in,
+newest first, over the tab: each with its title, its agent, how long ago it was last active, and,
+when pitwall kept a status for it, its goal, its steps done out of all, and a `?` when something
+waits on you. `this` marks the session shown and `live` one another process has open. ↑↓ choose, and
+Enter takes the session up in the agent's place, as `/agent` does, starting the session's own agent:
+a Kimi session picked from Claude's pane puts Kimi in its place. A live session asks first, since two
+processes on one session fork it. Esc closes the list. A pane following an agent it didn't start shows
+the list only.
+
+`pitwall sessions` prints the same list, of the directory it runs in, a line a session: on a
+terminal in columns, else tab-separated for scripts and `fzf`, as the session id, agent, last active
+(RFC 3339), steps done/total, questions waiting, `live` (or `not here`), title and goal. `--all` adds
+the sessions of the directory whose folder pitwall kept but whose agent's record isn't on this
+machine, marked `not here`. `pitwall --resume <session id>` starts the pane on that session, with
+the agent it belongs to, in the directory it last worked in; `pitwall claude --resume <id>` and
+`pitwall kimi --resume <id>` do the same for their own agent's sessions.
+
 The Claude tab, or `/claude`, shows Claude Code's own screen: its answers, its questions and its
 permission prompts. It is read-only; what you type goes to the input line. When Claude waits for a
 key, on a question or a permission prompt, the top line and Waiting on you say so and Ctrl+T goes to

@@ -33,6 +33,12 @@ func (m *Model) press(key Key) {
 	slices.Reverse(recent)
 	ctrlCPressed, pendingSwitch := m.ctrlCPressed, m.pendingSwitch
 	m.ctrlCPressed, m.pendingSwitch, m.switchError = false, nil, ""
+	if pendingSwitch == nil && m.sessionPicker != nil {
+		if m.pressInSessionPicker(key) {
+			return
+		}
+		m.sessionPicker = nil
+	}
 	switch {
 	case pendingSwitch != nil && key.IsEnter():
 		m.switchAgent(*pendingSwitch)
@@ -767,9 +773,15 @@ func (m *Model) run(command string) {
 		m.toggleArtifactArchived()
 	case "/cd", "/rename":
 		m.typeToClaude(typed)
+	case "/sessions":
+		m.openSessionPicker()
 	case "/agent claude", "/agent kimi":
 		m.line.Clear()
-		m.askToSwitchAgent(agentSwitch{strings.TrimPrefix(command, "/agent "), slices.Contains(strings.Fields(typed), "--resume")})
+		to := agentSwitch{agent: strings.TrimPrefix(command, "/agent ")}
+		if slices.Contains(strings.Fields(typed), "--resume") {
+			to.resumeSessionID = ResumeLastSession
+		}
+		m.askToSwitchAgent(to)
 		return
 	default:
 		m.tab = map[string]string{"/replies": "Replies", "/plan": "Plan", "/artifacts": "Artifacts", "/changes": "Changes", "/later": "Later", "/claude": "Claude"}[command]

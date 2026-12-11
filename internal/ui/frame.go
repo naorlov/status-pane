@@ -1021,6 +1021,9 @@ func (m *Model) render() {
 	if m.textBox != nil {
 		DrawBox(screen, m.textBox.Rows(width-1), height-len(bottom))
 	}
+	if m.sessionPicker != nil {
+		DrawBox(screen, m.sessionPicker.Rows(width-1, height-len(bottom)-len(headerRows), m.now()), height-len(bottom))
+	}
 	if len(f.commands) > 0 {
 		// On a short pane the menu shows as many commands as fit, scrolled to the one chosen.
 		menuHeight := min(len(f.commands), max(height-len(bottom)-len(headerRows), 1))

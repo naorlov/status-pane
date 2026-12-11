@@ -56,24 +56,28 @@ func agentProcess(agent, path string, child *childterm.Child) agents.Process {
 	return agents.ClaudeProcessOf(sessionID, child.PID())
 }
 
-// AgentStarter starts agent, claude or kimi, in dir, on its last session there when resuming, and
-// returns it with the session it is on.
-type AgentStarter func(agent, dir string, resume bool) (*childterm.Child, string, error)
+// AgentStarter starts agent, claude or kimi, in dir, on a new session with resume "", else on the
+// session resume names, ResumeLastSession for its last there; and returns it with the session it is on.
+type AgentStarter func(agent, dir, resumeSessionID string) (*childterm.Child, string, error)
+
+// ResumeLastSession, as the session to resume, is the directory's last.
+const ResumeLastSession = "last"
 
 type agentSwitch struct {
-	agent  string
-	resume bool
+	agent           string
+	resumeSessionID string
+	// dir is where the agent starts, "" for the directory the old one was in.
+	dir string
+	// live is whether another process has the session to resume open.
+	live bool
 }
 
 // switchAgent ends the agent the pane started and starts the one asked for in its place, in the
 // directory the old one was in; the old session stays, to resume.
 func (m *Model) switchAgent(to agentSwitch) {
 	m.pendingSwitch = nil
-	dir := m.sessionReader.LatestCwd
-	if dir == "" {
-		dir, _ = os.Getwd()
-	}
-	child, sessionID, err := m.StartAgent(to.agent, dir, to.resume)
+	dir := cmp.Or(to.dir, m.workingDirectory())
+	child, sessionID, err := m.StartAgent(to.agent, dir, to.resumeSessionID)
 	if err != nil {
 		m.switchError = err.Error()
 		return
@@ -84,6 +88,15 @@ func (m *Model) switchAgent(to agentSwitch) {
 	m.agent = agentProcess(to.agent, path, child)
 	m.openSession(path)
 	m.tab = "Claude"
+}
+
+// workingDirectory is the directory the session last worked in, else the pane's.
+func (m *Model) workingDirectory() string {
+	if m.sessionReader.LatestCwd != "" {
+		return m.sessionReader.LatestCwd
+	}
+	dir, _ := os.Getwd()
+	return dir
 }
 
 func (m *Model) claudeExited() bool {
@@ -126,6 +139,11 @@ func (m *Model) paneKeepsKey(key string) bool {
 func (m *Model) claudeNotice() string {
 	agent := m.agent.AgentName()
 	switch {
+	case m.pendingSwitch != nil && m.pendingSwitch.live:
+		if m.agent.State() == agents.StateBusy {
+			return agent + " is working and that session is open elsewhere: Enter takes it up, Esc keeps " + agent
+		}
+		return "Open elsewhere: Enter takes it up, Esc keeps " + agent
 	case m.pendingSwitch != nil:
 		return agent + " is working: Enter ends it for " + agentNames[m.pendingSwitch.agent] + ", Esc keeps it"
 	case m.switchError != "":
@@ -144,10 +162,10 @@ func (m *Model) claudeNotice() string {
 
 var agentNames = map[string]string{"claude": "Claude", "kimi": "Kimi"}
 
-// askToSwitchAgent switches to the agent /agent named, after asking while the one running is in the
-// middle of a turn.
+// askToSwitchAgent switches to the agent /agent named or the session /sessions picked, after asking
+// while the one running is in the middle of a turn or another process has that session open.
 func (m *Model) askToSwitchAgent(to agentSwitch) {
-	if m.agent.State() == agents.StateBusy {
+	if m.agent.State() == agents.StateBusy || to.live {
 		m.pendingSwitch = &to
 		return
 	}

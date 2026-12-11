@@ -165,31 +165,59 @@ func (t *SessionTranscriptReader) Read() string {
 	return withoutControlCharacters(t.generatedTitle)
 }
 
+// kimiSessionIndex is Kimi Code's session_index.jsonl: each session's directory and the working
+// directory it was started in.
+func kimiSessionIndex() []kimiIndexEntry {
+	index, err := os.ReadFile(filepath.Join(KimiDir(), "session_index.jsonl"))
+	if err != nil {
+		return nil
+	}
+	var entries []kimiIndexEntry
+	for line := range bytes.Lines(index) {
+		var entry kimiIndexEntry
+		if json.Unmarshal(line, &entry) == nil && entry.SessionID != "" && entry.SessionDir != "" {
+			entries = append(entries, entry)
+		}
+	}
+	return entries
+}
+
+type kimiIndexEntry struct {
+	SessionID  string `json:"sessionId"`
+	SessionDir string `json:"sessionDir"`
+	WorkDir    string `json:"workDir"`
+}
+
 // KimiSessionDir is where Kimi Code keeps a session, as its session_index.jsonl lists it; "" for a
 // session not Kimi's.
 func KimiSessionDir(sessionID string) string {
-	index, err := os.ReadFile(filepath.Join(KimiDir(), "session_index.jsonl"))
-	if err != nil {
-		return ""
-	}
-	for line := range bytes.Lines(index) {
-		var entry struct {
-			SessionID  string `json:"sessionId"`
-			SessionDir string `json:"sessionDir"`
-		}
-		if json.Unmarshal(line, &entry) == nil && entry.SessionID == sessionID && entry.SessionDir != "" {
+	for _, entry := range kimiSessionIndex() {
+		if entry.SessionID == sessionID {
 			return entry.SessionDir
 		}
 	}
 	return ""
 }
 
+// KimiSessionsIn are the Kimi Code sessions whose working directory is dir.
+func KimiSessionsIn(dir string) []string {
+	var found []string
+	for _, entry := range kimiSessionIndex() {
+		if entry.WorkDir == dir {
+			found = append(found, entry.SessionID)
+		}
+	}
+	return found
+}
+
 // KimiSessionState is what a Kimi Code session's state.json holds that pitwall reads.
 type KimiSessionState struct {
 	Title string `json:"title"`
 	Cwd   string `json:"cwd"`
-	// CreatedAt is in milliseconds since the epoch, as Kimi Code keeps its times.
+	// CreatedAt and UpdatedAt are in milliseconds since the epoch, as Kimi Code keeps its times.
 	CreatedAt int64 `json:"createdAt"`
+	UpdatedAt int64 `json:"updatedAt"`
+	Archived  bool  `json:"archived"`
 }
 
 func ReadKimiSessionState(sessionID string) KimiSessionState {

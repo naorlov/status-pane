@@ -100,6 +100,7 @@ type Model struct {
 	commandChoice int
 	// The revisions /base or /source offers in the menu, nil when neither is picking one.
 	revisionPicker *revisionPicker
+	sessionPicker  *sessionPicker
 	textBox        *TextBox
 	opener         string
 	pressedLink    *pressedLink

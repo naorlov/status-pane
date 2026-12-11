@@ -33,10 +33,13 @@ func (p *testPane) OpenWithAgent(agent, session, script string) *testPane {
 	}
 	p.t.Cleanup(child.End)
 	p.model = NewWithAgent(state.StatusFile(session), child, agent)
-	p.model.StartAgent = func(agent, dir string, resume bool) (*childterm.Child, string, error) {
+	p.model.StartAgent = func(agent, dir, resumeSessionID string) (*childterm.Child, string, error) {
 		started, err := childterm.Start(exec.Command("sleep", "30"), 80, 24)
 		if err == nil {
 			p.t.Cleanup(started.End)
+		}
+		if resumeSessionID != "" && resumeSessionID != ResumeLastSession {
+			return started, resumeSessionID, err
 		}
 		return started, map[string]string{"claude": p.session, "kimi": agents.KimiPendingSessionID}[agent], err
 	}

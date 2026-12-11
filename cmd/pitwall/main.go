@@ -30,8 +30,9 @@ import (
 	"pitwall/internal/ui"
 )
 
-const usage = `usage: pitwall [<session id> | --resume]
-       pitwall claude|kimi [--resume]
+const usage = `usage: pitwall [<session id> | --resume [<session id>]]
+       pitwall claude|kimi [--resume [<session id>]]
+       pitwall sessions [--all]
        pitwall update
        pitwall gate [--agent claude|kimi]
        pitwall start [--agent claude|kimi]
@@ -51,8 +52,12 @@ agent ends with the pane, and /agent puts the other in its place. With neither o
 follows the session whose status was written last.
 
   <session id>  follow that session: a Claude Code session id, or Kimi Code's session_<uuid>
-  --resume      start Claude Code itself on the working directory's last session
+  --resume      start Claude Code itself on the working directory's last session; with a session
+                id, start that session's agent on it, in the directory it last worked in
   claude, kimi  start that agent itself, on a new session or, with --resume, the directory's last
+                or the one named
+  sessions      print the working directory's past sessions, newest first, to resume: tab-separated,
+                or in columns on a terminal; --all adds those whose agent's record isn't here
   update        pull the clone and install again; open panes take the new code with /dev-update
   gate          the Stop, PreToolUse and PostToolUse hook
   start         the SessionStart hook
@@ -83,16 +88,36 @@ func main() {
 
 func run(args []string) int {
 	if len(args) == 0 {
-		return view("", "", false)
+		return view("", "", "")
 	}
 	switch args[0] {
 	case "--resume":
 		if len(args) == 1 {
-			return view("", "claude", true)
+			return view("", "claude", ui.ResumeLastSession)
+		}
+		if len(args) == 2 {
+			agent := "claude"
+			if agents.IsKimiSession(args[1]) {
+				agent = "kimi"
+			}
+			return view("", agent, args[1])
 		}
 	case "claude", "kimi":
-		if len(args) == 1 || len(args) == 2 && args[1] == "--resume" {
-			return view("", args[0], len(args) == 2)
+		switch {
+		case len(args) == 1:
+			return view("", args[0], "")
+		case len(args) == 2 && args[1] == "--resume":
+			return view("", args[0], ui.ResumeLastSession)
+		case len(args) == 3 && args[1] == "--resume":
+			if agents.IsKimiSession(args[2]) != (args[0] == "kimi") {
+				fmt.Fprintf(os.Stderr, "pitwall: %s is no %s session\n", args[2], args[0])
+				return 2
+			}
+			return view("", args[0], args[2])
+		}
+	case "sessions":
+		if len(args) == 1 || len(args) == 2 && args[1] == "--all" {
+			return printSessions(len(args) == 2)
 		}
 	case "-h", "--help":
 		fmt.Println(usage)
@@ -149,7 +174,7 @@ func run(args []string) int {
 			return 2
 		}
 		if len(args) == 1 {
-			return view(args[0], "", false)
+			return view(args[0], "", "")
 		}
 	}
 	fmt.Fprintln(os.Stderr, usage)
@@ -157,9 +182,10 @@ func run(args []string) int {
 }
 
 // view shows the session's pane; with no session id, that of the agent beside the pane, or else of an
-// agent the pane starts itself, on a session of its own or, resuming, the directory's last. The agent
-// is the one named, or with none Claude Code, or Kimi Code when only it is on the PATH.
-func view(sessionID, agent string, resume bool) int {
+// agent the pane starts itself, on a session of its own or on the one resume names (see startAgent),
+// in the directory that session last worked in. The agent is the one named, or with none Claude Code,
+// or Kimi Code when only it is on the PATH.
+func view(sessionID, agent, resumeSessionID string) int {
 	child, adoptedPath, adoptedAgentName, err := adoptedAgent()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "pitwall:", err)
@@ -177,8 +203,13 @@ func view(sessionID, agent string, resume bool) int {
 	}
 	if child == nil && sessionID == "" && agent != "" {
 		dir, err := os.Getwd()
+		if resumeSessionID != "" && resumeSessionID != ui.ResumeLastSession {
+			if dir = agents.SessionCwd(resumeSessionID); dir == "" {
+				err = fmt.Errorf("no session %s on this machine", resumeSessionID)
+			}
+		}
 		if err == nil {
-			child, sessionID, err = startAgent(agent, agent, dir, resume)
+			child, sessionID, err = startAgent(agent, agent, dir, resumeSessionID)
 		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "pitwall:", err)
@@ -199,8 +230,8 @@ func view(sessionID, agent string, resume bool) int {
 	var model *ui.Model
 	if child != nil {
 		model = ui.NewWithAgent(path, child, agent)
-		model.StartAgent = func(agent, dir string, resume bool) (*childterm.Child, string, error) {
-			return startAgent(agent, agent, dir, resume)
+		model.StartAgent = func(agent, dir, resumeSessionID string) (*childterm.Child, string, error) {
+			return startAgent(agent, agent, dir, resumeSessionID)
 		}
 		// /agent may have put another agent in the one started here's place.
 		defer func() { child = model.StartedAgent() }()

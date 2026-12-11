@@ -21,19 +21,24 @@ const startedClaudePrompt = hooks.PaneIsTherePrompt + " " +
 	hooks.PaneTypesRequestsPrompt
 
 // startAgent starts program, Claude Code or Kimi Code as agent names it, in dir in a pseudo-terminal:
-// on a new session, or on the last one of the directory when resuming. It returns the session it was
-// started on; for Kimi, which can't be given an id beforehand, agents.KimiPendingSessionID until its session
-// appears.
-func startAgent(agent, program, dir string, resume bool) (*childterm.Child, string, error) {
+// on a new session with resume "", else on the session resume names, ui.ResumeLastSession for the
+// directory's last. It returns the session it was started on; for a new Kimi, which can't be given an
+// id beforehand, agents.KimiPendingSessionID until its session appears.
+func startAgent(agent, program, dir, resumeSessionID string) (*childterm.Child, string, error) {
 	sessionID := agents.KimiPendingSessionID
 	var args []string
 	switch {
-	case agent == "kimi" && resume:
+	case agent == "kimi" && resumeSessionID == ui.ResumeLastSession:
 		args = []string{"--continue"}
+	case agent == "kimi" && resumeSessionID != "":
+		sessionID, args = resumeSessionID, []string{"--session", resumeSessionID}
 	case agent == "kimi":
-	case resume:
-		if sessionID = agents.LastClaudeSessionIn(dir); sessionID == "" {
-			return nil, "", fmt.Errorf("no Claude Code session to resume in %s", dir)
+	case resumeSessionID != "":
+		sessionID = resumeSessionID
+		if resumeSessionID == ui.ResumeLastSession {
+			if sessionID = agents.LastClaudeSessionIn(dir); sessionID == "" {
+				return nil, "", fmt.Errorf("no Claude Code session to resume in %s", dir)
+			}
 		}
 		args = []string{"--resume", sessionID, "--append-system-prompt", startedClaudePrompt}
 	default:

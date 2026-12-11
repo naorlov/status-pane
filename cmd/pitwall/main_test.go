@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"pitwall/internal/agents"
+	"pitwall/internal/sessionlist"
+	"pitwall/internal/ui"
 )
 
 // fakeClaude is a program that writes the directory it runs in, its arguments and its environment
@@ -47,7 +49,7 @@ func testHome(t *testing.T) string {
 func TestANewClaudeGetsASessionIDOfItsOwnAndToldThePanePastesRequests(t *testing.T) {
 	home := testHome(t)
 	program, record := fakeClaude(t)
-	child, sessionID, err := startAgent("claude", program, home, false)
+	child, sessionID, err := startAgent("claude", program, home, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +75,7 @@ func TestResumingStartsClaudeOnTheDirectorysLastSession(t *testing.T) {
 	os.MkdirAll(filepath.Dir(transcript), 0o755)
 	os.WriteFile(transcript, []byte("{}\n"), 0o644)
 	program, record := fakeClaude(t)
-	child, sessionID, err := startAgent("claude", program, home, true)
+	child, sessionID, err := startAgent("claude", program, home, ui.ResumeLastSession)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +91,7 @@ func TestResumingStartsClaudeOnTheDirectorysLastSession(t *testing.T) {
 func TestResumingWithNoSessionInTheDirectoryFails(t *testing.T) {
 	home := testHome(t)
 	program, _ := fakeClaude(t)
-	if _, _, err := startAgent("claude", program, home, true); err == nil || !strings.Contains(err.Error(), "no Claude Code session") {
+	if _, _, err := startAgent("claude", program, home, ui.ResumeLastSession); err == nil || !strings.Contains(err.Error(), "no Claude Code session") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -97,7 +99,7 @@ func TestResumingWithNoSessionInTheDirectoryFails(t *testing.T) {
 func TestANewKimiStartsWithNoArgumentsAndIsToldThePanePastesRequests(t *testing.T) {
 	home := testHome(t)
 	program, record := fakeClaude(t)
-	child, sessionID, err := startAgent("kimi", program, home, false)
+	child, sessionID, err := startAgent("kimi", program, home, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,12 +119,51 @@ func TestANewKimiStartsWithNoArgumentsAndIsToldThePanePastesRequests(t *testing.
 func TestResumingKimiContinuesTheDirectorysLastSession(t *testing.T) {
 	home := testHome(t)
 	program, record := fakeClaude(t)
-	child, _, err := startAgent("kimi", program, home, true)
+	child, _, err := startAgent("kimi", program, home, ui.ResumeLastSession)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer child.End()
 	if text := readRecord(t, record); !strings.HasPrefix(text, home+"\n--continue\n") {
 		t.Fatalf("started as:\n%s", text)
+	}
+}
+
+func TestResumingASessionByIDStartsItsAgentOnIt(t *testing.T) {
+	home := testHome(t)
+	for agent, want := range map[string]string{"claude": "--resume\nzz-test-session\n", "kimi": "--session\nzz-test-session\n"} {
+		program, record := fakeClaude(t)
+		child, sessionID, err := startAgent(agent, program, home, "zz-test-session")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer child.End()
+		if sessionID != "zz-test-session" {
+			t.Fatalf("%s: session id = %q", agent, sessionID)
+		}
+		if text := readRecord(t, record); !strings.HasPrefix(text, home+"\n"+want) {
+			t.Fatalf("%s started as:\n%s", agent, text)
+		}
+	}
+}
+
+func TestSessionsPrintTabSeparatedForScriptsAndAlignedOnATerminal(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	sessions := []sessionlist.Session{
+		{ID: "zz-test-a", Agent: "claude", Title: "Its\ttitle", LastActive: now.Add(-3 * time.Hour), Live: true, Resumable: true, Goal: "Ship it", StepsDone: 1, StepCount: 2, QuestionCount: 1},
+		{ID: "session_zz-test-b", Agent: "kimi", LastActive: now.Add(-50 * time.Hour)},
+	}
+	var forScripts strings.Builder
+	writeSessions(&forScripts, sessions, false, now)
+	if want := "zz-test-a\tclaude\t2026-12-11T09:00:00Z\t1/2\t1\tlive\tIts title\tShip it\n" +
+		"session_zz-test-b\tkimi\t2026-12-09T10:00:00Z\t0/0\t0\tnot here\t\t\n"; forScripts.String() != want {
+		t.Fatalf("for scripts:\n%q\nwant\n%q", forScripts.String(), want)
+	}
+	var aligned strings.Builder
+	writeSessions(&aligned, sessions, true, now)
+	lines := strings.Split(aligned.String(), "\n")
+	if !strings.HasPrefix(lines[0], "SESSION") || !strings.Contains(lines[1], "  3h  ") || !strings.Contains(lines[2], "  2d  ") ||
+		strings.Index(lines[1], "claude") != strings.Index(lines[2], "kimi") {
+		t.Fatalf("aligned:\n%s", aligned.String())
 	}
 }

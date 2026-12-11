@@ -136,6 +136,7 @@ func SlashCommands(c CommandContext) []Command {
 		found = append(found, Command{"/agent claude", "End " + agent + " and start Claude Code in its place; --resume for the directory's last session"},
 			Command{"/agent kimi", "End " + agent + " and start Kimi Code in its place; --resume for the directory's last session"})
 	}
+	found = append(found, Command{"/sessions", "List this directory's past sessions, to take one up in " + agent + "'s place"})
 	if !c.PlanShown && !c.ArtifactsShown && !c.ChangesShown && !c.LaterShown && !c.RepliesShown {
 		found = append(found, Command{"/review-in-status", "Show comments on the changes in the status too, or stop"})
 	}
@@ -245,6 +246,7 @@ var HelpText = []string{
 	"+ New plan in the list of plans, or /new-plan, opens a draft to write your thoughts for a plan in, saved as you type; Esc leaves the text for the commands, and Ctrl+A or /ready hands it to {agent} to make a plan of.",
 	"Later holds ideas put off for later in this repo, as a list saved as you type: Enter starts the next idea, Tab makes a line a detail of the one above, Shift+← folds an idea's details and Shift+→ opens them, and Ctrl+A moves the idea at the caret into a new draft, or a stashed plan back under review. Ctrl+R or Esc goes to the input line for requests and commands. /stash in a draft puts it there, and /stash on a plan sets it aside there, whole.",
 	"When the pane started Claude itself, the Claude tab shows Claude's own screen, read-only; while Claude waits for a key, Ctrl+T goes there and keys go to Claude, and Ctrl+K there hands it every key until Ctrl+K again. Requests are typed into Claude's input. Ctrl+C twice ends Claude and the pane.",
+	"/sessions lists the directory's past sessions, with the goal and steps of each, and Enter takes one up in {agent}'s place.",
 	"Typing / lists the commands. /shortcuts lists the keys.",
 }
 
