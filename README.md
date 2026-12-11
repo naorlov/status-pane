@@ -214,7 +214,7 @@ line: `42%/2h10m@5h`, 42% of the 5-hour window used with 2h10m of it gone. A win
 its time goes by shows in the warning colour. The 5-hour window always shows; the 7-day one, and Kimi
 Code's monthly one, only once its use runs 10 points ahead of its time. `/usage-view` steps through
 the ways to word them: as above, with the time gone in percent too (`42/43@5h`), or as how far from
-an even pace (`+1%@5h`; below zero is ahead of pace). `/usage-place` steps through where they show:
+an even pace (`+1@5h`; below zero is ahead of pace). `/usage-place` steps through where they show:
 the tabs' line, the footer, both, or nowhere. Both choices are kept in `settings.json` as
 `usage_view` and `usage_place`. A figure more than 10 minutes old is dimmed whole.
 

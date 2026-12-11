@@ -61,11 +61,11 @@ func TestUsageViewAndPlaceStepThroughTheirChoicesAndAreSaved(t *testing.T) {
 	p.WaitFor(contains("50/50@5h"))
 	p.Type("/usage-view")
 	p.Press("Enter")
-	p.WaitFor(contains("0%@5h"))
+	p.WaitFor(contains("0@5h"))
 	p.Type("/usage-place")
 	p.Press("Enter")
-	rows := strings.Split(p.WaitFor(contains("0%@5h")), "\n")
-	if strings.Contains(rows[0], "@5h") || !strings.Contains(rows[len(rows)-1], "0%@5h") {
+	rows := strings.Split(p.WaitFor(contains("0@5h")), "\n")
+	if strings.Contains(rows[0], "@5h") || !strings.Contains(rows[len(rows)-1], "0@5h") {
 		t.Fatalf("footer only:\n%s", strings.Join(rows, "\n"))
 	}
 	if saved := readSettings(p.model.settingsFile); saved.UsageView != "delta" || saved.UsagePlace != "footer" {

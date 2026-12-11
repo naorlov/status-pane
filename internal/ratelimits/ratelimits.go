@@ -119,7 +119,7 @@ func (w Window) Delta(now time.Time) int {
 	return int(math.Round(w.elapsedPercent(now) - w.UsedPercent))
 }
 
-// Text words the window the way view says: 42%/2h10m@5h, 42/50@5h or +8%@5h.
+// Text words the window the way view says: 42%/2h10m@5h, 42/50@5h or +8@5h.
 func (w Window) Text(view string, now time.Time) string {
 	used := int(math.Round(w.UsedPercent))
 	switch view {
@@ -127,9 +127,9 @@ func (w Window) Text(view string, now time.Time) string {
 		return fmt.Sprintf("%d/%d@%s", used, int(math.Round(w.elapsedPercent(now))), w.Name)
 	case "delta":
 		if delta := w.Delta(now); delta != 0 {
-			return fmt.Sprintf("%+d%%@%s", delta, w.Name)
+			return fmt.Sprintf("%+d@%s", delta, w.Name)
 		}
-		return "0%@" + w.Name
+		return "0@" + w.Name
 	}
 	return fmt.Sprintf("%d%%/%s@%s", used, compactDuration(w.elapsed(now)), w.Name)
 }

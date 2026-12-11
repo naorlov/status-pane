@@ -152,7 +152,7 @@ func SlashCommands(c CommandContext) []Command {
 		found = append(found, Command{"/centre", "Keep the selected line in the middle as the text scrolls"})
 	}
 	found = append(found, Command{"/usage-view", map[string]string{"window": "Word the rate limits as used and time passed: 42%/2h10m@5h",
-		"percent": "Word the rate limits as used and time passed, in percent: 42/50@5h", "delta": "Word the rate limits as how far ahead of pace: +8%@5h"}[nextOf(ratelimits.Views, c.UsageView)]})
+		"percent": "Word the rate limits as used and time passed, in percent: 42/50@5h", "delta": "Word the rate limits as how far ahead of pace: +8@5h"}[nextOf(ratelimits.Views, c.UsageView)]})
 	found = append(found, Command{"/usage-place", map[string]string{"top": "Show the rate limits on the tabs' line", "footer": "Show the rate limits in the footer",
 		"both": "Show the rate limits on the tabs' line and in the footer", "none": "Hide the rate limits"}[nextOf(ratelimits.Places, c.UsagePlace)]})
 	found = append(found, Command{"/notify", map[string]string{"questions": "Notify on questions only", "all": "Also notify when " + agent + " stops with steps left", "off": "Stop notifying"}[nextNotifyLevel(c.NotifyLevel)]})
