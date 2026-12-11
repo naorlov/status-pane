@@ -963,3 +963,59 @@ func TestASubagentsStepsContradictingThemselvesAreMarkedUnderItsStep(t *testing.
 	p.Open()
 	p.WaitFor(contains("▶ Port the tests → porter", "! Status tests", "! Changes tests"))
 }
+
+// twoSubagentsPane has two subagents at work, each with a step called Docs and one called Commit.
+func twoSubagentsPane(t *testing.T) *testPane {
+	p := newTestPaneInItsOwnHome(t)
+	p.Write(p.StatusFile(), "# Goal\nTest\n\n# Steps\n- [>] Build A → alpha\n- [>] Build B → beta\n")
+	p.Write(status.SubagentFile(p.StatusFile(), "alpha"), "# Steps\n- [x] Read\n- [>] Docs\n- [ ] Commit\n")
+	p.Write(status.SubagentFile(p.StatusFile(), "beta"), "# Steps\n- [>] Code\n- [ ] Docs\n- [ ] Commit\n")
+	t.Setenv("PITWALL_SELECTION", "on")
+	return p.Open()
+}
+
+func TestWithSelectionOnTwoSubagentsStepsWithTheSameTextAreSelectedOneAtATime(t *testing.T) {
+	p := twoSubagentsPane(t)
+	p.WaitFor(contains("○ Docs"))
+	p.Press("Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up")
+	var visited []string
+	for range 10 {
+		p.Press("Down")
+		if highlighted := p.HighlightedRows(); len(highlighted) != 1 {
+			t.Fatalf("with %q selected, %d rows are highlighted:\n%s", p.SelectedRow(), len(highlighted), p.Text())
+		}
+		if strings.Contains(p.Text(), "draft") {
+			t.Fatalf("a comment's placeholder shows as text:\n%s", p.Text())
+		}
+		text, _, _ := strings.Cut(p.SelectedRow(), "  ")
+		visited = append(visited, text)
+	}
+	want := []string{"Test", "▶ Build A → alpha", "✓ Read", "▶ Docs", "○ Commit", "▶ Build B → beta", "▶ Code", "○ Docs", "○ Commit", "○ Commit"}
+	if !slices.Equal(visited, want) {
+		t.Fatalf("Down selected %q, not %q", visited, want)
+	}
+	p.Type("why?")
+	p.Press("Enter")
+	p.WaitFor(contains("▶ why?"))
+	if inbox := p.Read(p.SessionFile(".inbox")); !strings.HasSuffix(inbox, ` ("Commit") why?`+"\n") {
+		t.Fatalf("the request doesn't quote the step's text alone: %q", inbox)
+	}
+}
+
+func TestASubagentsStepTakesNoTimeFromAnotherSubagentsStepOfTheSameText(t *testing.T) {
+	p := twoSubagentsPane(t)
+	p.Advance(6 * time.Minute)
+	rows := strings.Split(p.WaitFor(contains("○ Docs")), "\n")
+	planned := rows[yOfRowWith(t, rows, "○ Docs")]
+	if strings.Contains(planned, "6m") {
+		t.Fatalf("beta's planned Docs shows alpha's time: %q", planned)
+	}
+	p.Write(status.SubagentFile(p.StatusFile(), "beta"), "# Steps\n- [x] Code\n- [>] Docs\n- [ ] Commit\n")
+	p.WaitFor(contains("✓ Code"))
+	p.Advance(2 * time.Minute)
+	p.WaitFor(func(text string) bool {
+		return slices.ContainsFunc(strings.Split(text, "\n"), func(row string) bool {
+			return strings.Contains(row, "▶ Docs") && strings.HasSuffix(row, " 2m")
+		})
+	})
+}

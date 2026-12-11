@@ -65,7 +65,7 @@ func ExpandReferences(request string, numberedItems []string, shortQuotes map[st
 		}
 		number, _ := strconv.Atoi(request[match[2]:match[3]])
 		if number > 0 && number <= len(numberedItems) {
-			item := numberedItems[number-1]
+			item := status.ItemText(numberedItems[number-1])
 			if quote, ok := shortQuotes[item]; ok {
 				item = quote
 			}

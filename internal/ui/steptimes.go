@@ -34,16 +34,24 @@ func FormatAge(seconds float64) string {
 	return fmt.Sprintf("%dh%02dm", int(seconds/3600), int(seconds)%3600/60)
 }
 
-func everyStep(s status.Status) []status.Step {
-	var steps []status.Step
+type stepWithItem struct {
+	item string
+	step status.Step
+}
+
+// everyStep is each step and substep with its item, as status.Layout names it.
+func everyStep(s status.Status) []stepWithItem {
+	var steps []stepWithItem
 	for _, step := range s.Steps {
-		steps = append(steps, step)
-		steps = append(steps, step.Substeps...)
+		steps = append(steps, stepWithItem{step.Text, step})
+		for _, substep := range step.Substeps {
+			steps = append(steps, stepWithItem{status.StepItem(substep.Text, step.Subagent), substep})
+		}
 	}
 	return steps
 }
 
-// StepTimes holds when the viewer first saw each step current and finished, by its text, since the
+// StepTimes holds when the viewer first saw each step current and finished, by its item, since the
 // status file keeps no times. Kept in <session id>.times, so a reopened pane still knows them.
 type StepTimes struct {
 	file     string
@@ -69,16 +77,17 @@ func unixSeconds(t time.Time) float64 { return float64(t.UnixNano()) / 1e9 }
 
 func (t *StepTimes) Record(s status.Status, now time.Time) {
 	started, finished := maps.Clone(t.Started), maps.Clone(t.Finished)
-	for _, step := range everyStep(s) {
-		if _, seen := t.Started[step.Text]; step.IsCurrent() && !seen {
-			t.Started[step.Text] = unixSeconds(now)
+	for _, each := range everyStep(s) {
+		item, step := each.item, each.step
+		if _, seen := t.Started[item]; step.IsCurrent() && !seen {
+			t.Started[item] = unixSeconds(now)
 		}
 		if step.State == "x" {
-			if _, seen := t.Finished[step.Text]; !seen {
-				t.Finished[step.Text] = unixSeconds(now)
+			if _, seen := t.Finished[item]; !seen {
+				t.Finished[item] = unixSeconds(now)
 			}
 		} else {
-			delete(t.Finished, step.Text)
+			delete(t.Finished, item)
 		}
 	}
 	if !maps.Equal(started, t.Started) || !maps.Equal(finished, t.Finished) {
@@ -87,21 +96,22 @@ func (t *StepTimes) Record(s status.Status, now time.Time) {
 	}
 }
 
-// Durations are how long each step took, or has run so far, by its text; none for a step never seen current.
+// Durations are how long each step took, or has run so far, by its item; none for a step never seen current.
 func (t *StepTimes) Durations(s status.Status, now time.Time) map[string]string {
 	found := map[string]string{}
-	for _, step := range everyStep(s) {
-		start, ok := t.Started[step.Text]
+	for _, each := range everyStep(s) {
+		item, step := each.item, each.step
+		start, ok := t.Started[item]
 		if !ok {
 			continue
 		}
 		switch {
 		case step.State == "x":
-			if end, ok := t.Finished[step.Text]; ok {
-				found[step.Text] = FormatDuration(end - start)
+			if end, ok := t.Finished[item]; ok {
+				found[item] = FormatDuration(end - start)
 			}
 		case step.IsCurrent():
-			found[step.Text] = FormatDuration(unixSeconds(now) - start)
+			found[item] = FormatDuration(unixSeconds(now) - start)
 		}
 	}
 	return found

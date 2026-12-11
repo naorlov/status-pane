@@ -726,7 +726,7 @@ func (m *Model) render() {
 	// a request naming no item shown goes under the text, above the input line.
 	shownItems := map[string]bool{}
 	for _, item := range f.numberedItems {
-		shownItems[item] = true
+		shownItems[status.ItemText(item)] = true
 	}
 	// A comment on a long plan line names it by its short quote.
 	for _, quote := range m.line.ShortQuotes {

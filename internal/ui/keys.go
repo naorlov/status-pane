@@ -322,8 +322,8 @@ func (m *Model) press(key Key) {
 	case f.selecting && len(f.render.Selectable) > 0 && m.line.Draft == "" && key.Is("right") && strings.HasPrefix(m.selectedKey, status.FoldSelectionKey("")):
 		m.selectedKey = strings.TrimPrefix(m.selectedKey, status.FoldSelectionKey(""))
 		m.openedFolds[m.selectedKey] = true
-	case f.selecting && len(f.render.Selectable) > 0 && m.line.Draft == "" && key.Is("left") && m.openedFolds[f.render.FoldKeyByLine[status.Marks["x"]+" "+m.selectedKey]]:
-		fold := f.render.FoldKeyByLine[status.Marks["x"]+" "+m.selectedKey]
+	case f.selecting && len(f.render.Selectable) > 0 && m.line.Draft == "" && key.Is("left") && m.openedFolds[f.render.FoldKeyByLine[status.Marks["x"]+" "+status.ItemText(m.selectedKey)]]:
+		fold := f.render.FoldKeyByLine[status.Marks["x"]+" "+status.ItemText(m.selectedKey)]
 		delete(m.openedFolds, fold)
 		m.selectedKey = status.FoldSelectionKey(fold)
 	case f.selecting && len(f.render.Selectable) > 0 && strings.TrimSpace(m.line.Draft) == "" && key.IsEnter() && slices.Contains(f.numberedItems, m.selectedKey):

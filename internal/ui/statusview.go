@@ -92,6 +92,8 @@ func RenderStatus(s status.Status, options StatusRenderOptions) RenderedStatus {
 		picked[question] = option.Option
 	}
 	render := RenderedStatus{FoldKeyByLine: map[string]string{}, SelectableByLine: map[int]string{}}
+	// A request quotes an item's text alone, so it goes under the first line that says it.
+	requestsDrawn := map[string]bool{}
 	addItem := func(text string, attr Attr, item, marginNote string) {
 		render.NumberedItems = append(render.NumberedItems, item)
 		render.Selectable = append(render.Selectable, item)
@@ -106,8 +108,11 @@ func RenderStatus(s status.Status, options StatusRenderOptions) RenderedStatus {
 		render.Rows = append(render.Rows, Row{Text: text, Attr: attr, Label: label, MarginNote: marginNote})
 		// Three columns in, where an item's options or substeps would start.
 		indent := strings.Repeat(" ", indentWidth(text)+3)
-		for _, request := range options.RequestLinesByItem[item] {
-			render.Rows = append(render.Rows, request.Rows(indent)...)
+		if itemText := status.ItemText(item); !requestsDrawn[itemText] {
+			requestsDrawn[itemText] = true
+			for _, request := range options.RequestLinesByItem[itemText] {
+				render.Rows = append(render.Rows, request.Rows(indent)...)
+			}
 		}
 		if item == options.Selected {
 			render.Rows = append(render.Rows, Row{Label: CommentDraftLabel, MarginNote: indent})

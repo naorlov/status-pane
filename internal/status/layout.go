@@ -28,7 +28,8 @@ type Line struct {
 	Kind LineKind
 	// As drawn: its indent, its mark and its text.
 	Text string
-	// What an @N of it names, and what selects it; empty for a line that is no item.
+	// What an @N of it names, and what selects it; empty for a line that is no item. A subagent's
+	// step's is StepItem's, so it isn't taken for a step of the same text elsewhere.
 	Item string
 	// Of a fold line, and of each step of an opened fold: what opens or folds it.
 	FoldKey    string
@@ -56,6 +57,21 @@ type LayoutOptions struct {
 }
 
 const foldSelectionPrefix = "\x00fold:"
+
+// StepItem is the item of a step with text: the text itself for the session's own step, and for a
+// subagent's the text and, after a NUL, the subagent's name.
+func StepItem(text, subagent string) string {
+	if subagent == "" {
+		return text
+	}
+	return text + "\x00" + subagent
+}
+
+// ItemText is what an item says: its text without the subagent's name StepItem adds.
+func ItemText(item string) string {
+	text, _, _ := strings.Cut(item, "\x00")
+	return text
+}
 
 // FoldSelectionKey is what selects a fold line: it is no item, so @N never names it.
 func FoldSelectionKey(foldKey string) string { return foldSelectionPrefix + foldKey }
@@ -104,8 +120,8 @@ func Layout(s Status, options LayoutOptions) []Line {
 		}
 	}
 	// A nil contradicted lays steps out as substeps: plain, none showing substeps of its own.
-	var addSteps func(steps []Step, indent string, shortestFoldedRun int, contradicted func(Step) bool)
-	addSteps = func(steps []Step, indent string, shortestFoldedRun int, contradicted func(Step) bool) {
+	var addSteps func(steps []Step, indent string, shortestFoldedRun int, contradicted func(Step) bool, subagent string)
+	addSteps = func(steps []Step, indent string, shortestFoldedRun int, contradicted func(Step) bool, subagent string) {
 		for index := 0; index < len(steps); index++ {
 			run := 0
 			for run < len(steps)-index && steps[index+run].State == "x" {
@@ -113,11 +129,11 @@ func Layout(s Status, options LayoutOptions) []Line {
 			}
 			if run >= shortestFoldedRun {
 				folded := steps[index : index+run-1]
-				key := folded[0].Text
+				key := StepItem(folded[0].Text, subagent)
 				if options.OpenedFolds[key] {
 					// An opened fold has no line of its own; a click on any of its steps folds it again.
 					for i, step := range folded {
-						line := stepLine(step, indent, false)
+						line := stepLine(step, indent, false, subagent)
 						line.FoldKey = key
 						if i == 0 {
 							line.MarginNote = "▼"
@@ -140,29 +156,29 @@ func Layout(s Status, options LayoutOptions) []Line {
 			}
 			step := steps[index]
 			if contradicted == nil {
-				lines = append(lines, stepLine(step, indent, false))
+				lines = append(lines, stepLine(step, indent, false, subagent))
 				continue
 			}
-			lines = append(lines, stepLine(step, indent, contradicted(step)))
+			lines = append(lines, stepLine(step, indent, contradicted(step), subagent))
 			if step.IsHandedOver() && step.State != "x" {
 				lines = append(lines, Line{Kind: SubagentLine, Text: indent + "   " + step.Subagent, Subagent: step.Subagent, SubagentFileMtime: step.SubagentFileMtime})
 			}
 			switch {
 			case step.IsCurrent() && step.IsHandedOver():
-				addSteps(step.Substeps, indent+"   ", 3, contradictionCheckFor(step.Substeps))
+				addSteps(step.Substeps, indent+"   ", 3, contradictionCheckFor(step.Substeps), step.Subagent)
 			case step.IsCurrent():
-				addSteps(step.Substeps, indent+"   ", 3, nil)
+				addSteps(step.Substeps, indent+"   ", 3, nil, subagent)
 			}
 		}
 	}
-	addSteps(s.Steps, "", 2, contradictionCheckFor(s.Steps))
+	addSteps(s.Steps, "", 2, contradictionCheckFor(s.Steps), "")
 	return lines
 }
 
-func stepLine(step Step, indent string, contradicted bool) Line {
+func stepLine(step Step, indent string, contradicted bool, subagent string) Line {
 	mark := Marks[step.State]
 	if contradicted {
 		mark = "!"
 	}
-	return Line{Kind: StepLine, Text: indent + mark + " " + step.Text, Item: step.Text, State: step.State, Contradicted: contradicted}
+	return Line{Kind: StepLine, Text: indent + mark + " " + step.Text, Item: StepItem(step.Text, subagent), State: step.State, Contradicted: contradicted}
 }

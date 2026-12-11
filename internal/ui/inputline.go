@@ -14,6 +14,7 @@ import (
 
 	"pitwall/internal/rounds"
 	"pitwall/internal/state"
+	"pitwall/internal/status"
 )
 
 // Key is a key pressed: text typed, or a key such as "enter", "up" or "ctrl+a", as Bubble Tea names it.
@@ -252,7 +253,7 @@ func (l *InputLine) UnqueueLastRequest(numberedItems []string) bool {
 			full = quoted
 		}
 		for i, item := range numberedItems {
-			if item == full {
+			if status.ItemText(item) == full {
 				return "@" + strconv.Itoa(i+1)
 			}
 		}
