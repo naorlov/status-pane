@@ -935,18 +935,19 @@ func (m *Model) render() {
 		footer += " · not updating while the input has @"
 	case f.document != nil || m.status != nil:
 		keys := strings.Join(append(m.footerKeys(&f), "/ more"), " · ")
-		lastSync, failed := "", false
+		var before, after []string
+		note := func(words string, failed bool) {
+			if failed {
+				before = append(before, words)
+			} else if words != "" {
+				after = append(after, words)
+			}
+		}
 		if tab == "Later" {
-			lastSync, failed = m.lastSyncWords()
+			note(m.lastSyncWords())
 		}
-		switch {
-		case failed:
-			footer += " · " + lastSync + " · " + keys
-		case lastSync != "":
-			footer += " · " + keys + " · " + lastSync
-		default:
-			footer += " · " + keys
-		}
+		note(m.updateWords())
+		footer += " · " + strings.Join(slices.Concat(before, []string{keys}, after), " · ")
 	}
 	bottom = append(bottom, BottomRow{"  " + strings.TrimPrefix(footer, " · "), Dim, ""})
 

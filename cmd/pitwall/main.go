@@ -3,6 +3,7 @@ package main
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,6 +25,7 @@ import (
 	"pitwall/internal/later"
 	"pitwall/internal/plans"
 	"pitwall/internal/projects"
+	"pitwall/internal/selfupdate"
 	"pitwall/internal/state"
 	"pitwall/internal/statesync"
 	"pitwall/internal/status"
@@ -58,7 +60,7 @@ follows the session whose status was written last.
                 or the one named
   sessions      print the working directory's past sessions, newest first, to resume: tab-separated,
                 or in columns on a terminal; --all adds those whose agent's record isn't here
-  update        pull the clone and install again; open panes take the new code with /dev-update
+  update        pull the clone and install again; open panes take the new code with /update
   gate          the Stop, PreToolUse and PostToolUse hook
   start         the SessionStart hook
   inbox-wait    wait for requests queued in the pane, and print them
@@ -247,16 +249,18 @@ func view(sessionID, agent, resumeSessionID string) int {
 	signal.Notify(signals, syscall.SIGUSR1)
 	go func() {
 		for range signals {
-			program.Send(ui.DevUpdateMsg{})
+			program.Send(ui.RebuildMsg{})
 		}
 	}()
+	// Recorded only once SIGUSR1 is handled, which would otherwise end the pane.
+	defer selfupdate.RecordPane(ui.CloneDir())()
 	// A terminal that hung up fails the last write, and has nobody left to tell.
 	if _, err := program.Run(); err != nil && !ui.TerminalHungUp() {
 		fmt.Fprintln(os.Stderr, "pitwall:", err)
 		return 1
 	}
 	if err := model.RestartIfReloadRequested(); err != nil {
-		fmt.Fprintln(os.Stderr, "pitwall: /dev-update:", err)
+		fmt.Fprintln(os.Stderr, "pitwall: restart:", err)
 		return 1
 	}
 	return 0
@@ -269,13 +273,15 @@ func update() int {
 		fmt.Fprintln(os.Stderr, "pitwall update: this binary was not built in a clone of pitwall")
 		return 1
 	}
-	install := exec.Command("sh", filepath.Join(clone, "install.sh"))
-	install.Env = append(os.Environ(), "PITWALL_CLONE_DIR="+clone)
-	install.Stdin, install.Stdout, install.Stderr = os.Stdin, os.Stdout, os.Stderr
-	if err := install.Run(); err != nil {
-		return install.ProcessState.ExitCode()
+	if err := selfupdate.Install(clone, os.Stdin, os.Stdout, os.Stderr); err != nil {
+		var exitError *exec.ExitError
+		if errors.As(err, &exitError) {
+			return exitError.ExitCode()
+		}
+		fmt.Fprintln(os.Stderr, "pitwall update:", err)
+		return 1
 	}
-	fmt.Println("Panes already open run the new code after /dev-update.")
+	fmt.Println("Panes already open run the new code after /update.")
 	return 0
 }
 

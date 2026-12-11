@@ -42,7 +42,7 @@ class Pane:
         # Commands in the test's $HOME/bin, such as a fake osascript, come before the real ones.
         # PITWALL_NOTIFY=off keeps the tests' questions and plans from reaching the real notification centre.
         program = shlex.quote(str(viewer or pitwall_binary()))
-        command = f"env -u XDG_STATE_HOME HOME={shlex.quote(str(home))} PATH={shlex.quote(str(home / 'bin'))}:\"$PATH\" TERM=xterm-256color PITWALL_NOTIFY=off {extra_env} {program} {session}"
+        command = f"env -u XDG_STATE_HOME HOME={shlex.quote(str(home))} XDG_RUNTIME_DIR={shlex.quote(str(home / 'run'))} PATH={shlex.quote(str(home / 'bin'))}:\"$PATH\" TERM=xterm-256color PITWALL_NOTIFY=off {extra_env} {program} {session}"
         self.tmux("new-session", "-d", "-x", str(WIDTH), "-y", str(HEIGHT), command)
         self.wait_for(lambda text: "updated" in text)
 
@@ -353,7 +353,7 @@ def copy_go_module_into(clone: Path) -> Path:
     return clone
 
 
-def test_dev_update_builds_the_viewer_again_and_restarts_it_keeping_what_it_showed(tmp_path: Path, home: Path) -> None:
+def test_update_builds_the_viewer_again_and_restarts_it_keeping_what_it_showed(tmp_path: Path, home: Path) -> None:
     clone = copy_go_module_into(tmp_path / "clone")
     go = go_environment()
     subprocess.run(["go", "build", "-o", "build/pitwall", "./cmd/pitwall"], cwd=clone, env={**os.environ, **go}, check=True)
@@ -369,12 +369,12 @@ def test_dev_update_builds_the_viewer_again_and_restarts_it_keeping_what_it_show
         time.sleep(1)
         assert "Under review · Plan" in pane.text()
         labels.write_text(code + "\nundefined_name\n")
-        pane.type("/dev-update")
+        pane.type("/update")
         pane.press("Enter")
         pane.wait_for(lambda text: "fails to build" in text and "syntax error" in text, seconds=60)
         pane.press("Escape")
         labels.write_text(code.replace('"Under review"', '"In review"'))
-        pane.type("/dev-update")
+        pane.type("/update")
         pane.press("Enter")
         pane.wait_for(lambda text: "In review · Plan" in text, seconds=60)
         pane.type("x")
@@ -385,7 +385,7 @@ def test_dev_update_builds_the_viewer_again_and_restarts_it_keeping_what_it_show
         pane.close()
 
 
-def test_sigusr1_builds_the_viewer_again_and_restarts_it_as_dev_update_does(tmp_path: Path, home: Path) -> None:
+def test_sigusr1_builds_the_viewer_again_and_restarts_it_as_update_does(tmp_path: Path, home: Path) -> None:
     clone = copy_go_module_into(tmp_path / "clone")
     go = go_environment()
     subprocess.run(["go", "build", "-o", "build/pitwall", "./cmd/pitwall"], cwd=clone, env={**os.environ, **go}, check=True)
@@ -400,6 +400,31 @@ def test_sigusr1_builds_the_viewer_again_and_restarts_it_as_dev_update_does(tmp_
         pane.wait_for(lambda text: "In review · Plan" in text, seconds=60)
     finally:
         pane.close()
+
+
+def test_update_restarts_the_other_panes_running_from_the_same_clone(tmp_path: Path, home: Path) -> None:
+    clone = copy_go_module_into(tmp_path / "clone")
+    go = go_environment()
+    subprocess.run(["go", "build", "-o", "build/pitwall", "./cmd/pitwall"], cwd=clone, env={**os.environ, **go}, check=True)
+    labels = clone / "internal" / "plans" / "files.go"
+    write_steps(home, 2)
+    extra_env = "REX_BLOCK= " + " ".join(f"{name}={shlex.quote(value)}" for name, value in go.items() if name != "PATH")
+    first = Pane(home, viewer=clone / "build" / "pitwall", extra_env=extra_env)
+    try:
+        second = Pane(home, viewer=clone / "build" / "pitwall", extra_env=extra_env)
+        status_file(home).with_suffix(".plan").write_text(PLAN)
+        try:
+            first.wait_for(lambda text: "Under review · Plan" in text)
+            second.wait_for(lambda text: "Under review · Plan" in text)
+            labels.write_text(labels.read_text().replace('"Under review"', '"In review"'))
+            first.type("/update")
+            first.press("Enter")
+            second.wait_for(lambda text: "In review · Plan" in text, seconds=60)
+            first.wait_for(lambda text: "In review · Plan" in text, seconds=60)
+        finally:
+            second.close()
+    finally:
+        first.close()
 
 
 def test_update_pulls_the_clone_the_binary_was_built_in_and_installs_it(tmp_path: Path) -> None:

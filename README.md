@@ -34,7 +34,7 @@ without reinstalling, and installs the `pitwall-inbox` and `pitwall-request-view
 the clone and skips what's already in place. The `## Live session status` section an earlier
 install copied into `~/.claude/CLAUDE.md` is left alone; delete it and rerun to get the import.
 `pitwall update` does the same from the clone the binary was built in; panes already open pick up
-the new code with `/dev-update`. The pane and the agent keep their files in
+the new code with `/update` (see [Updating pitwall](#updating-pitwall)). The pane and the agent keep their files in
 `~/.local/state/pitwall`, or in `$XDG_STATE_HOME/pitwall` when that is set: a folder per project,
 named from the repo's `origin` (`github.com-team-app`) or its path under the home (`home-Work-notes`),
 holding the project's plans, artifacts and Later list, and a folder per session in it, holding the
@@ -147,7 +147,7 @@ last worked in; `/cd <dir>` and `/rename <name>` type Claude Code's own `/cd` an
 The pane types each request into Claude's own input, as one pasted message, rather than leaving it
 in the inbox for the plugin or `pitwall inbox-wait`: Claude Code queues a message typed while it
 works, so nothing waits for its turn to end. Requests wait while Claude waits for a key or has the
-keys after Ctrl+K. `/dev-update` hands the same Claude to the restarted pane; its screen comes back
+keys after Ctrl+K. `/update` hands the same Claude to the restarted pane; its screen comes back
 as Claude draws it again.
 
 ## Selecting items in the status
@@ -172,12 +172,24 @@ plan or a diff. Esc steps back one thing at a time: a box, then the line being t
 commit, then to the status. The footer shows at most four keys that do something right then, and `/`
 for the rest.
 
-## Reloading the pane's code
+## Updating pitwall
 
-`/dev-update` builds `pitwall` again in the clone it was built in and restarts the pane on it,
-keeping the view, the selection, folds and the line being typed. Code that fails to build leaves
-the pane running and shows the error. `SIGUSR1` does the same, so a script can reload every open
-pane.
+A pane whose binary was built in a clone of pitwall fetches that clone's upstream a minute after it
+starts and every six hours after, and the footer then says what's new: `pitwall: 3 new commits ·
+/update`. A clone with changes not committed, or commits of its own, as a checkout you work in, gets
+`pitwall: 3 new commits upstream` instead, since a pull would fail or get in your way. A pane still
+on older code than its clone has, as after `pitwall update` in a shell, says `pitwall: clone has newer code ·
+/update`. `"update_check": false` in the state dir's `settings.json` stops the checks.
+
+`/update` pulls the clone and installs it again, as `pitwall update` does, when the clone is behind
+its upstream with nothing of yours in it; otherwise it builds `pitwall` again from the clone as it
+is. Then it restarts the other panes running from the same clone, one at a time, and this one, each
+keeping the view, the selection, folds and the line being typed. Code that fails to build leaves the
+pane running and shows the error; an install that fails says why in the footer, with what
+`install.sh` printed in `update.log` in the session's folder. A pane that hasn't come back within a
+minute is left as it is, and the footer names it. Each pane notes itself in `panes/<pid>` under
+`$XDG_RUNTIME_DIR/pitwall` (or `pitwall-<uid>` in the temp dir) while it runs, which is how
+`/update` finds the others. `SIGUSR1` restarts one pane on a build of its clone as it is.
 
 ## Centred scrolling
 
@@ -600,7 +612,7 @@ go test ./...
 
 `tests/test_viewer.py` runs the viewer inside tmux as an `xterm-256color` terminal, for what only a
 real terminal shows: the wheel and drags as it reports them, the cursor, the window title,
-hyperlinks, an exit when the terminal closes, rebuilds on `/dev-update` and SIGUSR1, and the commands
+hyperlinks, an exit when the terminal closes, rebuilds on `/update` and SIGUSR1, and the commands
 the viewer runs, such as `osascript` and the clipboard tools. `tests/test_gate.py` tests the hooks.
 They build the binary with Go and need tmux, and spread over one worker per core they take about ten
 seconds. Run them once a feature is done, before its last commit:

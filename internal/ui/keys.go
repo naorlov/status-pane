@@ -625,9 +625,10 @@ func (m *Model) run(command string) {
 		m.line.Draft, m.line.Cursor = "", 0
 		m.line.UnqueueLastRequest(f.numberedItems)
 		return
-	case "/dev-update":
+	case "/update":
 		m.line.Clear()
-		m.pendingBuild = true
+		m.panesNotRestartedNote = ""
+		m.pendingUpdate = true
 		return
 	case "/select":
 		m.selectingIn[m.tab] = !f.selecting

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,11 +12,12 @@ import (
 
 	"pitwall/internal/changes"
 	"pitwall/internal/plans"
+	"pitwall/internal/selfupdate"
 
 	tea "charm.land/bubbletea/v2"
 )
 
-// reloadState is what the pane shows, kept across /dev-update, which restarts it on its current code.
+// reloadState is what the pane shows, kept across /update and SIGUSR1, which restart it on new code.
 type reloadState struct {
 	Tab                string            `json:"tab"`
 	Scroll             int               `json:"scroll"`
@@ -34,14 +34,15 @@ type reloadState struct {
 	FoldedInFileList   []changes.FileKey `json:"folded_in_file_list"`
 	SplitView          map[string]bool   `json:"split_view"`
 	// PlanWasUnderReview alone comes from an older pane, which knew only the older single-plan file `<session id>.plan`.
-	PlansWereUnderReview []string `json:"plans_were_under_review"`
+	PlansWereUnderReview  []string `json:"plans_were_under_review"`
+	PanesNotRestartedNote string   `json:"panes_not_restarted_note"`
 }
 
 const reloadStateVariable = "PITWALL_RELOAD_STATE"
 
 // reload quits, for the binary to start again in its place, with what the pane shows in the environment.
 func (m *Model) reload() {
-	saved := reloadState{m.tab, m.scroll, m.selectingIn, m.selectedKey, m.centredScrolling, m.notifyLevel, m.reviewInStatus, nil, len(m.plansWereUnderReview) > 0, m.selected, nil, m.chosenPlan, slices.Collect(maps.Keys(m.foldedInFileList)), m.splitView, m.plansWereUnderReview}
+	saved := reloadState{m.tab, m.scroll, m.selectingIn, m.selectedKey, m.centredScrolling, m.notifyLevel, m.reviewInStatus, nil, len(m.plansWereUnderReview) > 0, m.selected, nil, m.chosenPlan, slices.Collect(maps.Keys(m.foldedInFileList)), m.splitView, m.plansWereUnderReview, m.panesNotRestartedNote}
 	for fold := range m.openedFolds {
 		saved.OpenedFolds = append(saved.OpenedFolds, fold)
 	}
@@ -78,14 +79,14 @@ func (m *Model) restore() {
 	for _, folder := range saved.FoldedInFileList {
 		m.foldedInFileList[folder] = true
 	}
-	m.selected, m.chosenPlan = saved.Selected, saved.ChosenPlan
+	m.selected, m.chosenPlan, m.panesNotRestartedNote = saved.Selected, saved.ChosenPlan, saved.PanesNotRestartedNote
 	if indexOf(Tabs, m.tab) < 0 {
 		m.tab = "Status"
 	}
 	m.scrollToSelection = true
 }
 
-// RestartIfReloadRequested starts the binary again in this process, as /dev-update asked, once the program has given back the terminal.
+// RestartIfReloadRequested starts the binary again in this process, as /update or SIGUSR1 asked, once the program has given back the terminal.
 func (m *Model) RestartIfReloadRequested() error {
 	if m.reloadStateJSON == "" {
 		return nil
@@ -109,8 +110,8 @@ func (m *Model) RestartIfReloadRequested() error {
 // already open to hand theirs over.
 const HandedOverAgentVariable = "PITWALL_HANDED_OVER_CLAUDE"
 
-// DevUpdateMsg asks the pane to build its code again and restart on it, as /dev-update does.
-type DevUpdateMsg struct{}
+// RebuildMsg asks the pane to build its code again and restart on it, as SIGUSR1 does.
+type RebuildMsg struct{}
 
 // builtMsg is how building the pane's code again went: the build's last lines when it failed.
 type builtMsg struct{ errorLines []string }
@@ -135,9 +136,7 @@ func rebuild() tea.Msg {
 	if clone == "" {
 		return builtMsg{}
 	}
-	build := exec.Command("go", "build", "-o", "build/pitwall", "./cmd/pitwall")
-	build.Dir = clone
-	output, err := build.CombinedOutput()
+	output, err := selfupdate.Build(clone)
 	if err == nil {
 		return builtMsg{}
 	}

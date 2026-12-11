@@ -610,7 +610,7 @@ func TestTheCommandMenuFitsAPaneTooShortForAllItsCommands(t *testing.T) {
 		return strings.Contains(text, "/new-plan") && !strings.Contains(text, "/shortcuts")
 	})
 	p.Press(slices.Repeat([]string{"Down"}, 20)...)
-	p.WaitFor(contains("❯ /dev-update        Restart the pane"))
+	p.WaitFor(contains("❯ /update            Update pitwall"))
 }
 
 func TestThePlanIsWrappedAgainWhenItsTextOrThePanesWidthChanges(t *testing.T) {

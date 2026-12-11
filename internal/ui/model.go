@@ -108,9 +108,16 @@ type Model struct {
 	// The clock the pane goes by, time.Now but in tests, which move it on.
 	now      func() time.Time
 	quitting bool
-	// /dev-update asked for the binary to be built again, which runs once the frame is drawn.
+	// /update or SIGUSR1 asked for the binary to be built again, which runs once the frame is drawn.
 	pendingBuild bool
-	// What the pane shows, for the binary started again in its place by /dev-update.
+	// /update asked for pitwall to be updated, which starts once the frame is drawn.
+	pendingUpdate bool
+	update        updateState
+	// updateCheckOn is whether the pane looks for new commits of pitwall, as settings.json says.
+	updateCheckOn bool
+	// panesNotRestartedNote names the panes the last /update couldn't restart.
+	panesNotRestartedNote string
+	// What the pane shows, for the binary started again in its place by /update.
 	reloadStateJSON string
 	// The plans under review last frame, for a plan the agent has just written to be shown.
 	plansWereUnderReview []string
@@ -240,6 +247,7 @@ func newModel(path string, agent agents.Process) *Model {
 	if indexOf(NotifyLevels, notifyLevel) < 0 {
 		notifyLevel = "questions"
 	}
+	saved := readSettings(defaultSettingsPath())
 	m := &Model{
 		agent:                    agent,
 		width:                    80,
@@ -260,7 +268,9 @@ func newModel(path string, agent agents.Process) *Model {
 		reviewInStatus:           os.Getenv("PITWALL_REVIEW_IN_STATUS") == "on",
 		notifyLevel:              notifyLevel,
 		tab:                      "Status",
-		splitView:                readSettings(defaultSettingsPath()).SplitView,
+		splitView:                saved.SplitView,
+		updateCheckOn:            saved.UpdateCheck == nil || *saved.UpdateCheck,
+		update:                   newUpdateState(CloneDir()),
 		settingsFile:             defaultSettingsPath(),
 		opener:                   linkOpener(),
 		now:                      time.Now,
@@ -289,7 +299,7 @@ func (m *Model) openSession(path string) {
 
 func (m *Model) Init() tea.Cmd {
 	m.render()
-	return tick()
+	return tea.Batch(tick(), m.scheduleUpdateCheck(firstUpdateCheckDelay))
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -347,9 +357,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.scrollFramePending = false
 	case tea.MouseMsg:
 		m.mouse(msg)
-	case DevUpdateMsg:
+	case RebuildMsg:
 		m.pendingBuild = true
+	case updateCheckDueMsg, updateCheckedMsg, updateFailedMsg, updatedMsg:
+		if cmd := m.handleUpdateMsg(msg); cmd != nil {
+			m.render()
+			return m, cmd
+		}
 	case builtMsg:
+		m.update.running = false
 		if msg.errorLines == nil {
 			m.reload()
 		} else {
@@ -361,6 +377,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	m.render()
 	var build tea.Cmd
+	if m.pendingUpdate {
+		m.pendingUpdate, build = false, m.startUpdate()
+	}
 	if m.pendingBuild {
 		m.pendingBuild, build = false, rebuild
 	}

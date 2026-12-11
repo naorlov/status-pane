@@ -11,6 +11,8 @@ import (
 // settings are the choices every pane shares, kept across restarts.
 type settings struct {
 	SplitView map[string]bool `json:"split_view"`
+	// UpdateCheck false stops panes looking for new commits of pitwall.
+	UpdateCheck *bool `json:"update_check,omitempty"`
 }
 
 // defaultSettingsPath is settings.json, shared with the other machines the state dir syncs with,

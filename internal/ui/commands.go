@@ -154,7 +154,7 @@ func SlashCommands(c CommandContext) []Command {
 		}
 	}
 	return append(found, pause, Command{"/history", "Pick one of the last requests to send again"}, Command{"/help", "What the pane does"},
-		Command{"/shortcuts", "The keys"}, Command{"/dev-update", "Restart the pane on its current code, keeping what it shows"})
+		Command{"/shortcuts", "The keys"}, Command{"/update", "Update pitwall and restart its panes on the new code, keeping what they show"})
 }
 
 // PauseRows is the line above the status or plan while the agent is pausing or paused; none otherwise.
