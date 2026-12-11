@@ -47,6 +47,9 @@ type Row struct {
 	// CentredWidth is the columns a table's or a code block's row takes, which a wide pane centres apart from
 	// the text's column.
 	CentredWidth int
+	// CodeWithoutBoxDrawing marks a code block's row with no box characters in its block, which a wide
+	// pane indents from the text's column rather than centres, while its block fits that column.
+	CodeWithoutBoxDrawing bool
 }
 
 var spanMarksRemover = strings.NewReplacer(ChangedSpanStart, "", ChangedSpanEnd, "")
@@ -239,7 +242,7 @@ func Wrapped(lines []Row, width int, sources *[]int) []Row {
 				first.Text, first.Links, first.Colours, first.PrewrappedRows, first.PrewrappedLinks = part, links[0], rowColours, nil, nil
 				rows = append(rows, first)
 			} else {
-				rows = append(rows, Row{Text: part, Attr: line.Attr, Links: links[i], Colours: rowColours, ChangeBar: line.ChangeBar, IsOldText: line.IsOldText, CentredWidth: line.CentredWidth})
+				rows = append(rows, Row{Text: part, Attr: line.Attr, Links: links[i], Colours: rowColours, ChangeBar: line.ChangeBar, IsOldText: line.IsOldText, CentredWidth: line.CentredWidth, CodeWithoutBoxDrawing: line.CodeWithoutBoxDrawing})
 			}
 			if sources != nil {
 				*sources = append(*sources, index)

@@ -203,3 +203,23 @@ func TestOnAWidePaneTheChangeBarOfACentredBlockKeepsToTheReadingColumn(t *testin
 		t.Fatalf("a block wider than the reading column has its bar at byte %d, its text at byte %d: %q", bar, textStart, wideBlockLine)
 	}
 }
+
+var codeBlocksPlan = "# Code\n\nThe paragraph's text.\n\n" +
+	"```python\ndef short():\n    pass\n```\n\n" +
+	"```python\ndef a_longer_function_name(with_arguments, and_more_of_them):\n    pass\n```\n\n" +
+	"```go\nfunc readsTheWholeLine() { return \"" + strings.Repeat("a long string literal ", 6) + "\" }\n```\n\n" +
+	"After the code.\n"
+
+func TestOnAWidePaneACodeBlockThatFitsTheColumnIsIndentedFromTheTextAndAWiderOneIsCentred(t *testing.T) {
+	p, rows := widePaneShowing(t, 220, codeBlocksPlan, "After the code")
+	textStart, _ := firstAndLastColumn(rows[yOfRowWith(t, rows, "The paragraph's text.")])
+	for _, line := range []string{"def short", "def a_longer_function_name"} {
+		if x, _ := firstAndLastColumn(rows[yOfRowWith(t, rows, line)]); x != textStart+CodeBlockIndent {
+			t.Fatalf("%q starts at %d, not %d right of the text at %d:\n%s", line, x, CodeBlockIndent, textStart, p.Text())
+		}
+	}
+	first, last := firstAndLastColumn(rows[yOfRowWith(t, rows, "func readsTheWholeLine")])
+	if first >= textStart || (first+last)/2 < textMiddle(220)-1 || (first+last)/2 > textMiddle(220)+1 {
+		t.Fatalf("the code line wider than the column spans %d to %d, not centred on %d:\n%s", first, last, textMiddle(220), p.Text())
+	}
+}

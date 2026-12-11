@@ -194,19 +194,23 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 	}
 	// A code block is laid out whole, as wide as its widest line, so that a wide pane centres it as one.
 	codeBlockWidths := map[int]int{}
+	// A box drawing, such as a table made of box characters, stays centred; other code keeps to the text.
+	boxDrawingBlocks := map[int]bool{}
 	for start := 0; !options.IsDiff && options.Width > 0 && start < len(lines); {
 		end := codeBlockEnd(lines, start)
 		if lines[start].InCode {
-			width := 0
+			width, hasBoxDrawing := 0, false
 			for index := start; index < end; index++ {
 				shown, _ := plans.StyleLine(lines[index].Text, true)
 				if code, highlighted := codeRows[index]; highlighted {
 					shown = code.text
 				}
 				width = max(width, DisplayWidth(shown))
+				hasBoxDrawing = hasBoxDrawing || strings.ContainsFunc(shown, isBoxDrawing)
 			}
 			for index := start; index < end; index++ {
 				codeBlockWidths[index] = min(width, options.Width-1)
+				boxDrawingBlocks[index] = hasBoxDrawing
 			}
 		}
 		start = end
@@ -355,7 +359,7 @@ func RenderPlan(text string, numberedItems []string, options PlanRenderOptions) 
 		if width, inBlock := codeBlockWidths[index]; inBlock {
 			// Wrapped to the whole text area, not the reading column, as a table is.
 			indent := strings.Repeat(" ", indentWidth(shown)+2)
-			row.CentredWidth = width
+			row.CentredWidth, row.CodeWithoutBoxDrawing = width, !boxDrawingBlocks[index]
 			row.PrewrappedRows = slices.Clone(wrappedLineCache.Get(wrappedLineKey{text: shown, indent: indent, width: options.Width}, wrapLine).parts)
 		}
 		if grid == nil && !line.InCode {
@@ -476,3 +480,5 @@ func planHeaderRows(planText string, underReview bool, requests []request, planI
 	}
 	return rows
 }
+
+func isBoxDrawing(r rune) bool { return r >= '─' && r <= '╿' }

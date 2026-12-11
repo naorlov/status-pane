@@ -12,6 +12,8 @@ const (
 	LabelGutterWidth = 4
 	// ChangedLineBar marks, in the gutter, a line of the plan changed since the version the user last read.
 	ChangedLineBar = "▎"
+	// CodeBlockIndent is how far right of the text's column a wide pane starts a code block that fits it.
+	CodeBlockIndent = 4
 	// Columns at the pane's right edge for a margin note, kept blank when there is none.
 	RightMarginWidth = 4
 	// An item's mark and the space after it.
@@ -265,7 +267,14 @@ func Draw(screen *Screen, body []Row, bottom []BottomRow, scroll int, headerRows
 		left := options.ListWidth + indent
 		right := left + LabelGutterWidth + textWidth
 		if row.CentredWidth > 0 && wide {
-			left, right = options.ListWidth+max(bodyWidth-LabelGutterWidth-1-row.CentredWidth, 0)/2, width-1
+			switch {
+			case row.CodeWithoutBoxDrawing && row.CentredWidth+CodeBlockIndent <= textWidth:
+				left, right = left+CodeBlockIndent, width-1
+			case row.CodeWithoutBoxDrawing && row.CentredWidth <= textWidth:
+				right = width - 1
+			default:
+				left, right = options.ListWidth+max(bodyWidth-LabelGutterWidth-1-row.CentredWidth, 0)/2, width-1
+			}
 		}
 		gutter := left + LabelGutterWidth
 		// The indent, and the mark of an underlined line, are drawn without the underline: under a
@@ -316,7 +325,8 @@ func Draw(screen *Screen, body []Row, bottom []BottomRow, scroll int, headerRows
 		if row.Label != "" {
 			screen.AddStr(y, left, rightJustify(row.Label, LabelGutterWidth-1), Pair(ItemNumberColor))
 		} else if row.ChangeBar {
-			// In the reading column's gutter beside a centred block too, unless the block starts left of it.
+			// The change bar stays in the reading column's gutter beside a centred block too, unless the
+			// block starts left of that gutter.
 			barLeft := min(options.ListWidth+indent, left)
 			screen.AddStr(y, barLeft, rightJustify(ChangedLineBar, LabelGutterWidth-1), Pair(AddedColor))
 		}
