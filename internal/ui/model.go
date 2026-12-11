@@ -4,6 +4,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -13,6 +14,7 @@ import (
 	"pitwall/internal/agents"
 	"pitwall/internal/changes"
 	"pitwall/internal/childterm"
+	"pitwall/internal/ratelimits"
 	"pitwall/internal/state"
 	"pitwall/internal/statesync"
 	"pitwall/internal/status"
@@ -162,6 +164,16 @@ type Model struct {
 	// as settingsFile keeps it; a tab without one leaves it to the width and PITWALL_DIFF.
 	splitView    map[string]bool
 	settingsFile string
+	// How the rate-limit windows are worded and where they show, as settingsFile keeps them.
+	usageView, usagePlace string
+	// Claude Code's rate limits as `pitwall statusline` last kept them for the session, and that file's mtime.
+	claudeRateLimits      ratelimits.Reading
+	claudeRateLimitsMtime time.Time
+	// FetchKimiRateLimits reads a Kimi session's rate limits from Kimi's API; nil leaves them unshown.
+	FetchKimiRateLimits func() (ratelimits.Reading, bool)
+	// The last of those fetched, set from the goroutine that fetched them, and when the last fetch began.
+	kimiRateLimits     atomic.Pointer[ratelimits.Reading]
+	kimiFetchStartedAt time.Time
 	// A line to select once the text it is in is drawn.
 	pendingSelectedLine string
 	// Whether the selected line, a section or hunk just moved to, goes to the top, so what is under it shows.
@@ -271,6 +283,8 @@ func newModel(path string, agent agents.Process) *Model {
 		splitView:                saved.SplitView,
 		updateCheckOn:            saved.UpdateCheck == nil || *saved.UpdateCheck,
 		update:                   newUpdateState(CloneDir()),
+		usageView:                saved.UsageView,
+		usagePlace:               saved.UsagePlace,
 		settingsFile:             defaultSettingsPath(),
 		opener:                   linkOpener(),
 		now:                      time.Now,
@@ -293,6 +307,7 @@ func (m *Model) openSession(path string) {
 	if m.tab != "Later" && m.tab != "Claude" {
 		m.tab = "Status"
 	}
+	m.claudeRateLimits, m.claudeRateLimitsMtime = ratelimits.Reading{}, time.Time{}
 	m.changes = changes.NewSession(m.sessionID(), isKimi, changes.DefaultDirs())
 	m.changes.Now = func() time.Time { return m.now() }
 }

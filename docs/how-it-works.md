@@ -38,6 +38,7 @@ them: `ProjectName()`, `FindCheckout()`, `SessionDir()`, which finds a session's
 | `<session>/history` | viewer | What you sent, as typed, for ↑/↓ |
 | `<session>/draft` | viewer | A half-typed line, saved on every key |
 | `<session>/images/N.png`, `<session>/pastes/N.txt` | viewer | Pasted images and long pastes; a request carries them |
+| `<session>/ratelimits.json` | `pitwall statusline` | Claude Code's rate limits as its status line was last given them, and when, for the pane |
 | `<session>/times` | viewer | When each step was first seen current and finished, for the durations in the right margin |
 | `<session>/plan.draft.<n>` | viewer | A draft for a plan, until `/ready` hands it over as the thoughts of a plan |
 | `<session>/replies.md` | the agent | Replies to questions asked in the pane, each a `## ` question line and the reply under it, newest last |
@@ -46,7 +47,7 @@ them: `ProjectName()`, `FindCheckout()`, `SessionDir()`, which finds a session's
 | `<session>/paused` | plugin or viewer | The pause took effect: the plugin renames `pause` to it as it ends the turn, the viewer when the turn ended without a tool call; `/resume` deletes it and queues a request to carry on |
 | `<session>/waiter.pid` | plugin or waiter | The pid of whatever delivers the inbox, so the hook knows something will |
 | `<session>/move-offer-answers`, `<session>/previous-project` | viewer, hook | The answers to the pane's offers to move the session into a repo's project, and the project a checkout's origin named before it changed |
-| `settings.json` | viewer | The choices every pane shares, such as where a tab shows its list; it syncs |
+| `settings.json` | viewer | The choices every pane shares, such as where a tab shows its list and how the rate limits show; it syncs |
 | `settings.local.json` | `pitwall sync settings off` | Those choices on a machine that keeps them to itself; it never syncs |
 | `.gitignore` | `pitwall sync` | What of the state dir syncs; everything else is ignored |
 | `.git/pitwall-last-sync.json` | `pitwall sync` | When the last sync succeeded, and when the last one failed and why, for the Later tab's footer |

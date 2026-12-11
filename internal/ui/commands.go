@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"pitwall/internal/ratelimits"
 	"pitwall/internal/replies"
 	"pitwall/internal/state"
 	"pitwall/internal/status"
@@ -19,8 +20,11 @@ type Command struct {
 
 var NotifyLevels = []string{"questions", "all", "off"}
 
-func nextNotifyLevel(level string) string {
-	return NotifyLevels[(indexOf(NotifyLevels, level)+1)%len(NotifyLevels)]
+func nextNotifyLevel(level string) string { return nextOf(NotifyLevels, level) }
+
+// nextOf is the choice after choice in choices, the first after the last or after one not there.
+func nextOf(choices []string, choice string) string {
+	return choices[(indexOf(choices, choice)+1)%len(choices)]
 }
 
 // CommandContext is what decides which slash commands apply now.
@@ -39,6 +43,8 @@ type CommandContext struct {
 	// Whether the artifact shown, as it is now, has lines changed since the user marked it reviewed.
 	ArtifactChangesToReview            bool
 	PauseState, NotifyLevel, AgentName string
+	// How the rate-limit windows are worded, and where they show.
+	UsageView, UsagePlace string
 	// A move is offered above the view.
 	Offer                  bool
 	NotDismissedReplyCount int
@@ -145,6 +151,10 @@ func SlashCommands(c CommandContext) []Command {
 	} else {
 		found = append(found, Command{"/centre", "Keep the selected line in the middle as the text scrolls"})
 	}
+	found = append(found, Command{"/usage-view", map[string]string{"window": "Word the rate limits as used and time passed: 42%/2h10m@5h",
+		"percent": "Word the rate limits as used and time passed, in percent: 42/50@5h", "delta": "Word the rate limits as how far ahead of pace: +8%@5h"}[nextOf(ratelimits.Views, c.UsageView)]})
+	found = append(found, Command{"/usage-place", map[string]string{"top": "Show the rate limits on the tabs' line", "footer": "Show the rate limits in the footer",
+		"both": "Show the rate limits on the tabs' line and in the footer", "none": "Hide the rate limits"}[nextOf(ratelimits.Places, c.UsagePlace)]})
 	found = append(found, Command{"/notify", map[string]string{"questions": "Notify on questions only", "all": "Also notify when " + agent + " stops with steps left", "off": "Stop notifying"}[nextNotifyLevel(c.NotifyLevel)]})
 	if !c.PlanShown && !c.ArtifactsShown && !c.ChangesShown && !c.LaterShown && !c.RepliesShown {
 		if c.Selecting {
@@ -247,6 +257,7 @@ var HelpText = []string{
 	"Later holds ideas put off for later in this repo, as a list saved as you type: Enter starts the next idea, Tab makes a line a detail of the one above, Shift+← folds an idea's details and Shift+→ opens them, and Ctrl+A moves the idea at the caret into a new draft, or a stashed plan back under review. Ctrl+R or Esc goes to the input line for requests and commands. /stash in a draft puts it there, and /stash on a plan sets it aside there, whole.",
 	"When the pane started Claude itself, the Claude tab shows Claude's own screen, read-only; while Claude waits for a key, Ctrl+T goes there and keys go to Claude, and Ctrl+K there hands it every key until Ctrl+K again. Requests are typed into Claude's input. Ctrl+C twice ends Claude and the pane.",
 	"/sessions lists the directory's past sessions, with the goal and steps of each, and Enter takes one up in {agent}'s place.",
+	"The end of the tabs' line shows how much of the account's rate limits is used, such as 42%/2h10m@5h: 42% of the 5-hour window with 2h10m of it gone, in the warning colour when used faster than its time goes by. /usage-view words it another way, and /usage-place moves it.",
 	"Typing / lists the commands. /shortcuts lists the keys.",
 }
 

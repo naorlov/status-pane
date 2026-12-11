@@ -907,7 +907,7 @@ func (m *Model) render() {
 		ArtifactsShown:          tab == "Artifacts", HasArtifacts: f.hasArtifacts(), ArtifactPicked: tab == "Artifacts" && fileExists(m.currentPlanEntry()),
 		HasThoughts: f.hasThoughts, LaterShown: tab == "Later", IdeaAtCaret: f.caretIdeaFile != "", RepliesShown: tab == "Replies",
 		HasReplies: len(f.replies) > 0, NotDismissedReplyCount: waitingIn["Replies"],
-		PauseState: pauseState, NotifyLevel: m.notifyLevel, AgentName: agentName, Offer: f.offer != nil,
+		PauseState: pauseState, NotifyLevel: m.notifyLevel, UsageView: m.usageView, UsagePlace: m.usagePlace, AgentName: agentName, Offer: f.offer != nil,
 		HasStartedAgent: m.claude != nil, ClaudeShown: tab == "Claude", CanSwitchAgent: m.claude != nil && m.StartAgent != nil, FileShown: f.shownFile != nil, HiddenRepoCount: f.hiddenRepoCount,
 	}
 	if m.revisionPicker != nil {
@@ -968,6 +968,18 @@ func (m *Model) render() {
 	endPart = m.profile.part("draw")
 	f.shown = Draw(screen, drawnBody, bottom, m.scroll, headerRows, options)
 	endPart()
+	if rateLimits := m.rateLimitSegments(); len(rateLimits) > 0 {
+		if m.usagePlace == "top" || m.usagePlace == "both" {
+			tabsWidth := 0
+			for _, segment := range tabs {
+				tabsWidth += DisplayWidth(segment.Text)
+			}
+			drawRateLimits(screen, 0, tabsWidth, width, rateLimits)
+		}
+		if m.usagePlace == "footer" || m.usagePlace == "both" {
+			drawRateLimits(screen, height-1, DisplayWidth(bottom[len(bottom)-1].Text), width, rateLimits)
+		}
+	}
 	// The sides of the boxes take the border's look, not their text's.
 	if box.hasSides(width - 1) {
 		for i := 1; i < len(boxRows)-1; i++ {

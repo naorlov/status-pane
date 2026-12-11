@@ -43,6 +43,7 @@ fi
 
 python3 - <<'EOF'
 import json
+import shlex
 from pathlib import Path
 
 path = Path.home() / ".claude" / "settings.json"
@@ -56,6 +57,14 @@ for event, command in (("Stop", "~/.claude/bin/pitwall gate"), ("SessionStart", 
             hook["command"] = replaced_hook_commands.get(hook.get("command"), hook.get("command"))
     if not any(hook.get("command") == command for group in groups for hook in group.get("hooks", [])):
         groups.append({"hooks": [{"type": "command", "command": command}]})
+# Claude Code hands its rate limits only to the status line command, so pitwall's takes them for the
+# pane, wrapping a status line already set so it still shows.
+status_line = "~/.claude/bin/pitwall statusline"
+current = settings.get("statusLine") or {}
+if not current.get("command"):
+    settings["statusLine"] = {**current, "type": "command", "command": status_line}
+elif current.get("type", "command") == "command" and "pitwall statusline" not in current["command"]:
+    current["command"] = f"{status_line} -- {shlex.quote(current['command'])}"
 path.write_text(json.dumps(settings, indent=2) + "\n")
 EOF
 

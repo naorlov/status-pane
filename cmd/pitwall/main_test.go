@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -165,5 +166,27 @@ func TestSessionsPrintTabSeparatedForScriptsAndAlignedOnATerminal(t *testing.T) 
 	if !strings.HasPrefix(lines[0], "SESSION") || !strings.Contains(lines[1], "  3h  ") || !strings.Contains(lines[2], "  2d  ") ||
 		strings.Index(lines[1], "claude") != strings.Index(lines[2], "kimi") {
 		t.Fatalf("aligned:\n%s", aligned.String())
+	}
+}
+
+func TestStatusLineKeepsTheRateLimitsAndPrintsWhatTheWrappedCommandPrints(t *testing.T) {
+	stateDir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", stateDir)
+	folder := filepath.Join(stateDir, "pitwall", "some-project", "zz-test-session")
+	os.MkdirAll(folder, 0o755)
+	input := `{"session_id":"zz-test-session","rate_limits":{"five_hour":{"used_percentage":34,"resets_at":1796993400}}}`
+	var stdout, stderr strings.Builder
+	if code := statusLine([]string{"wc -c | tr -d ' '; printf 'it ran'"}, strings.NewReader(input), &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if want := strconv.Itoa(len(input)) + "\nit ran"; stdout.String() != want {
+		t.Errorf("printed %q, want %q", stdout.String(), want)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "ratelimits.json")); err != nil {
+		t.Error("the rate limits weren't kept")
+	}
+	stdout.Reset()
+	if code := statusLine(nil, strings.NewReader(input), &stdout, &stderr); code != 0 || stdout.String() != "" {
+		t.Errorf("unwrapped: exit %d, printed %q", code, stdout.String())
 	}
 }

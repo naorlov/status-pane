@@ -693,6 +693,10 @@ func (m *Model) run(command string) {
 		m.centredScrolling, m.scrollToSelection = !m.centredScrolling, true
 	case "/notify":
 		m.notifyLevel = nextNotifyLevel(m.notifyLevel)
+	case "/usage-view":
+		m.stepUsageView()
+	case "/usage-place":
+		m.stepUsagePlace()
 	case "/pause", "/resume":
 		TogglePause(m.pauseFile(), m.line, command)
 	case "/history":

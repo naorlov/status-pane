@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -25,6 +26,7 @@ import (
 	"pitwall/internal/later"
 	"pitwall/internal/plans"
 	"pitwall/internal/projects"
+	"pitwall/internal/ratelimits"
 	"pitwall/internal/selfupdate"
 	"pitwall/internal/state"
 	"pitwall/internal/statesync"
@@ -38,6 +40,7 @@ const usage = `usage: pitwall [<session id> | --resume [<session id>]]
        pitwall update
        pitwall gate [--agent claude|kimi]
        pitwall start [--agent claude|kimi]
+       pitwall statusline [-- <command>]
        pitwall inbox-wait <session id>
        pitwall paths [<session id>]
        pitwall project move <from> <to>
@@ -63,6 +66,9 @@ follows the session whose status was written last.
   update        pull the clone and install again; open panes take the new code with /update
   gate          the Stop, PreToolUse and PostToolUse hook
   start         the SessionStart hook
+  statusline    Claude Code's status line command: keeps the rate limits it is given for the pane,
+                then runs <command>, the status line it wraps, on the same input; prints only
+                what that prints
   inbox-wait    wait for requests queued in the pane, and print them
   paths         print the session's status file and folders, and its project's: this session's
                 ($CLAUDE_CODE_SESSION_ID or $KIMI_CODE_SESSION_ID) with no session id; the Later
@@ -137,6 +143,10 @@ func run(args []string) int {
 		return hooks.Gate(agent, os.Stdin, os.Stdout, os.Stderr)
 	case "start":
 		return hooks.Start(agentName(args), os.Stdin, os.Stdout)
+	case "statusline":
+		if len(args) == 1 || args[1] == "--" {
+			return statusLine(args[min(len(args), 2):], os.Stdin, os.Stdout, os.Stderr)
+		}
 	case "inbox-wait":
 		if len(args) == 2 {
 			return hooks.InboxWait(args[1], os.Stdout)
@@ -239,6 +249,9 @@ func view(sessionID, agent, resumeSessionID string) int {
 		defer func() { child = model.StartedAgent() }()
 	} else {
 		model = ui.New(path)
+	}
+	model.FetchKimiRateLimits = func() (ratelimits.Reading, bool) {
+		return ratelimits.FetchKimi(&http.Client{Timeout: 8 * time.Second}, agents.KimiDir(), time.Now())
 	}
 	// PITWALL_PPROF=localhost:6060 serves Go's profiles, for `go tool pprof http://localhost:6060/debug/pprof/profile`.
 	if address := os.Getenv("PITWALL_PPROF"); address != "" {

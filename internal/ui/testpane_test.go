@@ -15,6 +15,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 
 	"pitwall/internal/plans"
+	"pitwall/internal/ratelimits"
 	"pitwall/internal/state"
 )
 
@@ -214,6 +215,7 @@ func (p *testPane) OpenSession(id string) *testPane {
 	if p.home == sharedHome {
 		// Off the settings of the panes running beside it in the same home.
 		p.model.splitView, p.model.settingsFile = map[string]bool{}, filepath.Join(p.scratchDir, "settings.json")
+		p.model.usageView, p.model.usagePlace = ratelimits.Views[0], ratelimits.Places[0]
 	}
 	// A read of the changes still running in the background writes git objects into the test's
 	// repo, so the repo's temporary directory can't be removed until it ends.

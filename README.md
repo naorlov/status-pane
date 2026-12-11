@@ -28,7 +28,8 @@ curl -fsSL https://raw.githubusercontent.com/naorlov/status-pane/main/install.sh
 The script clones the repo to `~/.local/share/pitwall` (set `PITWALL_CLONE_DIR` to change
 that), builds `pitwall` in it, links it into `~/.claude/bin` and into the first writable one of
 `/usr/local/bin`, `~/.local/bin` and `~/bin` on your PATH (never with sudo), registers the hooks in
-`~/.claude/settings.json`, imports [`instructions.md`](instructions.md) into
+`~/.claude/settings.json`, sets `pitwall statusline` as Claude Code's status line command (wrapping
+the one you had, which still shows), imports [`instructions.md`](instructions.md) into
 `~/.claude/CLAUDE.md` with an `@` line, so updating the clone updates the instructions
 without reinstalling, and installs the `pitwall-inbox` and `pitwall-request-view` plugins. Running it again updates
 the clone and skips what's already in place. The `## Live session status` section an earlier
@@ -205,6 +206,24 @@ then also when Claude stops with steps left, then off. `PITWALL_NOTIFY` sets whe
 starts: `questions` (the default), `all` or `off`.
 
 A pane exits when its terminal closes, even where the hangup signal is ignored.
+
+## Rate limits
+
+The pane shows how much of the account's rate-limit windows is used, dimmed, at the end of the tabs'
+line: `42%/2h10m@5h`, 42% of the 5-hour window used with 2h10m of it gone. A window used faster than
+its time goes by shows in the warning colour. The 5-hour window always shows; the 7-day one, and Kimi
+Code's monthly one, only once its use runs 10 points ahead of its time. `/usage-view` steps through
+the ways to word them: as above, with the time gone in percent too (`42/43@5h`), or as how far from
+an even pace (`+1%@5h`; below zero is ahead of pace). `/usage-place` steps through where they show:
+the tabs' line, the footer, both, or nowhere. Both choices are kept in `settings.json` as
+`usage_view` and `usage_place`. A figure more than 10 minutes old is dimmed whole.
+
+Claude Code gives its rate limits only to the status line command, so the install sets
+`pitwall statusline` as it, which keeps them in `ratelimits.json` in the session's folder and prints nothing;
+a status line already set is wrapped, `pitwall statusline -- '<your command>'`, and still shows. An
+account on an API key has no such limits, and the pane shows none. For a Kimi Code session, the pane
+asks Kimi's usage endpoint, the one Kimi's own `/usage` reads, every 5 minutes, with the token Kimi
+keeps in `~/.kimi-code/credentials`: it only reads that token, and sends it only in that request.
 
 ## Profiling
 
