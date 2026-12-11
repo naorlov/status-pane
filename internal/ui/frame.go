@@ -153,10 +153,14 @@ type shownLink struct {
 // the selection up to the tabs, with how many things wait in it; and where each tab is, for a click.
 // Tabs that don't fit in width are cut off around the current one, a ◀ or ▶ marking the side; a
 // click on it goes to the tab next beyond it.
-func tabBar(tabs []string, current string, waiting map[string]int, focused bool, width int) (HeaderRow, []tabSpan) {
+func tabBar(tabs []string, current string, waiting map[string]int, focused bool, width int, agentName string) (HeaderRow, []tabSpan) {
 	labels := make([]string, len(tabs))
 	for i, tab := range tabs {
 		labels[i] = tab
+		// The tab of the agent the pane started is named after it.
+		if tab == "Claude" {
+			labels[i] = agentName
+		}
 		if waiting[tab] > 0 {
 			labels[i] += " ·" + strconv.Itoa(waiting[tab])
 		}
@@ -278,8 +282,13 @@ func (m *Model) render() {
 	defer m.profile.part("render")()
 	endPart := m.profile.part("agents")
 	m.agent.Read()
-	if id := m.agent.SessionID(); id != m.sessionID() {
+	// A Kimi the pane started has no session until its first prompt.
+	if id := m.agent.SessionID(); id != "" && id != m.sessionID() {
+		startingInbox := m.line.Inbox
 		m.openSession(state.StatusFile(id))
+		if strings.HasSuffix(startingInbox, agents.KimiPendingSessionID+".inbox") {
+			prependInbox(startingInbox, m.line.Inbox)
+		}
 	}
 	if m.tab != "Claude" {
 		m.keysHandedToClaude = false
@@ -804,7 +813,7 @@ func (m *Model) render() {
 			waitingIn["Plan"] += plans.OpenQuestionCount(string(text))
 		}
 	}
-	tabs, spans := tabBar(shownTabs(tab, &f, m.claude != nil), tab, waitingIn, m.tabsFocused, width)
+	tabs, spans := tabBar(shownTabs(tab, &f, m.claude != nil), tab, waitingIn, m.tabsFocused, width, m.agent.AgentName())
 	f.tabSpans = spans
 	// The tabs, then the pause's line and the plan's or the changes', under one rule.
 	var headerLineRows []HeaderRow
@@ -861,6 +870,9 @@ func (m *Model) render() {
 	footer := ""
 	if f.document == nil {
 		footer = "waiting for " + m.path
+		if m.sessionID() == agents.KimiPendingSessionID {
+			footer = "waiting for Kimi's first prompt, in the Kimi tab, to open its session"
+		}
 		if !m.statusMtime.IsZero() {
 			footer = "updated " + FormatAge(m.now().Sub(m.statusMtime).Seconds()) + " ago"
 		}
@@ -881,7 +893,7 @@ func (m *Model) render() {
 		HasThoughts: f.hasThoughts, LaterShown: tab == "Later", IdeaAtCaret: f.caretIdeaFile != "", RepliesShown: tab == "Replies",
 		HasReplies: len(f.replies) > 0, NotDismissedReplyCount: waitingIn["Replies"],
 		PauseState: pauseState, NotifyLevel: m.notifyLevel, AgentName: agentName,
-		HasClaude: m.claude != nil, ClaudeShown: tab == "Claude", FileShown: f.shownFile != nil, HiddenRepoCount: f.hiddenRepoCount,
+		HasStartedAgent: m.claude != nil, ClaudeShown: tab == "Claude", CanSwitchAgent: m.claude != nil && m.StartAgent != nil, FileShown: f.shownFile != nil, HiddenRepoCount: f.hiddenRepoCount,
 	}
 	if m.revisionPicker != nil {
 		f.commands = m.revisionPicker.matching(m.line.Draft)

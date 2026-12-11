@@ -96,16 +96,18 @@ func (m *Model) RestartIfReloadRequested() error {
 	}
 	os.Setenv(reloadStateVariable, m.reloadStateJSON)
 	if m.claude != nil {
-		// The restarted pane goes on with the same Claude, which stays its child across the exec.
+		// The restarted pane goes on with the same agent, which stays its child across the exec.
 		fd, pid := m.claude.Handover()
-		os.Setenv(HandedOverClaudeVariable, fmt.Sprintf("%d %d %s", fd, pid, m.path))
+		os.Setenv(HandedOverAgentVariable, fmt.Sprintf("%d %d %s %s", fd, pid, m.path, strings.ToLower(m.agent.AgentName())))
 	}
 	return syscall.Exec(executable, os.Args, os.Environ())
 }
 
-// HandedOverClaudeVariable hands the pane restarted on new code the Claude the pane started: its
-// terminal's file descriptor, its pid and the status file followed, separated by spaces.
-const HandedOverClaudeVariable = "PITWALL_HANDED_OVER_CLAUDE"
+// HandedOverAgentVariable hands the pane restarted on new code the agent the pane started: its
+// terminal's file descriptor, its pid, the status file followed and the agent, claude or kimi,
+// separated by spaces. It keeps the name it had when only Claude could be started, for the panes
+// already open to hand theirs over.
+const HandedOverAgentVariable = "PITWALL_HANDED_OVER_CLAUDE"
 
 // DevUpdateMsg asks the pane to build its code again and restart on it, as /dev-update does.
 type DevUpdateMsg struct{}

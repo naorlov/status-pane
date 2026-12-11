@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"pitwall/internal/agents"
 )
 
 // fakeClaude is a program that writes the directory it runs in, its arguments and its environment
@@ -45,7 +47,7 @@ func testHome(t *testing.T) string {
 func TestANewClaudeGetsASessionIDOfItsOwnAndToldThePanePastesRequests(t *testing.T) {
 	home := testHome(t)
 	program, record := fakeClaude(t)
-	child, sessionID, err := startClaude(program, home, false)
+	child, sessionID, err := startAgent("claude", program, home, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +73,7 @@ func TestResumingStartsClaudeOnTheDirectorysLastSession(t *testing.T) {
 	os.MkdirAll(filepath.Dir(transcript), 0o755)
 	os.WriteFile(transcript, []byte("{}\n"), 0o644)
 	program, record := fakeClaude(t)
-	child, sessionID, err := startClaude(program, home, true)
+	child, sessionID, err := startAgent("claude", program, home, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +89,40 @@ func TestResumingStartsClaudeOnTheDirectorysLastSession(t *testing.T) {
 func TestResumingWithNoSessionInTheDirectoryFails(t *testing.T) {
 	home := testHome(t)
 	program, _ := fakeClaude(t)
-	if _, _, err := startClaude(program, home, true); err == nil || !strings.Contains(err.Error(), "no Claude Code session") {
+	if _, _, err := startAgent("claude", program, home, true); err == nil || !strings.Contains(err.Error(), "no Claude Code session") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestANewKimiStartsWithNoArgumentsAndIsToldThePanePastesRequests(t *testing.T) {
+	home := testHome(t)
+	program, record := fakeClaude(t)
+	child, sessionID, err := startAgent("kimi", program, home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer child.End()
+	if sessionID != agents.KimiPendingSessionID {
+		t.Fatalf("session id = %q", sessionID)
+	}
+	text := readRecord(t, record)
+	if args, _, _ := strings.Cut(strings.TrimPrefix(text, home+"\n"), "\n"); strings.HasPrefix(args, "-") {
+		t.Fatalf("started with arguments:\n%s", text)
+	}
+	if !strings.Contains(text, "\nPITWALL_PANE_PASTES_REQUESTS=1\n") {
+		t.Fatalf("not told the pane types requests:\n%s", text)
+	}
+}
+
+func TestResumingKimiContinuesTheDirectorysLastSession(t *testing.T) {
+	home := testHome(t)
+	program, record := fakeClaude(t)
+	child, _, err := startAgent("kimi", program, home, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer child.End()
+	if text := readRecord(t, record); !strings.HasPrefix(text, home+"\n--continue\n") {
+		t.Fatalf("started as:\n%s", text)
 	}
 }

@@ -29,9 +29,12 @@ func (m *Model) press(key Key) {
 	m.tabsFocused = m.tabsFocused && key.Is("left", "right")
 	recent := slices.Clone(m.line.History[max(len(m.line.History)-9, 0):])
 	slices.Reverse(recent)
-	ctrlCPressed := m.ctrlCPressed
-	m.ctrlCPressed = false
+	ctrlCPressed, pendingSwitch := m.ctrlCPressed, m.pendingSwitch
+	m.ctrlCPressed, m.pendingSwitch, m.switchError = false, nil, ""
 	switch {
+	case pendingSwitch != nil && key.IsEnter():
+		m.switchAgent(*pendingSwitch)
+	case pendingSwitch != nil:
 	case key.Is("ctrl+c") && m.claude != nil && !ctrlCPressed:
 		m.ctrlCPressed = true
 	case key.Is("ctrl+c"):
@@ -584,6 +587,12 @@ func (m *Model) commandToRun() string {
 			return command.Name
 		}
 	}
+	// A command of two words, as /agent kimi, maybe with more after it: /agent kimi --resume.
+	for _, command := range SlashCommands(m.frame.context) {
+		if strings.Contains(command.Name, " ") && strings.HasPrefix(m.line.Draft+" ", command.Name+" ") {
+			return command.Name
+		}
+	}
 	return ""
 }
 
@@ -752,6 +761,10 @@ func (m *Model) run(command string) {
 		m.toggleArtifactArchived()
 	case "/cd", "/rename":
 		m.typeToClaude(typed)
+	case "/agent claude", "/agent kimi":
+		m.line.Clear()
+		m.askToSwitchAgent(agentSwitch{strings.TrimPrefix(command, "/agent "), slices.Contains(strings.Fields(typed), "--resume")})
+		return
 	default:
 		m.tab = map[string]string{"/replies": "Replies", "/plan": "Plan", "/artifacts": "Artifacts", "/changes": "Changes", "/later": "Later", "/claude": "Claude"}[command]
 		if m.tab == "" {

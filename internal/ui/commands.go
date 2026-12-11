@@ -29,8 +29,10 @@ type CommandContext struct {
 	HasRounds                                                                      bool
 	// The Artifacts tab is shown, the session has artifacts, and one is picked in the tab.
 	ArtifactsShown, HasArtifacts, ArtifactPicked bool
-	// The pane started Claude itself, and whether its Claude tab is shown.
-	HasClaude, ClaudeShown bool
+	// The pane started its agent itself, and whether that agent's tab is shown.
+	HasStartedAgent, ClaudeShown bool
+	// The pane can end the agent it started and start another in its place.
+	CanSwitchAgent bool
 	// Whether the plan under review, as shown, has lines changed since the version the user reviewed.
 	PlanChangesToReview bool
 	// Whether the artifact shown, as it is now, has lines changed since the user marked it reviewed.
@@ -117,11 +119,16 @@ func SlashCommands(c CommandContext) []Command {
 	if !c.LaterShown {
 		found = append(found, Command{"/later", "Switch to the ideas put off for later"})
 	}
-	if c.HasClaude && !c.ClaudeShown {
-		found = append(found, Command{"/claude", "Switch to Claude's own screen; there, Ctrl+K hands it every key"})
+	if c.HasStartedAgent && !c.ClaudeShown {
+		found = append(found, Command{"/claude", "Switch to " + agent + "'s own screen; there, Ctrl+K hands it every key"})
 	}
-	if c.HasClaude {
+	// /cd and /rename are typed into Claude Code as its own commands, which Kimi Code hasn't.
+	if c.HasStartedAgent && agent == "Claude" {
 		found = append(found, Command{"/cd", "Move Claude to another directory: /cd ~/src/app"}, Command{"/rename", "Rename the session: /rename fix the build"})
+	}
+	if c.CanSwitchAgent {
+		found = append(found, Command{"/agent claude", "End " + agent + " and start Claude Code in its place; --resume for the directory's last session"},
+			Command{"/agent kimi", "End " + agent + " and start Kimi Code in its place; --resume for the directory's last session"})
 	}
 	if !c.PlanShown && !c.ArtifactsShown && !c.ChangesShown && !c.LaterShown && !c.RepliesShown {
 		found = append(found, Command{"/review-in-status", "Show comments on the changes in the status too, or stop"})

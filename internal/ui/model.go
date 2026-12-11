@@ -56,7 +56,12 @@ type Model struct {
 	// Requests pasted into Claude's input that Enter hasn't yet been seen to send.
 	unsentRequests *unsentRequests
 	// Ctrl+C was the last key, so another ends the Claude the pane started.
-	ctrlCPressed  bool
+	ctrlCPressed bool
+	// StartAgent starts the agent /agent switches to; pendingSwitch is that switch while the pane asks
+	// first, the agent being in the middle of a turn, and switchError why the last one failed.
+	StartAgent    AgentStarter
+	pendingSwitch *agentSwitch
+	switchError   string
 	line          *InputLine
 	sessionReader *agents.SessionTranscriptReader
 	stepTimes     *StepTimes
@@ -221,7 +226,10 @@ type pressedLink struct {
 }
 
 func New(path string) *Model {
-	agent := agents.NewProcess(strings.TrimSuffix(filepath.Base(path), ".md"))
+	return newModel(path, agents.NewProcess(strings.TrimSuffix(filepath.Base(path), ".md")))
+}
+
+func newModel(path string, agent agents.Process) *Model {
 	notifyLevel := os.Getenv("PITWALL_NOTIFY")
 	if indexOf(NotifyLevels, notifyLevel) < 0 {
 		notifyLevel = "questions"
@@ -407,7 +415,7 @@ func (m *Model) readStatus(numbered bool) {
 	}
 	parsed := status.Parse(string(text))
 	if m.claudeWaiting() {
-		parsed.WaitingOnYou = append([]string{ClaudeWaitingItem}, parsed.WaitingOnYou...)
+		parsed.WaitingOnYou = append([]string{agentWaitingItem(m.agent.AgentName())}, parsed.WaitingOnYou...)
 	}
 	parsed.ReadSubagentFiles(m.path)
 	m.status, m.statusMtime = &parsed, info.ModTime()

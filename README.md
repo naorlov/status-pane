@@ -56,8 +56,15 @@ With no Claude session beside it, `pitwall` starts Claude Code itself, in the wo
 so one command in any terminal, such as an editor's, gives the whole setup. `pitwall --resume`
 starts it on the directory's last session instead. Claude runs as itself, in a pseudo-terminal the
 pane owns: its login, settings, hooks and plugins work as usual. It ends with the pane, and the pane
-with it; Ctrl+C twice ends both. Without `claude` on the PATH, `pitwall` follows the most recently
-updated status file, as before.
+with it; Ctrl+C twice ends both. Without `claude` on the PATH but with `kimi`, `pitwall` starts Kimi
+Code instead (see [Kimi Code](#kimi-code)); with neither, it follows the most recently updated status
+file, as before. `pitwall claude` and `pitwall kimi`, each with `--resume` if you like, start that
+agent whatever runs beside the pane.
+
+`/agent claude` and `/agent kimi` end the agent the pane started and start that one in its place, in
+the directory the old one last worked in; `/agent kimi --resume` takes up the directory's last Kimi
+session. If the agent is in the middle of a turn, the top line asks first: Enter goes on, Esc keeps it.
+The old session stays on disk, to resume. A pane following an agent it didn't start offers no `/agent`.
 
 The Claude tab, or `/claude`, shows Claude Code's own screen: its answers, its questions and its
 permission prompts. It is read-only; what you type goes to the input line. When Claude waits for a
@@ -394,6 +401,15 @@ Kimi Code has no plugin like `pitwall-inbox`, so its hooks do what they can in i
 - A request typed while Kimi is idle waits for its next turn: nothing can wake an idle Kimi session.
 - `/pause` denies every tool call Kimi makes until its turn ends, subagents' too.
 
+A Kimi the pane started itself, with `pitwall kimi`, works as the Claude inside the pane does, in a
+tab named Kimi: the pane pastes each request into Kimi's input and presses Enter, which also wakes an
+idle Kimi. Kimi Code can't be started on a session id chosen beforehand, so the pane follows the
+process until it opens its session, at the first prompt you type in the Kimi tab; until then the
+footer says so. `pitwall kimi --resume` runs `kimi --continue`, Kimi's own resume of the directory's
+last session. Its start hook is told, in place of Claude's `--append-system-prompt`, that the pane is
+there and types the requests. `/cd` and `/rename` are Claude Code's own commands, so a Kimi tab
+doesn't offer them.
+
 Kimi Code's session files are undocumented, so pitwall reads them as Kimi Code 2.9.1 writes them,
 and the tests run on a session recorded from that version.
 
@@ -405,7 +421,7 @@ for the end-of-turn check and for waking an idle session with a request.
 | Agent | Status | End-of-turn check | Wakes an idle session |
 | --- | --- | --- | --- |
 | Claude Code | works | Stop hook | `pitwall-inbox` plugin |
-| Kimi Code | works, 2.9.0 and newer | Stop hook | no way yet |
+| Kimi Code | works, 2.9.0 and newer | Stop hook | when the pane started it, by pasting the request into its input |
 | [pi](https://github.com/earendil-works/pi) | next | extension on `agent_before_settle` | the extension sends the request as a message |
 | [opencode](https://github.com/anomalyco/opencode) | after pi | no hook can stop a turn ending; the plugin re-prompts the agent on `session.idle` | plugin on `session.idle` |
 | Codex | after opencode | Stop hook | no way yet |

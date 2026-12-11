@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"image"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -18,13 +19,69 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// NewWithClaude is the pane for the Claude Code pitwall started itself, as child, on the session of the
-// status file at path: the pane follows that process, whichever session it moves to.
-func NewWithClaude(path string, child *childterm.Child) *Model {
-	m := New(path)
+// NewWithAgent is the pane for the agent, claude or kimi, pitwall started itself, as child, on the
+// session of the status file at path: the pane follows that process, whichever session it moves to.
+func NewWithAgent(path string, child *childterm.Child, agent string) *Model {
+	m := newModel(path, agentProcess(agent, path, child))
 	m.claude = child
-	m.agent = agents.ClaudeProcessOf(strings.TrimSuffix(filepath.Base(path), ".md"), child.PID())
+	if m.sessionID() == agents.KimiPendingSessionID {
+		m.tab = "Claude"
+	}
 	return m
+}
+
+// prependInbox moves the requests queued in from, typed before Kimi opened its session, into the
+// session's inbox at to, ahead of any queued there since.
+func prependInbox(from, to string) {
+	queued, err := os.ReadFile(from)
+	if err != nil || len(queued) == 0 {
+		return
+	}
+	since, _ := os.ReadFile(to)
+	if os.WriteFile(to, append(queued, since...), 0o644) == nil {
+		os.Remove(from)
+	}
+}
+
+// StartedAgent is the agent the pane started and runs now, after any /agent; nil for none.
+func (m *Model) StartedAgent() *childterm.Child { return m.claude }
+
+func agentProcess(agent, path string, child *childterm.Child) agents.Process {
+	sessionID := strings.TrimSuffix(filepath.Base(path), ".md")
+	if agent == "kimi" {
+		return agents.KimiProcessOf(sessionID, child.PID())
+	}
+	return agents.ClaudeProcessOf(sessionID, child.PID())
+}
+
+// AgentStarter starts agent, claude or kimi, in dir, on its last session there when resuming, and
+// returns it with the session it is on.
+type AgentStarter func(agent, dir string, resume bool) (*childterm.Child, string, error)
+
+type agentSwitch struct {
+	agent  string
+	resume bool
+}
+
+// switchAgent ends the agent the pane started and starts the one asked for in its place, in the
+// directory the old one was in; the old session stays, to resume.
+func (m *Model) switchAgent(to agentSwitch) {
+	m.pendingSwitch = nil
+	dir := m.sessionReader.LatestCwd
+	if dir == "" {
+		dir, _ = os.Getwd()
+	}
+	child, sessionID, err := m.StartAgent(to.agent, dir, to.resume)
+	if err != nil {
+		m.switchError = err.Error()
+		return
+	}
+	m.claude.End()
+	m.claude, m.claudeSized, m.keysHandedToClaude, m.unsentRequests = child, false, false, nil
+	path := state.StatusFile(sessionID)
+	m.agent = agentProcess(to.agent, path, child)
+	m.openSession(path)
+	m.tab = "Claude"
 }
 
 func (m *Model) claudeExited() bool {
@@ -39,8 +96,10 @@ func (m *Model) claudeExited() bool {
 	}
 }
 
-// ClaudeWaitingItem is the item under Waiting on you while the Claude the pane started waits for a key.
-const ClaudeWaitingItem = "Claude waits for a key in the Claude tab: Ctrl+T shows it"
+// agentWaitingItem is the item under Waiting on you while the agent the pane started waits for a key.
+func agentWaitingItem(agent string) string {
+	return agent + " waits for a key in the " + agent + " tab: Ctrl+T shows it"
+}
 
 // claudeWaiting is whether the Claude the pane started has a question or a permission prompt up,
 // waiting for a key: Claude Code's record of its process says so.
@@ -60,19 +119,36 @@ func (m *Model) paneKeepsKey(key string) bool {
 	return key == "ctrl+k" || !m.keysHandedToClaude && (key == "ctrl+t" || key == "ctrl+shift+t")
 }
 
-// claudeNotice is what the top line says about the Claude the pane started, or "".
+// claudeNotice is what the top line says about the agent the pane started, or "".
 func (m *Model) claudeNotice() string {
+	agent := m.agent.AgentName()
 	switch {
+	case m.pendingSwitch != nil:
+		return agent + " is working: Enter ends it for " + agentNames[m.pendingSwitch.agent] + ", Esc keeps it"
+	case m.switchError != "":
+		return m.switchError
 	case m.ctrlCPressed:
-		return "Ctrl+C again ends Claude"
+		return "Ctrl+C again ends " + agent
 	case m.keysGoToClaude() && m.keysHandedToClaude:
-		return "Keys go to Claude: Ctrl+K gives them back"
+		return "Keys go to " + agent + ": Ctrl+K gives them back"
 	case m.keysGoToClaude():
-		return "Claude waits for a key: keys go to it"
+		return agent + " waits for a key: keys go to it"
 	case m.claudeWaiting():
-		return "Claude waits for a key: Ctrl+T shows it"
+		return agent + " waits for a key: Ctrl+T shows it"
 	}
 	return ""
+}
+
+var agentNames = map[string]string{"claude": "Claude", "kimi": "Kimi"}
+
+// askToSwitchAgent switches to the agent /agent named, after asking while the one running is in the
+// middle of a turn.
+func (m *Model) askToSwitchAgent(to agentSwitch) {
+	if m.agent.State() == agents.StateBusy {
+		m.pendingSwitch = &to
+		return
+	}
+	m.switchAgent(to)
 }
 
 // typeQueuedRequests types the requests queued in the inbox into Claude's own input, as one pasted
@@ -112,6 +188,9 @@ type unsentRequests struct {
 func (m *Model) sendPastedRequests() {
 	r := m.unsentRequests
 	shown := claudeInputShowsRequests(m.claude)
+	if _, isKimi := m.agent.(*agents.KimiProcess); isKimi {
+		shown = kimiInputShowsRequests(m.claude)
+	}
 	switch {
 	case r.presses > 0 && !shown || r.presses >= enterPressesAtMost:
 		m.unsentRequests = nil
@@ -144,6 +223,31 @@ func claudeInputShowsRequests(claude *childterm.Child) bool {
 		}
 	}
 	return false
+}
+
+// kimiInputShowsRequests is whether Kimi's input, the lines between the last two rules of ─ on its
+// screen, holds pasted requests: their first line, or the [paste #N …] Kimi Code puts in place of a
+// long paste. Kimi marks the messages already sent with ❯, so Claude's check would find them there.
+func kimiInputShowsRequests(kimi *childterm.Child) bool {
+	width, height := kimi.Size()
+	var input string
+	rules := 0
+	for y := height - 1; y >= 0 && rules < 2; y-- {
+		var row strings.Builder
+		for x := range width {
+			if c := kimi.CellAt(x, y); c != nil {
+				row.WriteString(c.Content)
+			}
+		}
+		line := strings.TrimSpace(row.String())
+		switch {
+		case line != "" && strings.Trim(line, "─") == "":
+			rules++
+		case rules == 1 && line != "":
+			input = line
+		}
+	}
+	return rules == 2 && input != "" && (strings.HasPrefix(hooks.InboxHeader, input) || strings.HasPrefix(input, hooks.InboxHeader) || strings.HasPrefix(input, "[paste #"))
 }
 
 // claudeSize is the size of Claude's terminal inside a border rows high and the pane's width wide.

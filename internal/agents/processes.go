@@ -134,7 +134,24 @@ type KimiProcess struct {
 	state       string
 }
 
+// KimiPendingSessionID stands for the session of a Kimi Code the pane started, until Kimi opens one
+// on its first prompt: Kimi can't be given an id beforehand.
+const KimiPendingSessionID = "kimi-pending"
+
+// KimiProcessOf follows the Kimi Code process pid, whichever session it opens or moves to.
+func KimiProcessOf(sessionID string, pid int) *KimiProcess {
+	if sessionID == KimiPendingSessionID {
+		sessionID = ""
+	}
+	return &KimiProcess{sessionID: sessionID, pid: pid}
+}
+
 func (p *KimiProcess) Read() {
+	if p.sessionID == "" {
+		if p.sessionID = KimiSessionOfPID(p.pid); p.sessionID == "" {
+			return
+		}
+	}
 	if p.sessionDir == "" {
 		p.sessionDir = KimiSessionDir(p.sessionID)
 		if p.sessionDir == "" {

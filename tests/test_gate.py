@@ -247,6 +247,26 @@ def test_a_new_kimi_session_gets_a_starter_status_file_and_is_told_of_it_as_json
     assert f"live status file, {kimi_status_file(home)}" in context and "~/.kimi-code/AGENTS.md" in context
 
 
+def test_a_kimi_the_pane_started_is_told_the_pane_is_there_and_types_its_requests(home: Path) -> None:
+    started = run_start_hook(home, kimi_fixture(home, "hooks/SessionStart.json"), "--agent", "kimi", PITWALL_PANE_PASTES_REQUESTS="1")
+    context = json.loads(started.stdout)["hookSpecificOutput"]["additionalContext"]
+    assert "pitwall pane that started it; do not open another" in context and "types the user's requests into this session's input" in context
+    kimi_status_file(home).unlink()
+    beside = run_start_hook(home, kimi_fixture(home, "hooks/SessionStart.json"), "--agent", "kimi")
+    assert "do not open another" not in json.loads(beside.stdout)["hookSpecificOutput"]["additionalContext"]
+
+
+def test_a_status_write_by_a_kimi_the_pane_started_leaves_the_inbox(home: Path) -> None:
+    kimi_status_file(home).write_text(FINISHED_STATUS)
+    kimi_status_file(home).with_suffix(".inbox").write_text("also parse dates\n")
+    other_write = json.loads(kimi_fixture(home, "hooks/PostToolUse-other-file.json"))
+    status_write = other_write | {"tool_input": {"path": str(kimi_status_file(home)), "content": FINISHED_STATUS}, "tool_output": f"Wrote 60 bytes to {kimi_status_file(home)}"}
+    env = {key: value for key, value in os.environ.items() if key != "XDG_STATE_HOME"} | {"HOME": str(home), "PITWALL_PANE_PASTES_REQUESTS": "1"}
+    result = subprocess.run([pitwall_binary(), "gate", "--agent", "kimi"], input=json.dumps(status_write), capture_output=True, text=True, env=env)
+    assert result.stdout == ""
+    assert kimi_status_file(home).with_suffix(".inbox").read_text() == "also parse dates\n"
+
+
 def test_the_inbox_waiter_prints_the_requests_once_some_are_queued_and_empties_the_inbox(home: Path) -> None:
     status_file(home).write_text(FINISHED_STATUS)
     env = {key: value for key, value in os.environ.items() if key != "XDG_STATE_HOME"} | {"HOME": str(home)}

@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"pitwall/internal/agents"
 	"pitwall/internal/childterm"
 	"pitwall/internal/hooks"
 	"pitwall/internal/state"
@@ -19,12 +20,26 @@ import (
 // OpenWithClaude starts the pane as `pitwall` does when it starts Claude itself, with script in Claude's place.
 func (p *testPane) OpenWithClaude(script string) *testPane {
 	p.t.Helper()
+	return p.OpenWithAgent("claude", p.session, script)
+}
+
+// OpenWithAgent starts the pane as `pitwall claude` or `pitwall kimi` does, on session, with script in
+// the agent's place; /agent starts sleep 30 in the place of the agent it names.
+func (p *testPane) OpenWithAgent(agent, session, script string) *testPane {
+	p.t.Helper()
 	child, err := childterm.Start(exec.Command("sh", "-c", script), 80, 24)
 	if err != nil {
 		p.t.Fatal(err)
 	}
 	p.t.Cleanup(child.End)
-	p.model = NewWithClaude(state.StatusFile(p.session), child)
+	p.model = NewWithAgent(state.StatusFile(session), child, agent)
+	p.model.StartAgent = func(agent, dir string, resume bool) (*childterm.Child, string, error) {
+		started, err := childterm.Start(exec.Command("sleep", "30"), 80, 24)
+		if err == nil {
+			p.t.Cleanup(started.End)
+		}
+		return started, map[string]string{"claude": p.session, "kimi": agents.KimiPendingSessionID}[agent], err
+	}
 	model := p.model
 	p.t.Cleanup(func() { model.changes.WaitForRead() })
 	p.model.now = func() time.Time { return time.Now().Add(time.Duration(p.clockOffset.Load())) }

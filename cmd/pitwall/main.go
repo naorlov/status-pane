@@ -18,12 +18,14 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"pitwall/internal/agents"
+	"pitwall/internal/childterm"
 	"pitwall/internal/hooks"
 	"pitwall/internal/status"
 	"pitwall/internal/ui"
 )
 
 const usage = `usage: pitwall [<session id> | --resume]
+       pitwall claude|kimi [--resume]
        pitwall update
        pitwall gate [--agent claude|kimi]
        pitwall start [--agent claude|kimi]
@@ -33,12 +35,14 @@ const usage = `usage: pitwall [<session id> | --resume]
 Shows an agent session's live status, plans, changes and ideas put off for later, and takes
 requests for it. With no session id, inside Rex it follows the Claude Code or Kimi Code session
 in another pane of its tab; in tmux, the Claude Code in another pane of
-its window. With none beside it, it starts Claude Code itself, in the working directory, and
-shows Claude's own screen in its Claude tab; Claude ends with the pane. Without claude on the
-PATH, it follows the session whose status was written last.
+its window. With none beside it, it starts Claude Code itself, in the working directory, or Kimi
+Code when only kimi is on the PATH, and shows the agent's own screen in a tab named after it; the
+agent ends with the pane, and /agent puts the other in its place. With neither on the PATH, it
+follows the session whose status was written last.
 
   <session id>  follow that session: a Claude Code session id, or Kimi Code's session_<uuid>
   --resume      start Claude Code itself on the working directory's last session
+  claude, kimi  start that agent itself, on a new session or, with --resume, the directory's last
   update        pull the clone and install again; open panes take the new code with /dev-update
   gate          the Stop, PreToolUse and PostToolUse hook
   start         the SessionStart hook
@@ -53,12 +57,16 @@ func main() {
 
 func run(args []string) int {
 	if len(args) == 0 {
-		return view("", false)
+		return view("", "", false)
 	}
 	switch args[0] {
 	case "--resume":
 		if len(args) == 1 {
-			return view("", true)
+			return view("", "claude", true)
+		}
+	case "claude", "kimi":
+		if len(args) == 1 || len(args) == 2 && args[1] == "--resume" {
+			return view("", args[0], len(args) == 2)
 		}
 	case "-h", "--help":
 		fmt.Println(usage)
@@ -99,38 +107,42 @@ func run(args []string) int {
 			return 2
 		}
 		if len(args) == 1 {
-			return view(args[0], false)
+			return view(args[0], "", false)
 		}
 	}
 	fmt.Fprintln(os.Stderr, usage)
 	return 2
 }
 
-// view shows the session's pane; with no session id, that of the agent beside the pane, or else of a
-// Claude Code the pane starts itself, on a session of its own or, resuming, the directory's last.
-func view(sessionID string, resume bool) int {
-	claude, adoptedPath, err := adoptedClaude()
+// view shows the session's pane; with no session id, that of the agent beside the pane, or else of an
+// agent the pane starts itself, on a session of its own or, resuming, the directory's last. The agent
+// is the one named, or with none Claude Code, or Kimi Code when only it is on the PATH.
+func view(sessionID, agent string, resume bool) int {
+	child, adoptedPath, adoptedAgentName, err := adoptedAgent()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "pitwall:", err)
 		return 1
 	}
-	if claude != nil {
-		defer claude.End()
-		sessionID = strings.TrimSuffix(filepath.Base(adoptedPath), ".md")
+	if child != nil {
+		defer func() { child.End() }()
+		sessionID, agent = strings.TrimSuffix(filepath.Base(adoptedPath), ".md"), adoptedAgentName
 	}
-	if sessionID == "" && !resume {
+	if sessionID == "" && agent == "" {
 		sessionID = cmp.Or(agents.RexAgentSessionID(), agents.TmuxAgentSessionID())
 	}
-	if _, err := exec.LookPath("claude"); claude == nil && sessionID == "" && (err == nil || resume) {
+	if agent == "" {
+		agent = agentOnPath()
+	}
+	if child == nil && sessionID == "" && agent != "" {
 		dir, err := os.Getwd()
 		if err == nil {
-			claude, sessionID, err = startClaude("claude", dir, resume)
+			child, sessionID, err = startAgent(agent, agent, dir, resume)
 		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "pitwall:", err)
 			return 1
 		}
-		defer claude.End()
+		defer func() { child.End() }()
 	}
 	path, err := agents.StatusFileToShow(sessionID)
 	if err != nil {
@@ -143,8 +155,13 @@ func view(sessionID string, resume bool) int {
 		fmt.Print("\x1b]7501;state=idle:app=top\x07")
 	}
 	var model *ui.Model
-	if claude != nil {
-		model = ui.NewWithClaude(path, claude)
+	if child != nil {
+		model = ui.NewWithAgent(path, child, agent)
+		model.StartAgent = func(agent, dir string, resume bool) (*childterm.Child, string, error) {
+			return startAgent(agent, agent, dir, resume)
+		}
+		// /agent may have put another agent in the one started here's place.
+		defer func() { child = model.StartedAgent() }()
 	} else {
 		model = ui.New(path)
 	}
@@ -187,6 +204,16 @@ func update() int {
 	}
 	fmt.Println("Panes already open run the new code after /dev-update.")
 	return 0
+}
+
+// agentOnPath is the agent a bare pitwall starts: claude, or kimi when only it is on the PATH, or "".
+func agentOnPath() string {
+	for _, agent := range []string{"claude", "kimi"} {
+		if _, err := exec.LookPath(agent); err == nil {
+			return agent
+		}
+	}
+	return ""
 }
 
 func agentName(args []string) string {
