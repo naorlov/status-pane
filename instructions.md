@@ -41,6 +41,11 @@ watches it live. Keep the status file consistent, not only up to date:
   Waiting on you, or when the step waits on background work, which its substep then says. Keep
   Waiting on you empty when nothing is needed; never write there that nothing is. The pitwall-gate
   hook blocks, once, a turn that ends with a current step and nothing under Waiting on you.
+- When you end a turn by suggesting more work, such as a follow-up, a fix you noticed or an offer
+  to do more, put each suggestion in the status file, not only in the chat. Work you will do
+  without asking is a `- [ ]` step, and if nothing stops you doing it now, do it rather than end
+  the turn. Work that needs the user's approval is a question under Waiting on you, with its
+  options as `- ` items, such as doing it now, later or not at all.
 - Don't number steps.
 - When a step finishes, read the whole file and rewrite it, rather than patching one line.
 
