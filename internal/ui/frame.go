@@ -302,6 +302,13 @@ func (m *Model) render() {
 	if m.tab != "Claude" {
 		m.keysHandedToClaude = false
 	}
+	if m.claude != nil {
+		m.trustAsked = trustingChoice(screenRows(m.claude)) != ""
+		if !m.trustAsked {
+			m.trustError = ""
+		}
+		m.stepTrustRun()
+	}
 	m.typeQueuedRequests()
 	endPart()
 	endPart = m.profile.part("transcript")
@@ -888,6 +895,9 @@ func (m *Model) render() {
 		if m.sessionID() == agents.KimiPendingSessionID {
 			footer = "waiting for Kimi's first prompt, in the Kimi tab, to open its session"
 		}
+		if m.trustAsked {
+			footer = trustWords(agentName)
+		}
 		if !m.statusMtime.IsZero() {
 			footer = "updated " + FormatAge(m.now().Sub(m.statusMtime).Seconds()) + " ago"
 		}
@@ -908,7 +918,7 @@ func (m *Model) render() {
 		HasThoughts: f.hasThoughts, LaterShown: tab == "Later", IdeaAtCaret: f.caretIdeaFile != "", RepliesShown: tab == "Replies",
 		HasReplies: len(f.replies) > 0, NotDismissedReplyCount: waitingIn["Replies"],
 		PauseState: pauseState, NotifyLevel: m.notifyLevel, UsageView: m.usageView, UsagePlace: m.usagePlace, AgentName: agentName, Offer: f.offer != nil,
-		HasStartedAgent: m.claude != nil, ClaudeShown: tab == "Claude", CanSwitchAgent: m.claude != nil && m.StartAgent != nil, FileShown: f.shownFile != nil, HiddenRepoCount: f.hiddenRepoCount,
+		HasStartedAgent: m.claude != nil, ClaudeShown: tab == "Claude", TrustAsked: m.trustAsked, CanSwitchAgent: m.claude != nil && m.StartAgent != nil, FileShown: f.shownFile != nil, HiddenRepoCount: f.hiddenRepoCount,
 	}
 	if m.revisionPicker != nil {
 		f.commands = m.revisionPicker.matching(m.line.Draft)

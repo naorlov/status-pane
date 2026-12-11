@@ -66,6 +66,11 @@ type Model struct {
 	StartAgent    AgentStarter
 	pendingSwitch *agentSwitch
 	switchError   string
+	// The agent the pane started asks whether to trust its folder, as its screen read last frame;
+	// trustRun is /trust on its way to the choice that trusts it, and trustError why it gave up.
+	trustAsked    bool
+	trustRun      *trustRun
+	trustError    string
 	line          *InputLine
 	sessionReader *agents.SessionTranscriptReader
 	stepTimes     *StepTimes
@@ -455,7 +460,7 @@ func (m *Model) readStatus(numbered bool) {
 	}
 	parsed := status.Parse(string(text))
 	if m.claudeWaiting() {
-		parsed.WaitingOnYou = append([]string{agentWaitingItem(m.agent.AgentName())}, parsed.WaitingOnYou...)
+		parsed.WaitingOnYou = append([]string{m.agentWaitingItem()}, parsed.WaitingOnYou...)
 	}
 	parsed.ReadSubagentFiles(m.path)
 	m.status, m.statusMtime = &parsed, info.ModTime()

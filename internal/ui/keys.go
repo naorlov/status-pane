@@ -693,6 +693,10 @@ func (m *Model) run(command string) {
 		m.centredScrolling, m.scrollToSelection = !m.centredScrolling, true
 	case "/notify":
 		m.notifyLevel = nextNotifyLevel(m.notifyLevel)
+	case "/trust":
+		if m.trustAsked {
+			m.trustRun, m.trustError = &trustRun{}, ""
+		}
 	case "/usage-view":
 		m.stepUsageView()
 	case "/usage-place":

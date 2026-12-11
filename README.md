@@ -506,11 +506,21 @@ Kimi Code has no plugin like `pitwall-inbox`, so its hooks do what they can in i
 A Kimi the pane started itself, with `pitwall kimi`, works as the Claude inside the pane does, in a
 tab named Kimi: the pane pastes each request into Kimi's input and presses Enter, which also wakes an
 idle Kimi. Kimi Code can't be started on a session id chosen beforehand, so the pane follows the
-process until it opens its session, at the first prompt you type in the Kimi tab; until then the
-footer says so. `pitwall kimi --resume` runs `kimi --continue`, Kimi's own resume of the directory's
+process until it opens its session, at its first prompt. A request typed in the pane before then
+becomes that first prompt: once Kimi's input shows, empty, the pane pastes the requests waiting and
+presses Enter, unless you have typed something there yourself. Until Kimi has a session, the footer
+says so. `pitwall kimi --resume` runs `kimi --continue`, Kimi's own resume of the directory's
 last session. Its start hook is told, in place of Claude's `--append-system-prompt`, that the pane is
 there and types the requests. `/cd` and `/rename` are Claude Code's own commands, so a Kimi tab
 doesn't offer them.
+
+Before it works in a folder it hasn't been told to trust, the agent the pane started, Claude Code or
+Kimi Code, asks whether to trust it. The pane never answers that itself, and types no request while
+the question shows: Claude Code's cursor starts on the choice that exits. The footer and Waiting on
+you say the agent is asking. Answer it in the agent's tab (Ctrl+T), or type `/trust`: the pane moves
+the agent's cursor to the choice that trusts the folder one arrow key at a time, waiting for the
+cursor to move after each, and presses Enter only once it is there; if three keys don't get it
+there, it stops and says so, with no Enter pressed.
 
 Kimi Code's session files are undocumented, so pitwall reads them as Kimi Code 2.9.1 writes them,
 and the tests run on a session recorded from that version.

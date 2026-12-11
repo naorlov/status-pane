@@ -38,6 +38,8 @@ type CommandContext struct {
 	HasStartedAgent, ClaudeShown bool
 	// The pane can end the agent it started and start another in its place.
 	CanSwitchAgent bool
+	// The agent the pane started asks whether to trust its folder.
+	TrustAsked bool
 	// Whether the plan under review, as shown, has lines changed since the version the user reviewed.
 	PlanChangesToReview bool
 	// Whether the artifact shown, as it is now, has lines changed since the user marked it reviewed.
@@ -130,6 +132,9 @@ func SlashCommands(c CommandContext) []Command {
 	}
 	if !c.LaterShown {
 		found = append(found, Command{"/later", "Switch to the ideas put off for later"})
+	}
+	if c.TrustAsked {
+		found = append(found, Command{"/trust", "Answer " + agent + "'s question: trust this folder"})
 	}
 	if c.HasStartedAgent && !c.ClaudeShown {
 		found = append(found, Command{"/claude", "Switch to " + agent + "'s own screen; there, Ctrl+K hands it every key"})
@@ -255,7 +260,7 @@ var HelpText = []string{
 	"When {agent} writes a plan for review, it shows here in place of the status: ↑↓ pick a line, and what you type is a comment on it. Comments go to {agent} one at a time, and the plan updates as {agent} answers, the lines changed marked until Ctrl+Y marks each reviewed; the plan holds still while you type. Ctrl+D shows what each comment changed. With several plans under review, ← lists them all. /build hands the plan shown back to be implemented.",
 	"+ New plan in the list of plans, or /new-plan, opens a draft to write your thoughts for a plan in, saved as you type; Esc leaves the text for the commands, and Ctrl+A or /ready hands it to {agent} to make a plan of.",
 	"Later holds ideas put off for later in this repo, as a list saved as you type: Enter starts the next idea, Tab makes a line a detail of the one above, Shift+← folds an idea's details and Shift+→ opens them, and Ctrl+A moves the idea at the caret into a new draft, or a stashed plan back under review. Ctrl+R or Esc goes to the input line for requests and commands. /stash in a draft puts it there, and /stash on a plan sets it aside there, whole.",
-	"When the pane started Claude itself, the Claude tab shows Claude's own screen, read-only; while Claude waits for a key, Ctrl+T goes there and keys go to Claude, and Ctrl+K there hands it every key until Ctrl+K again. Requests are typed into Claude's input. Ctrl+C twice ends Claude and the pane.",
+	"When the pane started Claude itself, the Claude tab shows Claude's own screen, read-only; while Claude waits for a key, Ctrl+T goes there and keys go to Claude, and Ctrl+K there hands it every key until Ctrl+K again. Requests are typed into Claude's input; to a Kimi with no session yet, the first one is its first prompt. While the agent asks whether to trust its folder, no request is typed: answer it in its tab, or /trust picks the choice that trusts it. Ctrl+C twice ends Claude and the pane.",
 	"/sessions lists the directory's past sessions, with the goal and steps of each, and Enter takes one up in {agent}'s place.",
 	"The end of the tabs' line shows how much of the account's rate limits is used, such as 42%/2h10m@5h: 42% of the 5-hour window with 2h10m of it gone, in the warning colour when used faster than its time goes by. /usage-view words it another way, and /usage-place moves it.",
 	"Typing / lists the commands. /shortcuts lists the keys.",

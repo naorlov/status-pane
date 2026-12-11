@@ -5,6 +5,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -112,15 +113,106 @@ func (m *Model) claudeExited() bool {
 }
 
 // agentWaitingItem is the item under Waiting on you while the agent the pane started waits for a key.
-func agentWaitingItem(agent string) string {
+func (m *Model) agentWaitingItem() string {
+	agent := m.agent.AgentName()
+	if m.trustAsked {
+		return trustWords(agent)
+	}
 	return agent + " waits for a key in the " + agent + " tab: Ctrl+T shows it"
 }
 
-// claudeWaiting is whether the agent the pane started waits for a key: its record says so, or it is
-// a Kimi that hasn't opened its session yet, whose trust question and first prompt are answered on
-// its own screen.
+func trustWords(agent string) string {
+	return agent + " asks whether to trust this folder: answer in the " + agent + " tab (Ctrl+T) or /trust"
+}
+
+// claudeWaiting is whether the agent the pane started waits for a key: its record says so, it asks
+// whether to trust its folder, or it is a Kimi that hasn't opened its session yet, whose first prompt
+// is answered on its own screen.
 func (m *Model) claudeWaiting() bool {
-	return m.claude != nil && (m.agent.State() == agents.StateWaiting || m.sessionID() == agents.KimiPendingSessionID)
+	return m.claude != nil && (m.agent.State() == agents.StateWaiting || m.trustAsked || m.sessionID() == agents.KimiPendingSessionID)
+}
+
+// The question each agent asks before it works in a folder it hasn't been told to trust, Kimi Code's
+// and Claude Code's, and the choice in it that trusts the folder.
+var trustQuestions = []struct{ question, trustingChoice string }{
+	{"Trust this project?", "Trust and continue"},
+	{"Accessing workspace:", "Yes, I trust this folder"},
+}
+
+func screenRows(child *childterm.Child) []string {
+	width, height := child.Size()
+	rows := make([]string, height)
+	for y := range height {
+		var row strings.Builder
+		for x := range width {
+			if c := child.CellAt(x, y); c != nil {
+				row.WriteString(c.Content)
+			}
+		}
+		rows[y] = strings.TrimSpace(row.String())
+	}
+	return rows
+}
+
+// trustingChoice is the choice that trusts the folder in the trust question the agent's screen shows,
+// or "" while it shows none.
+func trustingChoice(rows []string) string {
+	for _, asked := range trustQuestions {
+		question := slices.ContainsFunc(rows, func(row string) bool { return strings.Contains(row, asked.question) })
+		if question && slices.ContainsFunc(rows, func(row string) bool { return strings.Contains(row, asked.trustingChoice) }) {
+			return asked.trustingChoice
+		}
+	}
+	return ""
+}
+
+// /trust moves the agent's cursor one arrow key at a time, and presses Enter only once the cursor is on
+// the choice that trusts the folder. After each key it waits for the cursor to move, or for
+// trustKeyTimeout, before reading the screen again.
+const (
+	trustKeyTimeout = time.Second
+	trustKeysAtMost = 3
+)
+
+type trustRun struct {
+	keys int
+	// The row the cursor was on when the last key went, and when that was.
+	cursorRowAtLastKey int
+	lastKeyAt          time.Time
+}
+
+// stepTrustRun takes /trust a key further, once the agent has drawn the last key's move.
+func (m *Model) stepTrustRun() {
+	run := m.trustRun
+	if run == nil {
+		return
+	}
+	rows := screenRows(m.claude)
+	choice := trustingChoice(rows)
+	if choice == "" {
+		m.trustRun = nil
+		return
+	}
+	cursor := slices.IndexFunc(rows, func(row string) bool { return strings.HasPrefix(row, "❯") })
+	wanted := slices.IndexFunc(rows, func(row string) bool { return strings.Contains(row, choice) })
+	if run.keys > 0 && cursor == run.cursorRowAtLastKey && m.now().Sub(run.lastKeyAt) < trustKeyTimeout {
+		return
+	}
+	switch {
+	case cursor >= 0 && cursor == wanted:
+		m.claude.SendKey(uv.KeyPressEvent{Code: uv.KeyEnter})
+		m.trustRun = nil
+	case cursor < 0 || run.keys >= trustKeysAtMost:
+		m.trustRun = nil
+		m.trustError = "/trust couldn't reach “" + choice + "” in " + m.agent.AgentName() + "'s question and pressed no Enter"
+	default:
+		key := uv.KeyDown
+		if wanted < cursor {
+			key = uv.KeyUp
+		}
+		m.claude.SendKey(uv.KeyPressEvent{Code: key})
+		run.keys, run.cursorRowAtLastKey, run.lastKeyAt = run.keys+1, cursor, m.now()
+	}
 }
 
 // keysGoToClaude is whether keys go to Claude rather than the pane: in the Claude tab, while Claude
@@ -148,10 +240,14 @@ func (m *Model) claudeNotice() string {
 		return agent + " is working: Enter ends it for " + agentNames[m.pendingSwitch.agent] + ", Esc keeps it"
 	case m.switchError != "":
 		return m.switchError
+	case m.trustError != "":
+		return m.trustError
 	case m.ctrlCPressed:
 		return "Ctrl+C again ends " + agent
 	case m.keysGoToClaude() && m.keysHandedToClaude:
 		return "Keys go to " + agent + ": Ctrl+K gives them back"
+	case m.trustAsked:
+		return agent + " asks whether to trust this folder: answer it, or /trust"
 	case m.keysGoToClaude():
 		return agent + " waits for a key: keys go to it"
 	case m.claudeWaiting():
@@ -175,16 +271,25 @@ func (m *Model) askToSwitchAgent(to agentSwitch) {
 // typeQueuedRequests types the requests queued in the inbox into Claude's own input, as one pasted
 // message, with what the inbox's other ways of delivering them add, and sends them. Claude Code queues
 // a message typed while it works, so only a dialog holding the keys, or the user typing to Claude,
-// holds them back.
+// holds them back. A Kimi the pane started takes them as the first prompt that opens its session, once
+// its input shows, empty. No key goes to an agent asking whether to trust its folder: Claude Code's
+// cursor starts on the choice that exits.
 func (m *Model) typeQueuedRequests() {
-	if m.claude == nil || m.keysHandedToClaude {
+	if m.claude == nil || m.keysHandedToClaude || m.trustAsked {
 		return
 	}
-	if claudeState := m.agent.State(); claudeState != agents.StateBusy && claudeState != agents.StateIdle {
+	kimiInput, atKimisFirstPrompt := "", false
+	if m.sessionID() == agents.KimiPendingSessionID {
+		kimiInput, atKimisFirstPrompt = kimiInputLine(m.claude)
+	}
+	if claudeState := m.agent.State(); claudeState != agents.StateBusy && claudeState != agents.StateIdle && !atKimisFirstPrompt {
 		return
 	}
 	if m.unsentRequests != nil {
 		m.sendPastedRequests()
+		return
+	}
+	if atKimisFirstPrompt && kimiInput != "" {
 		return
 	}
 	if queued := state.TakeInbox(m.path); queued != "" {
@@ -246,29 +351,33 @@ func claudeInputShowsRequests(claude *childterm.Child) bool {
 	return false
 }
 
-// kimiInputShowsRequests is whether Kimi's input, the lines between the last two rules of ─ on its
-// screen, holds pasted requests: their first line, or the [paste #N …] Kimi Code puts in place of a
-// long paste. Kimi marks the messages already sent with ❯, so Claude's check would find them there.
+// kimiInputShowsRequests is whether Kimi's input holds pasted requests: their first line, or the
+// [paste #N …] Kimi Code puts in place of a long paste. Kimi marks the messages already sent with ❯, so
+// Claude's check would find them there.
 func kimiInputShowsRequests(kimi *childterm.Child) bool {
-	width, height := kimi.Size()
+	input, found := kimiInputLine(kimi)
+	return found && input != "" && (strings.HasPrefix(hooks.InboxHeader, input) || strings.HasPrefix(input, hooks.InboxHeader) || strings.HasPrefix(input, "[paste #"))
+}
+
+// kimiInputLine is the first line of Kimi's input, the lines between the last two rules of ─ on its
+// screen, less its > prompt, and whether its screen shows an input. Kimi Code has drawn the rules both
+// bare and as the top and bottom of a box of ╭╮│╰╯.
+func kimiInputLine(kimi *childterm.Child) (string, bool) {
+	rows := screenRows(kimi)
 	var input string
 	rules := 0
-	for y := height - 1; y >= 0 && rules < 2; y-- {
-		var row strings.Builder
-		for x := range width {
-			if c := kimi.CellAt(x, y); c != nil {
-				row.WriteString(c.Content)
+	for y := len(rows) - 1; y >= 0 && rules < 2; y-- {
+		line := rows[y]
+		switch {
+		case line != "" && strings.Trim(line, "─╭╮╰╯") == "" && strings.Contains(line, "─"):
+			rules++
+		case rules == 1:
+			if line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(strings.Trim(line, "│")), ">")); line != "" {
+				input = line
 			}
 		}
-		line := strings.TrimSpace(row.String())
-		switch {
-		case line != "" && strings.Trim(line, "─") == "":
-			rules++
-		case rules == 1 && line != "":
-			input = line
-		}
 	}
-	return rules == 2 && input != "" && (strings.HasPrefix(hooks.InboxHeader, input) || strings.HasPrefix(input, hooks.InboxHeader) || strings.HasPrefix(input, "[paste #"))
+	return input, rules == 2
 }
 
 // claudeSize is the size of Claude's terminal inside a border rows high and the pane's width wide.
