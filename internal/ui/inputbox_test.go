@@ -211,6 +211,17 @@ func TestALongPasteGoesInAsAChipThatBackspaceRemovesWholeAndIsSentInFull(t *test
 	}
 }
 
+func TestAQueuedRequestShowsItsLongPasteAsItsChip(t *testing.T) {
+	p := paneWithThirtySteps(t)
+	p.Type("see ")
+	p.Paste(strings.Repeat("a pasted line\n", 7))
+	p.Press("Enter")
+	rows := strings.Join(p.Rows(), "\n")
+	if !strings.Contains(rows, "see [Pasted text #1 +7 lines]") || strings.Contains(rows, "a pasted line") {
+		t.Fatalf("the queued request doesn't show the paste as its chip:\n%s", rows)
+	}
+}
+
 func TestAShortPasteKeepsItsLines(t *testing.T) {
 	p := paneWithThirtySteps(t)
 	p.Paste("one\ntwo\n")

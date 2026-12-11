@@ -414,16 +414,18 @@ func (m *Model) render() {
 	}
 	// A ✓ in the right margin says the agent has the request, like a read receipt.
 	var requests []request
-	// A comment on the plan is shown without the number the agent marks it answered by.
-	withoutRoundNumber := func(text string) string {
+	// A comment on the plan is shown without the number the agent marks it answered by, and a pasted
+	// text as its chip.
+	pastesDir := strings.TrimSuffix(m.line.Inbox, ".inbox") + ".pastes"
+	requestAsShown := func(text string) string {
 		_, comment, _ := rounds.ParsePlanComment(text)
-		return comment
+		return CollapsePastes(comment, pastesDir)
 	}
 	for _, text := range readRequests(deliveredFile) {
-		requests = append(requests, request{withoutRoundNumber(text), "▷", Pair(QueuedColor) | Dim, "✓"})
+		requests = append(requests, request{requestAsShown(text), "▷", Pair(QueuedColor) | Dim, "✓"})
 	}
 	for _, text := range f.queued {
-		requests = append(requests, request{withoutRoundNumber(text), "▶", Pair(QueuedColor), ""})
+		requests = append(requests, request{requestAsShown(text), "▶", Pair(QueuedColor), ""})
 	}
 	// The comments on the plan the pane hasn't handed over yet, as queued as those in the inbox.
 	for _, round := range slices.Concat(f.planRounds.Waiting(), f.artifactRounds.Waiting()) {

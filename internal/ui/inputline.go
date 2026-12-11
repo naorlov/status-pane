@@ -141,6 +141,13 @@ func IsLongPaste(text string) bool {
 	return strings.Count(text, "\n")+1 > pasteChipLines || utf8.RuneCountInString(text) > pasteChipCharacters
 }
 
+func pasteChip(number, text string) string {
+	if !strings.Contains(text, "\n") {
+		return fmt.Sprintf("[Pasted text #%s, %d characters]", number, utf8.RuneCountInString(text))
+	}
+	return fmt.Sprintf("[Pasted text #%s +%d lines]", number, strings.Count(text, "\n")+1)
+}
+
 // PasteAsChip saves text as the next <session id>.pastes/N.txt and puts its chip at the cursor.
 func (l *InputLine) PasteAsChip(text string) {
 	dir := strings.TrimSuffix(l.Inbox, ".inbox") + ".pastes"
@@ -148,10 +155,7 @@ func (l *InputLine) PasteAsChip(text string) {
 	entries, _ := os.ReadDir(dir)
 	number := strconv.Itoa(len(entries) + 1)
 	os.WriteFile(filepath.Join(dir, number+".txt"), []byte(text), 0o644)
-	chip := fmt.Sprintf("[Pasted text #%s +%d lines]", number, strings.Count(text, "\n")+1)
-	if !strings.Contains(text, "\n") {
-		chip = fmt.Sprintf("[Pasted text #%s, %d characters]", number, utf8.RuneCountInString(text))
-	}
+	chip := pasteChip(number, text)
 	if before := l.before(); before != "" && !unicode.IsSpace([]rune(before)[len([]rune(before))-1]) {
 		chip = " " + chip
 	}

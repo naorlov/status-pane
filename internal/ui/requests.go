@@ -32,6 +32,24 @@ func ExpandPastes(request, pastesDir string) string {
 	})
 }
 
+// CollapsePastes shows each pasted text in a request as its chip again, so a queued request with a
+// long paste takes no more room than it did in the input box.
+func CollapsePastes(request, pastesDir string) string {
+	if !IsLongPaste(request) {
+		return request
+	}
+	entries, _ := os.ReadDir(pastesDir)
+	for _, entry := range entries {
+		number, isPaste := strings.CutSuffix(entry.Name(), ".txt")
+		text, err := os.ReadFile(filepath.Join(pastesDir, entry.Name()))
+		// The inbox keeps no line break at the end of a request, so neither can the paste it ends with.
+		if pasted := strings.TrimRight(string(text), "\n"); isPaste && err == nil && pasted != "" {
+			request = strings.ReplaceAll(request, pasted, pasteChip(number, string(text)))
+		}
+	}
+	return request
+}
+
 // ExpandReferences follows each @N in the request with the text of item N, so it keeps its meaning
 // after the status changes. An @N already followed by its item's text, as in a request taken back
 // to edit, keeps that text.
