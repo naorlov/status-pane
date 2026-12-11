@@ -101,14 +101,15 @@ func agentWaitingItem(agent string) string {
 	return agent + " waits for a key in the " + agent + " tab: Ctrl+T shows it"
 }
 
-// claudeWaiting is whether the Claude the pane started has a question or a permission prompt up,
-// waiting for a key: Claude Code's record of its process says so.
+// claudeWaiting is whether the agent the pane started waits for a key: its record says so, or it is
+// a Kimi that hasn't opened its session yet, whose trust question and first prompt are answered on
+// its own screen.
 func (m *Model) claudeWaiting() bool {
-	return m.claude != nil && m.agent.State() == agents.StateWaiting
+	return m.claude != nil && (m.agent.State() == agents.StateWaiting || m.sessionID() == agents.KimiPendingSessionID)
 }
 
 // keysGoToClaude is whether keys go to Claude rather than the pane: in the Claude tab, while Claude
-// waits for a key or after Ctrl+K.
+// waits for a key, while a Kimi the pane started has no session yet, or after Ctrl+K.
 func (m *Model) keysGoToClaude() bool {
 	return m.claude != nil && m.tab == "Claude" && (m.keysHandedToClaude || m.claudeWaiting())
 }

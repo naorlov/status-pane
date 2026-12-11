@@ -26,6 +26,9 @@ func TestAKimiThePaneStartedHasATabNamedKimiThatWaitsForItsFirstPrompt(t *testin
 	if p.model.tab != "Claude" {
 		t.Fatalf("the pane opened on %s, not on Kimi's screen", p.model.tab)
 	}
+	if !p.model.keysGoToClaude() {
+		t.Fatal("keys stay with the pane, so Kimi's trust question and first prompt can't be answered without Ctrl+K")
+	}
 }
 
 func TestKimisInputIsReadBetweenItsRulesNotFromTheMessagesSentAbove(t *testing.T) {
@@ -90,6 +93,8 @@ func TestKimiIsOfferedNoCdNorRenameWhichOnlyClaudeCodeHas(t *testing.T) {
 func TestRequestsTypedBeforeKimiOpensItsSessionAreQueuedForThatSession(t *testing.T) {
 	p := newTestPaneInItsOwnHome(t)
 	p.OpenWithAgent("kimi", agents.KimiPendingSessionID, "sleep 30")
+	// Kimi's own screen takes the keys until it has a session, so the requests are typed in another tab.
+	p.Press("C-t")
 	p.Type("first")
 	p.Press("Enter")
 	p.Type("second")
