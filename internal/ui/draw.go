@@ -316,7 +316,9 @@ func Draw(screen *Screen, body []Row, bottom []BottomRow, scroll int, headerRows
 		if row.Label != "" {
 			screen.AddStr(y, left, rightJustify(row.Label, LabelGutterWidth-1), Pair(ItemNumberColor))
 		} else if row.ChangeBar {
-			screen.AddStr(y, left, rightJustify(ChangedLineBar, LabelGutterWidth-1), Pair(AddedColor))
+			// In the reading column's gutter beside a centred block too, unless the block starts left of it.
+			barLeft := min(options.ListWidth+indent, left)
+			screen.AddStr(y, barLeft, rightJustify(ChangedLineBar, LabelGutterWidth-1), Pair(AddedColor))
 		}
 		drawMarginNote(screen, y, right, row.MarginNote, Dim)
 	}

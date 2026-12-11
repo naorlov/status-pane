@@ -185,3 +185,21 @@ func TestAClickOnACentredCodeLineSelectsIt(t *testing.T) {
 		t.Fatalf("the click selected %q:\n%s", got, p.Text())
 	}
 }
+
+func TestOnAWidePaneTheChangeBarOfACentredBlockKeepsToTheReadingColumn(t *testing.T) {
+	screen := NewScreen(200, 3)
+	body := []Row{
+		{Text: "A changed paragraph", ChangeBar: true},
+		{Text: "a changed code line", ChangeBar: true, CentredWidth: 20},
+		{Text: strings.Repeat("w", 190), ChangeBar: true, CentredWidth: 190},
+	}
+	Draw(screen, body, nil, 0, nil, DrawOptions{KeepToReadingColumn: true})
+	paragraphBar := strings.Index(screen.Text(0), ChangedLineBar)
+	if codeBar := strings.Index(screen.Text(1), ChangedLineBar); codeBar != paragraphBar {
+		t.Fatalf("the code line's bar is at byte %d, the paragraph's at %d:\n%s\n%s", codeBar, paragraphBar, screen.Text(0), screen.Text(1))
+	}
+	wideBlockLine := screen.Text(2)
+	if bar, textStart := strings.Index(wideBlockLine, ChangedLineBar), strings.Index(wideBlockLine, "w"); bar < 0 || bar > paragraphBar || bar > textStart {
+		t.Fatalf("a block wider than the reading column has its bar at byte %d, its text at byte %d: %q", bar, textStart, wideBlockLine)
+	}
+}
